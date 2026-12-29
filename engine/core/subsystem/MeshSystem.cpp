@@ -6612,6 +6612,7 @@ void MeshSystem::createModelClips(Entity entity, ModelComponent& model, const Mo
         if (!knownClip) {
             scene->addComponent<ActionComponent>(anim);
             scene->addComponent<AnimationComponent>(anim);
+            scene->getComponent<AnimationComponent>(anim).ownedActions = model.ownsParts;
             scene->setEntityName(anim, animName);
             model.animations.push_back(anim);
         }

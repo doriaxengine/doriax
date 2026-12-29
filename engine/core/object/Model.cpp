@@ -65,19 +65,13 @@ bool Model::loadGLTF(const std::string& filename){
 
     if (isEntityOwned()){
         scene->getSystem<MeshSystem>()->destroyModelParts(entity);
+        getComponent<ModelComponent>().ownsParts = true;
     }
 
     bool ret = scene->getSystem<MeshSystem>()->loadGLTF(entity, filename);
 
     ModelComponent& model = getComponent<ModelComponent>();
     if (ret){
-        if (isEntityOwned()){
-            for (Entity anim : model.animations){
-                if (scene->getSignature(anim).test(scene->getComponentId<AnimationComponent>())){
-                    scene->getComponent<AnimationComponent>(anim).ownedActions = true;
-                }
-            }
-        }
         scene->getSystem<MeshSystem>()->applyMeshSettings(settings, entity, model);
         if (MeshComponent* mesh = scene->findComponent<MeshComponent>(entity)){
             mesh->needReload = true;
