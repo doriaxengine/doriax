@@ -3572,7 +3572,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v136: GPU culling leaves out the instances that cannot shadow the view.
     // v137: the base of a terrain has a blending height.
     // v138: turned points do not show the next pictures of an atlas.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v138";
+    // v139: neither do the edges of points.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v139";
 }
 
 void editor::App::pushTabNotificationStyle(){

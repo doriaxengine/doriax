@@ -62,7 +62,10 @@ vec2 getPointCoord(){
             outsideTexture = any(greaterThan(abs(coord - 0.5), vec2(0.5)));
         }
         #ifdef HAS_TEXTURERECT
-            coord = coord * v_texturerect.zw + v_texturerect.xy;
+            // half a texel inside, or the filter takes in the next picture
+            vec2 size = vec2(textureSize(sampler2D(u_pointsTexture, u_points_smp), 0)) * abs(v_texturerect.zw);
+            vec2 inset = min(0.5 / size, 0.5);
+            coord = clamp(coord, inset, 1.0 - inset) * v_texturerect.zw + v_texturerect.xy;
         #endif
     #endif
     return coord;
