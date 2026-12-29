@@ -4542,7 +4542,8 @@ ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
     if (entity == NULL_ENTITY) return failResult("Entity not found.");
     const SpriteComponent* sprite = sceneProject->scene->findComponent<SpriteComponent>(entity);
     MeshComponent* mesh = sceneProject->scene->findComponent<MeshComponent>(entity);
-    if (!sprite || !mesh || mesh->numSubmeshes == 0) return failResult("Entity is not a sprite.");
+    const bool isSprite = sprite && mesh && mesh->numSubmeshes > 0;
+    if (!isSprite && !sceneProject->scene->findComponent<ImageComponent>(entity)) return failResult("Entity is neither a sprite nor a UI image.");
 
     std::string error;
     fs::path rel;
@@ -4555,7 +4556,7 @@ ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
 
     // each name once, after the ones the sprite has
     std::set<std::string> names;
-    for (unsigned int i = 0; i < sprite->numFramesRect; i++) {
+    for (unsigned int i = 0; isSprite && i < sprite->numFramesRect; i++) {
         names.insert(sprite->framesRect[i].name);
     }
     std::vector<const SheetFrame*> frames;
@@ -4573,6 +4574,20 @@ ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
     }
 
     const std::string imagePath = SpriteSheet::getImagePath(sheetPath);
+    if (!isSprite) {
+        if (frames.empty()) return failResult("The sheet has no frames.");
+        // a button overwrites the texture of its image
+        const bool button = sceneProject->scene->findComponent<ButtonComponent>(entity) != nullptr;
+        auto* imageCmd = new MultiPropertyCmd();
+        imageCmd->addPropertyCmd<Texture>(project, sceneId, entity, button ? ComponentType::ButtonComponent : ComponentType::UIComponent,
+            button ? "textureNormal" : "texture", ProjectUtils::edgeClampedTexture(imagePath));
+        ProjectUtils::addImageFrameCmds(project, sceneId, entity, frames[0], imageCmd);
+        imageCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneId, entity, ComponentType::ImageComponent, "frames",
+            frames.size() > 1 ? packed->getSpriteFrames() : std::vector<SpriteFrameData>());
+        editor::Command::seal(imageCmd);
+        CommandHandle::get(sceneId)->addCommand(imageCmd);
+        return okResult("The image shows " + frames[0]->name + ".", Json{{"width", frames[0]->width}, {"height", frames[0]->height}});
+    }
     const std::string textureProperty = "submeshes[0].material.baseColorTexture";
     const bool newTexture = mesh->submeshes[0].material.baseColorTexture.getPath() != imagePath;
     if (frames.empty() && !newTexture) {

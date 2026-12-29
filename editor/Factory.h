@@ -48,6 +48,7 @@ namespace doriax::editor{
         static std::string formatVector4(const Vector4& v);
         static std::string formatShaderUniforms(const ShaderUniformValues& uniforms);
         static std::string formatRect(const Rect& r);
+        static std::string formatSpriteFrame(const SpriteFrameData& frame);
         static std::string formatPrimitiveType(PrimitiveType type);
         static std::string formatEaseType(EaseType type);
         static std::string formatEase(const Ease& ease);

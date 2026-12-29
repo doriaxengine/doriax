@@ -164,6 +164,14 @@ void editor::ProjectUtils::addSheetFramesCmds(Project* project, uint32_t sceneId
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "height", first->height);
 }
 
+void editor::ProjectUtils::addImageFrameCmds(Project* project, uint32_t sceneId, Entity entity, const SheetFrame* frame, MultiPropertyCmd* multiCmd) {
+    const SpriteFrameData shown = frame ? SpriteFrameData{frame->name, frame->rect, frame->region} : ImageComponent().frame;
+    const ComponentType cpType = ComponentType::ImageComponent;
+    multiCmd->addPropertyCmd<std::string>(project, sceneId, entity, cpType, "frame.name", shown.name);
+    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, "frame.rect", shown.rect.getVector());
+    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, "frame.region", shown.region.getVector());
+}
+
 bool editor::ProjectUtils::isEdgeClampedSlot(Scene* scene, Entity entity, ComponentType component, const std::string& property) {
     if (component == ComponentType::UIComponent)
         return property == "texture";

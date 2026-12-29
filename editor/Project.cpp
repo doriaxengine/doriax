@@ -4506,18 +4506,42 @@ bool editor::Project::syncSheetSprites(EntityRegistry* registry) {
             continue;
         }
 
-        std::vector<SpriteFrameData> icons;
-        if (packed) {
-            for (const SheetFrame& frame : packed->frames) {
-                icons.push_back({frame.name, frame.rect, frame.region});
-            }
-        }
-        const bool same = std::equal(icons.begin(), icons.end(), text.rich->icons.begin(), text.rich->icons.end(), [](const SpriteFrameData& a, const SpriteFrameData& b) {
-            return a.name == b.name && a.rect == b.rect && a.region == b.region;
-        });
-        if (!same) {
+        const std::vector<SpriteFrameData> icons = packed ? packed->getSpriteFrames() : std::vector<SpriteFrameData>();
+        if (text.rich->icons != icons) {
             text.rich.edit().icons = icons;
             text.needUpdateText = true;
+            changed = true;
+        }
+    }
+
+    // an image has the name of its frame, or every frame for its scripts
+    auto images = registry->getComponentArray<ImageComponent>();
+    for (size_t i = 0; i < images->size(); i++) {
+        ImageComponent& image = images->getComponentFromIndex(i);
+        if (image.frame.name.empty() && image.frames.empty()) {
+            continue;
+        }
+        const UIComponent* ui = registry->findComponent<UIComponent>(images->getEntity(i));
+        const std::string sheetPath = ui ? SpriteSheet::getSheetPath(ui->texture.getPath()) : "";
+        const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
+        if (!packed && !sheetPath.empty()) {
+            continue;
+        }
+
+        SpriteFrameData frame = image.frame;
+        if (!packed && !frame.name.empty()) {
+            // another texture shows whole, and the name waits for an undo
+            frame = {frame.name, Rect(0, 0, 1, 1), Rect()};
+        } else if (const SheetFrame* source = packed ? packed->findFrame(frame.name) : nullptr) {
+            frame = {frame.name, source->rect, source->region};
+        }
+        if (image.frame != frame) {
+            image.frame = frame;
+            image.needUpdatePatches = true;
+            changed = true;
+        }
+        if (packed && !image.frames.empty() && image.frames != packed->getSpriteFrames()) {
+            image.frames = packed->getSpriteFrames();
             changed = true;
         }
     }
@@ -4543,6 +4567,17 @@ void editor::Project::renameSheetFrames(const std::string& sheetPath, const std:
                     sprite.framesRect[f].name = it->second;
                     changed = true;
                 }
+            }
+        }
+
+        auto images = registry->getComponentArray<ImageComponent>();
+        for (size_t i = 0; i < images->size(); i++) {
+            const UIComponent* ui = registry->findComponent<UIComponent>(images->getEntity(i));
+            std::string& name = images->getComponentFromIndex(i).frame.name;
+            auto it = renamed.find(name);
+            if (ui && it != renamed.end() && SpriteSheet::getSheetPath(ui->texture.getPath()) == sheetPath) {
+                name = it->second;
+                changed = true;
             }
         }
 
@@ -4634,6 +4669,18 @@ std::string editor::Project::findSheetSpriteProblem(EntityRegistry* registry, co
         // synced just before, so the frame shown has its exact rect
         if (findShownFrame(sprite, mesh->submeshes[0].textureRect, (float)packed->width, (float)packed->height) < 0) {
             return where + " shows a part of " + sheetPath + " that is none of its frames. Apply one of its frames to it.";
+        }
+    }
+
+    auto images = registry->getComponentArray<ImageComponent>();
+    for (size_t i = 0; i < images->size(); i++) {
+        const UIComponent* ui = registry->findComponent<UIComponent>(images->getEntity(i));
+        const std::string sheetPath = ui ? SpriteSheet::getSheetPath(ui->texture.getPath()) : "";
+        const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
+        const std::string& name = images->getComponentFromIndex(i).frame.name;
+        if (packed && !name.empty() && !packed->findFrame(name)) {
+            return "frame \"" + name + "\" of image \"" + registry->getEntityName(images->getEntity(i)) + "\" in " + place +
+                " is not in " + sheetPath + ". Choose another frame for the image, or put its image back in the sheet.";
         }
     }
     return "";

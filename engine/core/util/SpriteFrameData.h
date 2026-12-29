@@ -13,6 +13,14 @@ namespace doriax{
         Rect rect;
         // the part of the sprite a trimmed frame fills
         Rect region;
+
+        bool operator==(const SpriteFrameData& other) const{
+            return name == other.name && rect == other.rect && region == other.region;
+        }
+
+        bool operator!=(const SpriteFrameData& other) const{
+            return !(*this == other);
+        }
     };
 
 }

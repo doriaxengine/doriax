@@ -82,6 +82,17 @@ namespace {
         return &(static_cast<TextComponent*>(comp)->rich.edit().*MemberPtr);
     }
 
+    // the frame an image shows
+    template<typename Member, Member SpriteFrameData::*MemberPtr>
+    void* getImageFrameDef() {
+        return &(getDefaultComponent<ImageComponent>().frame.*MemberPtr);
+    }
+
+    template<typename Member, Member SpriteFrameData::*MemberPtr>
+    void* getImageFrameRef(void* comp) {
+        return &(static_cast<ImageComponent*>(comp)->frame.*MemberPtr);
+    }
+
     constexpr FastPropertyDescriptor makeCustomProperty(const char* name, PropertyType type, uint64_t updateFlags, FastDefGetter getDef, FastRefGetter getRef) {
         return {name, type, updateFlags, getDef, getRef};
     }
@@ -270,6 +281,10 @@ namespace {
         makeFastProperty<ImageComponent, unsigned int, &ImageComponent::patchMarginTop>("patchMarginTop", PropertyType::UInt, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, unsigned int, &ImageComponent::patchMarginBottom>("patchMarginBottom", PropertyType::UInt, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, float, &ImageComponent::textureScaleFactor>("textureScaleFactor", PropertyType::Float, UpdateFlags_Image_Patches),
+        makeCustomProperty("frame.name", PropertyType::String, UpdateFlags_Image_Patches, &getImageFrameDef<std::string, &SpriteFrameData::name>, &getImageFrameRef<std::string, &SpriteFrameData::name>),
+        makeCustomProperty("frame.rect", PropertyType::Vector4, UpdateFlags_Image_Patches, &getImageFrameDef<Rect, &SpriteFrameData::rect>, &getImageFrameRef<Rect, &SpriteFrameData::rect>),
+        makeCustomProperty("frame.region", PropertyType::Vector4, UpdateFlags_Image_Patches, &getImageFrameDef<Rect, &SpriteFrameData::region>, &getImageFrameRef<Rect, &SpriteFrameData::region>),
+        makeFastProperty<ImageComponent, std::vector<SpriteFrameData>, &ImageComponent::frames>("frames", PropertyType::Custom, UpdateFlags_None),
         makeFastProperty<ImageComponent, float, &ImageComponent::fillAmount>("fillAmount", PropertyType::Float, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, ImageFillDirection, &ImageComponent::fillDirection>("fillDirection", PropertyType::Enum, UpdateFlags_Image_Patches),
     };
@@ -5804,6 +5819,10 @@ bool editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
             } else if (compType == ComponentType::Occluder2DComponent && property == "points") {
                 auto* source = Catalog::getPropertyRef<std::vector<Vector2>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<Vector2>>(targetRegistry, targetEntity, compType, property);
+                if (source && target) *target = *source;
+            } else if (compType == ComponentType::ImageComponent && property == "frames") {
+                auto* source = Catalog::getPropertyRef<std::vector<SpriteFrameData>>(sourceRegistry, sourceEntity, compType, property);
+                auto* target = Catalog::getPropertyRef<std::vector<SpriteFrameData>>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
             } else if (compType == ComponentType::PointsComponent && property == "points") {
                 auto* source = Catalog::getPropertyRef<std::vector<PointData>>(sourceRegistry, sourceEntity, compType, property);

@@ -136,6 +136,8 @@ public:
     // a sprite with no frame takes the first one
     static void addSheetFramesCmds(Project* project, uint32_t sceneId, Entity entity, const PackedSheet& packed,
                                    const std::vector<const SheetFrame*>& frames, MultiPropertyCmd* multiCmd);
+    // the frame a UI image shows, no frame for the whole texture
+    static void addImageFrameCmds(Project* project, uint32_t sceneId, Entity entity, const SheetFrame* frame, MultiPropertyCmd* multiCmd);
 
     // The 2D bones under the roots, roots included, parents first
     static std::vector<Entity> getBones2DUnder(Scene* scene, const std::vector<Entity>& roots);

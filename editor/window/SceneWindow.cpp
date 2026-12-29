@@ -952,8 +952,19 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
 
                                     cmd->addProperty<Vector3>(ComponentType::Transform, "position", rreturn.point);
                                     cmd->addProperty<Texture>(ComponentType::UIComponent, "texture", ProjectUtils::edgeClampedTexture(droppedAssetPath));
-                                    cmd->addProperty<unsigned int>(ComponentType::UILayoutComponent, "width", tempImage->getWidth());
-                                    cmd->addProperty<unsigned int>(ComponentType::UILayoutComponent, "height", tempImage->getHeight());
+                                    unsigned int width = tempImage->getWidth();
+                                    unsigned int height = tempImage->getHeight();
+                                    const PackedSheet* packed = isSheet ? project->getPackedSheet(droppedSheetPath) : nullptr;
+                                    if (packed && !packed->frames.empty()) {
+                                        const SheetFrame& first = packed->frames[0];
+                                        cmd->addProperty<std::string>(ComponentType::ImageComponent, "frame.name", first.name);
+                                        cmd->addProperty<Vector4>(ComponentType::ImageComponent, "frame.rect", first.rect.getVector());
+                                        cmd->addProperty<Vector4>(ComponentType::ImageComponent, "frame.region", first.region.getVector());
+                                        width = first.width;
+                                        height = first.height;
+                                    }
+                                    cmd->addProperty<unsigned int>(ComponentType::UILayoutComponent, "width", width);
+                                    cmd->addProperty<unsigned int>(ComponentType::UILayoutComponent, "height", height);
                                 }
 
                                 if (cmd) {

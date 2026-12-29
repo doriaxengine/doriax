@@ -399,6 +399,14 @@ const SheetFrame* PackedSheet::findFrame(const std::string& name) const {
     return nullptr;
 }
 
+std::vector<SpriteFrameData> PackedSheet::getSpriteFrames() const {
+    std::vector<SpriteFrameData> spriteFrames;
+    for (const SheetFrame& frame : frames) {
+        spriteFrames.push_back({frame.name, frame.rect, frame.region});
+    }
+    return spriteFrames;
+}
+
 bool PackedSheet::hasSameFrames(const PackedSheet& other) const {
     if (width != other.width || height != other.height || frames.size() != other.frames.size()) {
         return false;

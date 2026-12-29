@@ -106,7 +106,7 @@ void Rect::setHeight(float height){
     this->height = height;
 }
 
-Vector4 Rect::getVector(){
+Vector4 Rect::getVector() const{
     return Vector4(x, y, width, height);
 }
 
@@ -159,6 +159,13 @@ bool Rect::isNormalized() const{
         return true;
     }
     return false;
+}
+
+Rect Rect::normalized(unsigned int width, unsigned int height) const{
+    if (isNormalized()){
+        return *this;
+    }
+    return Rect(x / (float)width, y / (float)height, this->width / (float)width, this->height / (float)height);
 }
 
 bool Rect::isZero() const{

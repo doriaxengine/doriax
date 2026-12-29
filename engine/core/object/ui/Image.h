@@ -8,6 +8,9 @@
 
 namespace doriax{
     class DORIAX_API Image: public UILayout{
+    private:
+        void applyFrame(const SpriteFrameData& frame);
+
     public:
         Image(Scene* scene);
         Image(Scene* scene, Entity entity);
@@ -42,6 +45,20 @@ namespace doriax{
 
         void setTextureScaleFactor(float textureScaleFactor);
         float getTextureScaleFactor() const;
+
+        // part of the texture that is drawn, in pixels or in shares of it
+        void setTextureRect(float x, float y, float width, float height);
+        void setTextureRect(Rect textureRect);
+        Rect getTextureRect() const;
+
+        // a name it has already takes the new rect
+        void addFrame(const std::string& name, Rect rect);
+        // region is the part of the image a trimmed frame fills
+        void addFrame(const std::string& name, Rect rect, Rect region);
+        void addFrame(const std::string& name, float x, float y, float width, float height);
+        void removeFrame(const std::string& name);
+
+        void setFrame(const std::string& name);
 
         void setColor(Vector4 color);
         void setColor(const float red, const float green, const float blue, const float alpha);

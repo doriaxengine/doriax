@@ -1207,7 +1207,7 @@ bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
             texWidth = tileTexture->getWidth();
             texHeight = tileTexture->getHeight();
             if (texWidth != 0 && texHeight != 0){
-                tileRect = normalizeTileRect(tileRect, texWidth, texHeight);
+                tileRect = tileRect.normalized(texWidth, texHeight);
             }
         }
 
@@ -1325,19 +1325,6 @@ void MeshSystem::changeFlipY(bool& flipY, CameraComponent& camera, MeshComponent
     }
 }
 
-Rect MeshSystem::normalizeTileRect(Rect tileRect, unsigned int texWidth, unsigned int texHeight){
-    Rect normalized = tileRect;
-
-    if (!tileRect.isNormalized()){
-        normalized.setRect((tileRect.getX()) / (float) texWidth,
-                            (tileRect.getY()) / (float) texHeight,
-                            (tileRect.getWidth()) / (float) texWidth,
-                            (tileRect.getHeight()) / (float) texHeight);
-    }
-
-    return normalized;
-}
-
 // An async texture load has no size yet, so the frame is kept in pixels and converted
 // by createOrUpdateSprite once the size arrives
 void MeshSystem::setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite, Rect frameRect){
@@ -1358,7 +1345,7 @@ void MeshSystem::setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite
             return;
         }
 
-        frameRect = normalizeTileRect(frameRect, texture.getWidth(), texture.getHeight());
+        frameRect = frameRect.normalized(texture.getWidth(), texture.getHeight());
     }
 
     // a held frame is written every update

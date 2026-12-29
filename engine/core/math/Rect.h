@@ -41,7 +41,7 @@ namespace doriax {
         float getHeight() const;
         void setHeight(float height);
 
-        Vector4 getVector();
+        Vector4 getVector() const;
         
         float* ptr();
         
@@ -53,6 +53,8 @@ namespace doriax {
         bool contains(Vector2 point);
 
         bool isNormalized() const;
+        // from pixels of a picture of this size to shares of it
+        Rect normalized(unsigned int width, unsigned int height) const;
         bool isZero() const;
     };
         

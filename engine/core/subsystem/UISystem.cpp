@@ -168,9 +168,16 @@ bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayout
         texHeight = layout.height;
     }
 
+    // the part of the texture in use, and its size in pixels before a trim
+    const Rect rect = img.frame.rect.normalized(texWidth, texHeight);
+    const bool trimmed = img.frame.region.getWidth() > 0 && img.frame.region.getHeight() > 0;
+    const Rect region = trimmed ? img.frame.region : Rect(0, 0, 1, 1);
+    float frameWidth = texWidth * std::fabs(rect.getWidth()) / region.getWidth();
+    float frameHeight = texHeight * std::fabs(rect.getHeight()) / region.getHeight();
+
     if (layout.width == 0 && layout.height == 0){
-        layout.width = texWidth;
-        layout.height = texHeight;
+        layout.width = (unsigned int)std::lround(frameWidth);
+        layout.height = (unsigned int)std::lround(frameHeight);
     }
 
     ui.primitiveType = PrimitiveType::TRIANGLES;
@@ -184,12 +191,12 @@ bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayout
     ui.indices.clear();
     ui.indices.setUsage(BufferUsage::DYNAMIC);
 
-    float texCutRatioW = 0;
-    float texCutRatioH = 0;
-    if (texWidth != 0 && texHeight != 0){
-        texCutRatioW = 1.0 / texWidth * img.textureScaleFactor;
-        texCutRatioH = 1.0 / texHeight * img.textureScaleFactor;
-    }
+    // an empty part still needs a size to divide by
+    frameWidth = std::max(frameWidth, 1.0f);
+    frameHeight = std::max(frameHeight, 1.0f);
+
+    float texCutRatioW = 1.0 / frameWidth * img.textureScaleFactor;
+    float texCutRatioH = 1.0 / frameHeight * img.textureScaleFactor;
 
     float x0 = texCutRatioW;
     float x1 = 1.0-texCutRatioW;
@@ -205,8 +212,14 @@ bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayout
     // columns and rows of the nine patches
     float posX[4] = {0, img.patchMarginLeft * fitX, layout.width - img.patchMarginRight * fitX, (float)layout.width};
     float posY[4] = {0, img.patchMarginTop * fitY, layout.height - img.patchMarginBottom * fitY, (float)layout.height};
-    float texX[4] = {x0, img.patchMarginLeft/(float)texWidth, x1-(img.patchMarginRight/(float)texWidth), x1};
-    float texY[4] = {y0, img.patchMarginTop/(float)texHeight, y1-(img.patchMarginBottom/(float)texHeight), y1};
+    float texX[4] = {x0, img.patchMarginLeft/frameWidth, x1-(img.patchMarginRight/frameWidth), x1};
+    float texY[4] = {y0, img.patchMarginTop/frameHeight, y1-(img.patchMarginBottom/frameHeight), y1};
+
+    if (trimmed){
+        const float top = ui.flipY ? 1.0f - region.getY() - region.getHeight() : region.getY();
+        cutPatches(texX, posX, region.getX(), region.getX() + region.getWidth());
+        cutPatches(texY, posY, top, top + region.getHeight());
+    }
 
     float fill = std::clamp(img.fillAmount, 0.0f, 1.0f);
     if (fill < 1.0f){
@@ -221,6 +234,13 @@ bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayout
         }
     }
 
+    // from shares of the frame to shares of the texture
+    for (int i = 0; i < 4; i++){
+        if (ui.flipY) texY[i] = 1.0 - texY[i];
+        texX[i] = rect.getX() + (texX[i] - region.getX()) / region.getWidth() * rect.getWidth();
+        texY[i] = rect.getY() + (texY[i] - region.getY()) / region.getHeight() * rect.getHeight();
+    }
+
     // column and row of each vertex
     static const int patchX[16] = {0, 3, 3, 0, 1, 2, 2, 1, 1, 0, 2, 3, 2, 3, 1, 0};
     static const int patchY[16] = {0, 0, 3, 3, 1, 1, 2, 2, 0, 1, 0, 1, 3, 2, 3, 2};
@@ -233,14 +253,6 @@ bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayout
     }
     for (int i = 0; i < 16; i++){
         ui.buffer.addVector2(atrTexcoord, Vector2(texX[patchX[i]], texY[patchY[i]]));
-    }
-
-    if (ui.flipY){
-        for (int i = 0; i < ui.buffer.getCount(); i++){
-            Vector2 uv = ui.buffer.getVector2(atrTexcoord, i);
-            uv.y = 1.0 - uv.y;
-            ui.buffer.setVector2(i, atrTexcoord, uv);
-        }
     }
 
     Attribute* atrColor = ui.buffer.getAttribute(AttributeType::COLOR);

@@ -1324,6 +1324,14 @@ void LuaBinding::registerObjectClasses(lua_State *L){
             luabridge::overload<const std::string&,TextureData>(&Image::setTexture),
             luabridge::overload<Framebuffer*>(&Image::setTexture))
         .addProperty("textureScaleFactor", &Image::getTextureScaleFactor, &Image::setTextureScaleFactor)
+        .addProperty("textureRect", &Image::getTextureRect, (void(Image::*)(Rect))&Image::setTextureRect)
+        .addFunction("setTextureRect", (void(Image::*)(float, float, float, float))&Image::setTextureRect)
+        .addFunction("addFrame",
+            luabridge::overload<const std::string&, Rect>(&Image::addFrame),
+            luabridge::overload<const std::string&, Rect, Rect>(&Image::addFrame),
+            luabridge::overload<const std::string&, float, float, float, float>(&Image::addFrame))
+        .addFunction("removeFrame", &Image::removeFrame)
+        .addFunction("setFrame", &Image::setFrame)
         .addProperty("fillAmount", &Image::getFillAmount, &Image::setFillAmount)
         .addProperty("fillDirection", &Image::getFillDirection, &Image::setFillDirection)
         .addProperty("color", &Image::getColor, (void(Image::*)(Vector4))&Image::setColor)

@@ -6713,6 +6713,10 @@ YAML::Node editor::Stream::encodeImageComponent(const ImageComponent& image) {
     node["patchMarginTop"] = image.patchMarginTop;
     node["patchMarginBottom"] = image.patchMarginBottom;
     node["textureScaleFactor"] = image.textureScaleFactor;
+    if (image.frame != ImageComponent().frame) node["frame"] = encodeSpriteFrameData(image.frame);
+    for (const SpriteFrameData& frame : image.frames) {
+        node["frames"].push_back(encodeSpriteFrameData(frame));
+    }
     if (image.fillAmount != 1.0f || image.fillDirection != ImageFillDirection::LEFT_TO_RIGHT){
         node["fillAmount"] = image.fillAmount;
         node["fillDirection"] = imageFillDirectionToString(image.fillDirection);
@@ -6736,6 +6740,11 @@ ImageComponent editor::Stream::decodeImageComponent(const YAML::Node& node, cons
     if (node["patchMarginBottom"]) image.patchMarginBottom = decodePixelOffset(node["patchMarginBottom"]);
     if (node["textureScaleFactor"]) image.textureScaleFactor = node["textureScaleFactor"].as<float>();
     // written only when they differ from the defaults
+    image.frame = node["frame"] ? decodeSpriteFrameData(node["frame"]) : ImageComponent().frame;
+    image.frames.clear();
+    for (const YAML::Node& frame : node["frames"]) {
+        image.frames.push_back(decodeSpriteFrameData(frame));
+    }
     image.fillAmount = node["fillAmount"] ? node["fillAmount"].as<float>() : 1.0f;
     image.fillDirection = node["fillDirection"] ? stringToImageFillDirection(node["fillDirection"].as<std::string>()) : ImageFillDirection::LEFT_TO_RIGHT;
     //image.needUpdatePatches = node["needUpdatePatches"].as<bool>();

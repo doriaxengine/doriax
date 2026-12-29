@@ -4,6 +4,9 @@
 #ifndef IMAGE_COMPONENT_H
 #define IMAGE_COMPONENT_H
 
+#include "util/SpriteFrameData.h"
+#include <vector>
+
 namespace doriax{
 
     enum class ImageFillDirection{
@@ -21,6 +24,11 @@ namespace doriax{
         unsigned int patchMarginBottom = 0;
 
         float textureScaleFactor = 0.0;
+
+        // part of the texture that is drawn, in pixels or in shares of it
+        SpriteFrameData frame = {"", Rect(0, 0, 1, 1), Rect()};
+        // the ones Image::setFrame() finds by name
+        std::vector<SpriteFrameData> frames;
 
         // share of the image that is drawn, cut and not squeezed
         float fillAmount = 1.0;

@@ -187,6 +187,69 @@ float Image::getTextureScaleFactor() const{
     return img.textureScaleFactor;
 }
 
+void Image::applyFrame(const SpriteFrameData& frame){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    if (img.frame != frame){
+        img.frame = frame;
+        img.needUpdatePatches = true;
+    }
+}
+
+void Image::setTextureRect(float x, float y, float width, float height){
+    setTextureRect(Rect(x, y, width, height));
+}
+
+void Image::setTextureRect(Rect textureRect){
+    applyFrame({"", textureRect, Rect()});
+}
+
+Rect Image::getTextureRect() const{
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    return img.frame.rect;
+}
+
+void Image::addFrame(const std::string& name, Rect rect){
+    addFrame(name, rect, Rect());
+}
+
+void Image::addFrame(const std::string& name, Rect rect, Rect region){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    for (SpriteFrameData& frame : img.frames){
+        if (frame.name == name){
+            frame = {name, rect, region};
+            return;
+        }
+    }
+    img.frames.push_back({name, rect, region});
+}
+
+void Image::addFrame(const std::string& name, float x, float y, float width, float height){
+    addFrame(name, Rect(x, y, width, height));
+}
+
+void Image::removeFrame(const std::string& name){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    img.frames.erase(std::remove_if(img.frames.begin(), img.frames.end(), [&name](const SpriteFrameData& frame){
+        return frame.name == name;
+    }), img.frames.end());
+}
+
+void Image::setFrame(const std::string& name){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    for (const SpriteFrameData& frame : img.frames){
+        if (frame.name == name){
+            applyFrame(frame);
+            return;
+        }
+    }
+    Log::error("Cannot use nonexistent image frame: %s", name.c_str());
+}
+
 void Image::setColor(Vector4 color){
     UIComponent& ui = getComponent<UIComponent>();
 

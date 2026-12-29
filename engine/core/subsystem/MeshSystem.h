@@ -102,7 +102,6 @@ namespace doriax{
         bool createTilemap(TilemapComponent& tilemap, MeshComponent& mesh);
 
         void changeFlipY(bool& flipY, CameraComponent& camera, MeshComponent& mesh);
-        static Rect normalizeTileRect(Rect tileRect, unsigned int texWidth, unsigned int texHeight);
 
         // Mesh aux
         std::vector<float> getCylinderSideNormals(float baseRadius, float topRadius, float height, float slices);

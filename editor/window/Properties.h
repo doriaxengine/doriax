@@ -394,6 +394,9 @@ namespace doriax::editor{
         void drawImageComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawSpriteComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawSheetFramePicker(SceneProject* sceneProject, Entity entity, const PackedSheet& packed, Texture& texture);
+        // a frame of a list, true when clicked
+        bool drawFrameOption(Texture& texture, const Rect& rect, const std::string& label, bool picked, ImGuiSelectableFlags flags);
+        void drawImageFrameRows(ComponentType cpType, SceneProject* sceneProject, const std::vector<Entity>& entities, const PackedSheet& packed);
         void drawAnimationFramePicker(SceneProject* sceneProject, Entity entity, const SpriteComponent& sprite, Texture& texture);
         void createFrameAnimations(SceneProject* sceneProject, Entity entity);
         void drawTilemapComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);

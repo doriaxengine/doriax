@@ -211,6 +211,10 @@ std::string editor::Factory::formatRect(const Rect& r) {
     return "Rect(" + formatFloat(r.getX()) + ", " + formatFloat(r.getY()) + ", " + formatFloat(r.getWidth()) + ", " + formatFloat(r.getHeight()) + ")";
 }
 
+std::string editor::Factory::formatSpriteFrame(const SpriteFrameData& frame) {
+    return "{" + formatString(frame.name) + ", " + formatRect(frame.rect) + ", " + formatRect(frame.region) + "}";
+}
+
 std::string editor::Factory::formatPrimitiveType(PrimitiveType type) {
     switch (type) {
         case PrimitiveType::TRIANGLES: return "PrimitiveType::TRIANGLES";
@@ -1371,7 +1375,7 @@ std::string editor::Factory::createTextComponent(int indentSpaces, EntityRegistr
     if (!text.rich->iconTexture.empty())
         code << formatTexture(indentSpaces, text.rich->iconTexture, "text.rich.edit().iconTexture", projectPath, defaults.rich->iconTexture);
     for (const SpriteFrameData& icon : text.rich->icons){
-        code << ind << "text.rich.edit().icons.push_back({" << formatString(icon.name) << ", " << formatRect(icon.rect) << ", " << formatRect(icon.region) << "});\n";
+        code << ind << "text.rich.edit().icons.push_back(" << formatSpriteFrame(icon) << ");\n";
     }
     addComponentCode(code, ind, sceneName, entityName, entity, "TextComponent", "text", assignExisting);
     return code.str();
@@ -1388,6 +1392,12 @@ std::string editor::Factory::createImageComponent(int indentSpaces, EntityRegist
     code << ind << "image.patchMarginTop = " << formatUInt(image.patchMarginTop) << ";\n";
     code << ind << "image.patchMarginBottom = " << formatUInt(image.patchMarginBottom) << ";\n";
     code << ind << "image.textureScaleFactor = " << formatFloat(image.textureScaleFactor) << ";\n";
+    if (image.frame != ImageComponent().frame) {
+        code << ind << "image.frame = " << formatSpriteFrame(image.frame) << ";\n";
+    }
+    for (const SpriteFrameData& frame : image.frames) {
+        code << ind << "image.frames.push_back(" << formatSpriteFrame(frame) << ");\n";
+    }
     if (image.fillAmount != 1.0f || image.fillDirection != ImageFillDirection::LEFT_TO_RIGHT){
         code << ind << "image.fillAmount = " << formatFloat(image.fillAmount) << ";\n";
         code << ind << "image.fillDirection = " << formatImageFillDirection(image.fillDirection) << ";\n";
@@ -1410,19 +1420,19 @@ std::string editor::Factory::createSpriteComponent(int indentSpaces, EntityRegis
     if (sprite.pivotPreset == PivotPreset::CUSTOM)
         code << ind << "sprite.pivot = " << formatVector2(sprite.pivot) << ";\n";
     code << ind << "sprite.textureScaleFactor = " << formatFloat(sprite.textureScaleFactor) << ";\n";
-    float texW = 0.0f, texH = 0.0f;
+    unsigned int texW = 0, texH = 0;
     MeshComponent* meshComp = scene->findComponent<MeshComponent>(entity);
     if (meshComp && meshComp->numSubmeshes > 0) {
-        texW = (float)meshComp->submeshes[0].material.baseColorTexture.getWidth();
-        texH = (float)meshComp->submeshes[0].material.baseColorTexture.getHeight();
+        texW = meshComp->submeshes[0].material.baseColorTexture.getWidth();
+        texH = meshComp->submeshes[0].material.baseColorTexture.getHeight();
     }
     for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
         if (!sprite.framesRect[i].name.empty()) {
             code << ind << "sprite.framesRect[" << i << "].name = " << formatString(sprite.framesRect[i].name) << ";\n";
         }
         Rect rect = sprite.framesRect[i].rect;
-        if (!rect.isNormalized() && texW > 0.0f && texH > 0.0f) {
-            rect = Rect(rect.getX() / texW, rect.getY() / texH, rect.getWidth() / texW, rect.getHeight() / texH);
+        if (texW > 0 && texH > 0) {
+            rect = rect.normalized(texW, texH);
         }
         code << ind << "sprite.framesRect[" << i << "].rect = " << formatRect(rect) << ";\n";
         if (sprite.framesRect[i].region != Rect()) {

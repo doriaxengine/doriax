@@ -2455,20 +2455,30 @@ void editor::Properties::drawNinePatchesPreview(const ImageComponent& img, Textu
     // Store the cursor position before drawing the image
     ImVec2 cursor = ImGui::GetCursorScreenPos();
 
-    // Draw the image with the calculated size
-    Widgets::image(Backend::getImGuiTexture(thumbTexture->getRender()), ImVec2(displayWidth, displayHeight));
-
     // Get draw list for custom rendering
     ImDrawList* draw_list = ImGui::GetWindowDrawList();
+
+    // the part in use, as large as it was before a trim
+    const Rect rect = img.frame.rect.normalized(texture->getWidth(), texture->getHeight());
+    const Rect region = img.frame.region.isZero() ? Rect(0, 0, 1, 1) : img.frame.region;
+    if (rect != Rect(0, 0, 1, 1) && texture->getRender()) {
+        // too small in the thumbnail
+        thumbTexture = texture;
+    }
+
+    // Draw the image with the calculated size
+    ImGui::Dummy(ImVec2(displayWidth, displayHeight));
+    const ImVec2 imageMin(cursor.x + region.getX() * displayWidth, cursor.y + region.getY() * displayHeight);
+    const ImVec2 imageMax(imageMin.x + region.getWidth() * displayWidth, imageMin.y + region.getHeight() * displayHeight);
+    Widgets::addImageRounded(draw_list, Backend::getImGuiTexture(thumbTexture->getRender()), imageMin, imageMax, ImVec2(rect.getX(), rect.getY()),
+                             ImVec2(rect.getX() + rect.getWidth(), rect.getY() + rect.getHeight()), IM_COL32_WHITE, 0.0f, ImDrawFlags_None);
 
     // Define line color
     ImU32 line_color = IM_COL32(255, 0, 0, 255); // Red color
 
     // Get the original texture and thumbnail dimensions
-    float origWidth = static_cast<float>(texture->getWidth());
-    float origHeight = static_cast<float>(texture->getHeight());
-    float thumbWidth = static_cast<float>(thumbTexture->getWidth());
-    float thumbHeight = static_cast<float>(thumbTexture->getHeight());
+    float origWidth = texture->getWidth() * rect.getWidth() / region.getWidth();
+    float origHeight = texture->getHeight() * rect.getHeight() / region.getHeight();
 
     // Calculate scale factors between original texture and display size
     float scaleX = displayWidth / origWidth;
@@ -7901,7 +7911,92 @@ void editor::Properties::drawUIContainerComponent(ComponentType cpType, ScenePro
 
 }
 
+void editor::Properties::drawImageFrameRows(ComponentType cpType, SceneProject* sceneProject, const std::vector<Entity>& entities, const PackedSheet& packed){
+    Scene* scene = sceneProject->scene;
+    const ImageComponent& image = scene->getComponent<ImageComponent>(entities[0]);
+    Texture texture = scene->getComponent<UIComponent>(entities[0]).texture;
+
+    const auto setFrame = [&](const SheetFrame* frame) {
+        editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
+        for (Entity entity : entities) {
+            ProjectUtils::addImageFrameCmds(project, sceneProject->id, entity, frame, multiCmd);
+        }
+        editor::Command::seal(multiCmd);
+        CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
+    };
+
+    const std::string whole = "Whole Texture";
+    std::string shown = image.frame.name.empty() ? whole : image.frame.name;
+    if (!image.frame.name.empty() && !packed.findFrame(image.frame.name)) {
+        shown += " (not in the sheet)";
+    }
+    for (Entity entity : entities) {
+        if (scene->getComponent<ImageComponent>(entity).frame.name != image.frame.name) {
+            shown = "";
+        }
+    }
+
+    if (propertyHeader("Frame", -1, !image.frame.name.empty())) {
+        setFrame(nullptr);
+    }
+    if (ImGui::BeginCombo("##image_frame", shown.c_str(), ImGuiComboFlags_HeightLarge)) {
+        if (ImGui::Selectable(whole.c_str(), shown == whole)) {
+            setFrame(nullptr);
+        }
+        for (const SheetFrame& frame : packed.frames) {
+            ImGui::PushID(frame.name.c_str());
+            if (drawFrameOption(texture, frame.rect, frame.name, frame.name == shown, 0)) {
+                setFrame(&frame);
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+
+    bool allFrames = !image.frames.empty();
+    propertyHeader("All Frames");
+    if (ImGui::Checkbox("##image_all_frames", &allFrames)) {
+        editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
+        for (Entity entity : entities) {
+            multiCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneProject->id, entity, cpType, "frames",
+                allFrames ? packed.getSpriteFrames() : std::vector<SpriteFrameData>());
+        }
+        editor::Command::seal(multiCmd);
+        CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
+    }
+    ImGui::SameLine();
+    helpMarker("Keeps every frame of the sheet in the image, for setFrame() in a script");
+}
+
 void editor::Properties::drawImageComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    // the sheet they all show
+    std::string sheetPath;
+    for (size_t i = 0; i < entities.size(); i++) {
+        const UIComponent* ui = sceneProject->scene->findComponent<UIComponent>(entities[i]);
+        const std::string path = ui ? SpriteSheet::getSheetPath(ui->texture.getPath()) : "";
+        sheetPath = (i == 0 || path == sheetPath) ? path : "";
+    }
+
+    RowSettings settingsRect;
+    settingsRect.showColors = false;
+    settingsRect.help = "Part of the texture that is drawn: X, Y, width and height in pixels, or from 0 to 1";
+    // the name is left from a sheet it had
+    settingsRect.onValueChanged = [sceneProject, entities]() {
+        for (Entity entity : entities) {
+            if (ImageComponent* image = sceneProject->scene->findComponent<ImageComponent>(entity)) {
+                image->frame.name.clear();
+            }
+        }
+    };
+
+    beginTable(cpType, getLabelSize("Texture Rect"), "image_frame_table");
+    if (const PackedSheet* packed = sheetPath.empty() ? nullptr : project->getPackedSheet(sheetPath)) {
+        drawImageFrameRows(cpType, sceneProject, entities, *packed);
+    } else {
+        propertyRow(RowPropertyType::Vector4, cpType, "frame.rect", "Texture Rect", sceneProject, entities, settingsRect);
+    }
+    endTable();
+
     ImGui::SeparatorText("Nine-patch rect");
 
     if (entities.size() == 1) {
@@ -8372,6 +8467,17 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
     }
 }
 
+bool editor::Properties::drawFrameOption(Texture& texture, const Rect& rect, const std::string& label, bool picked, ImGuiSelectableFlags flags){
+    const float previewSize = ImGui::GetFrameHeight() * 1.6f;
+    if (drawSpriteFramePreview(&texture, rect, ImVec2(previewSize, previewSize), "##preview")) {
+        ImGui::SameLine();
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
+    const bool clicked = ImGui::Selectable(label.c_str(), picked, flags, ImVec2(0.0f, previewSize));
+    ImGui::PopStyleVar();
+    return clicked;
+}
+
 // Select All and Add, under a frame picker; true on Add
 static bool framePickerFooter(size_t picked, bool& selectAll){
     ImGui::Separator();
@@ -8414,18 +8520,11 @@ void editor::Properties::drawSheetFramePicker(SceneProject* sceneProject, Entity
     helpMarker("Click the frames to add to the sprite. It already has the ones not listed.");
     ImGui::Separator();
 
-    const float previewSize = ImGui::GetFrameHeight() * 1.6f;
     ImGui::BeginChild("##sheet_frames", ImVec2(ImGui::GetFontSize() * 18.0f, ImGui::GetFontSize() * 16.0f));
     for (const SheetFrame* frame : available) {
         ImGui::PushID(frame->name.c_str());
-        if (drawSpriteFramePreview(&texture, frame->rect, ImVec2(previewSize, previewSize), "##preview")) {
-            ImGui::SameLine();
-        }
         const bool picked = sheetFramePicks.count(frame->name) > 0;
-        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
-        const bool clicked = ImGui::Selectable(frame->name.c_str(), picked, ImGuiSelectableFlags_DontClosePopups, ImVec2(0.0f, previewSize));
-        ImGui::PopStyleVar();
-        if (clicked) {
+        if (drawFrameOption(texture, frame->rect, frame->name, picked, ImGuiSelectableFlags_DontClosePopups)) {
             if (picked) {
                 sheetFramePicks.erase(frame->name);
             } else {
@@ -8493,19 +8592,12 @@ void editor::Properties::drawAnimationFramePicker(SceneProject* sceneProject, En
     helpMarker("Click the frames to add to the animation, which plays them in this order.");
     ImGui::Separator();
 
-    const float previewSize = ImGui::GetFrameHeight() * 1.6f;
     ImGui::BeginChild("##animation_frames", ImVec2(ImGui::GetFontSize() * 18.0f, ImGui::GetFontSize() * 16.0f));
     for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
         ImGui::PushID((int)i);
-        if (drawSpriteFramePreview(&texture, sprite.framesRect[i].rect, ImVec2(previewSize, previewSize), "##preview")) {
-            ImGui::SameLine();
-        }
         const std::string label = "[" + std::to_string(i) + "] " + sprite.framesRect[i].name;
         const bool picked = animationFramePicks.count((int)i) > 0;
-        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
-        const bool clicked = ImGui::Selectable(label.c_str(), picked, ImGuiSelectableFlags_DontClosePopups, ImVec2(0.0f, previewSize));
-        ImGui::PopStyleVar();
-        if (clicked) {
+        if (drawFrameOption(texture, sprite.framesRect[i].rect, label, picked, ImGuiSelectableFlags_DontClosePopups)) {
             if (picked) {
                 animationFramePicks.erase((int)i);
             } else {
