@@ -2263,7 +2263,7 @@ size_t Engine::systemTextInput(const std::wstring& oldText, const std::wstring& 
     static std::vector<bool> taken;
 
     std::wstring before, after;
-    if (oldText != lastText || getTypedText(before) != lastField)
+    if (oldText != lastText || getTypedText(before) != lastField || before == oldText)
         taken.assign(oldText.length(), true);
 
     size_t same = 0;
