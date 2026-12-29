@@ -67,6 +67,17 @@ namespace doriax{
         float getGravityFactor() const;
         void setGravityFactor(float gravityFactor);
 
+        // how much of the scene wind it feels, see Scene::setShaderParameter
+        float getWindFactor() const;
+        void setWindFactor(float windFactor);
+
+        // a wind of its own in m/s, added to the scene's
+        Vector3 getWindVelocity() const;
+        void setWindVelocity(const Vector3& windVelocity);
+
+        float getWindTurbulence() const;
+        void setWindTurbulence(float windTurbulence);
+
         void setBitsFilter(uint16_t category, uint16_t mask);
 
         uint16_t getCategoryBitsFilter() const;

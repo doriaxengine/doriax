@@ -6147,6 +6147,12 @@ std::vector<editor::ShaderParameterDeclaration> editor::Properties::collectShare
     }
     for (const PostProcessPass& pass : scene->getPostProcessPasses())
         addSource(pass.shader);
+    // cloth feels the wind that this one declares
+    auto softBodies = scene->getComponentArray<SoftBody3DComponent>();
+    for (size_t i = 0; i < softBodies->size(); i++) {
+        if (softBodies->getComponentFromIndex(i).windFactor != 0.0f)
+            addSource("shaders/wind.glsl");
+    }
     for (const std::string& source : sources) {
         for (const ShaderParameterDeclaration& declaration : getShaderAnnotations(source).parameters) {
             if (declaration.scope == scope)
@@ -13470,6 +13476,24 @@ void editor::Properties::drawSoftBody3DComponent(ComponentType cpType, SceneProj
     propertyRow(RowPropertyType::Float, cpType, "gravityFactor", "Gravity Factor", sceneProject, entities, settingsValue);
     propertyRow(RowPropertyType::FloatPositive, cpType, "vertexRadius", "Vertex Radius", sceneProject, entities, settingsRadius);
     propertyRow(RowPropertyType::UInt, cpType, "iterations", "Iterations", sceneProject, entities, settingsIterations);
+    endTable();
+
+    RowSettings settingsWindFactor;
+    settingsWindFactor.stepSize = 0.01f;
+    settingsWindFactor.help = "How much of the scene wind it feels, 0 is none. That wind is Wind.velocity, in the Shader Parameters of the scene.";
+
+    RowSettings settingsWindVelocity;
+    settingsWindVelocity.help = "A wind of its own in m/s, such as a fan's, added to the scene's.";
+
+    RowSettings settingsTurbulence;
+    settingsTurbulence.stepSize = 0.01f;
+    settingsTurbulence.help = "Eddies in the wind, which make it flutter. 0 is a steady flow.";
+
+    ImGui::SeparatorText("Wind");
+    beginTable(cpType, getLabelSize("Turbulence"), "softbody3d_wind");
+    propertyRow(RowPropertyType::FloatPositive, cpType, "windFactor", "Factor", sceneProject, entities, settingsWindFactor);
+    propertyRow(RowPropertyType::Vector3, cpType, "windVelocity", "Velocity", sceneProject, entities, settingsWindVelocity);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "windTurbulence", "Turbulence", sceneProject, entities, settingsTurbulence);
     endTable();
 
     ImGui::SeparatorText("Pins");

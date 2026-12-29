@@ -4184,8 +4184,82 @@ void PhysicsSystem::updateSoftBody3D(Entity entity, SoftBody3DComponent& softBod
     if (wake){
         getBodyInterface3D().ActivateBody(softBody.body);
     }
+    applyWind3D(entity, softBody, stepTime);
 
     softBody.loadedTransform = transform->modelMatrix;
+}
+
+// presses on each face by how fast the air goes through it
+void PhysicsSystem::applyWind3D(Entity entity, SoftBody3DComponent& softBody, float stepTime){
+    if (softBody.windFactor == 0.0f && softBody.windVelocity == Vector3::ZERO){
+        return;
+    }
+
+    JPH::BodyInterface& body_interface = getBodyInterface3D();
+    const JPH::RMat44 center = body_interface.GetCenterOfMassTransform(softBody.body);
+    const float x = (float)center.GetTranslation().GetX();
+    const float z = (float)center.GetTranslation().GetZ();
+
+    // the gusts of effects/wind.glsl, so cloth and plants feel the same ones
+    const Vector4 velocity = scene->getShaderParameter("Wind", "velocity");
+    const float level = std::max(std::sqrt(velocity.x * velocity.x + velocity.z * velocity.z), 0.001f);
+    const float along = (x * velocity.x + z * velocity.z) / level - scene->getShaderParameter("Wind", "travel").x;
+    const float across = (z * velocity.x - x * velocity.z) / level;
+    const float gust = 0.5f + 0.28f * std::sin(along * 0.21f + 1.3f * std::sin(across * 0.13f)) + 0.22f * std::sin(along * 0.57f + across * 0.31f + 2.0f);
+
+    const JPH::Vec3 wind = JPH::Vec3(velocity.x, velocity.y, velocity.z) * (softBody.windFactor * (0.6f + 0.8f * gust)) + toJoltVector(softBody.windVelocity);
+    const float speed = wind.Length();
+    // it rests only in still air
+    if (speed > 0.05f){
+        body_interface.ActivateBody(softBody.body);
+    }else if (!body_interface.IsActive(softBody.body)){
+        return;
+    }
+
+    const float airDensity = 1.2f;
+    const float skinFriction = 0.06f;
+    const float eddies = 2.2f; // radians per meter
+    softBody.windPhase = std::fmod(softBody.windPhase + eddies * speed * stepTime, 2.0f * JPH::JPH_PI);
+    // neighbours flutter apart
+    const float start = (float)(entity % 64) * 2.4f - softBody.windPhase;
+    const JPH::Vec3 downwind = wind.NormalizedOr(JPH::Vec3::sZero());
+    const JPH::Vec3 crosswind = downwind.Cross(JPH::Vec3::sAxisY());
+    const float swirling = speed * std::max(softBody.windTurbulence, 0.0f);
+
+    JPH::BodyLockWrite lock(getBodyLockInterface3D(), softBody.body);
+    if (!lock.Succeeded()){
+        return;
+    }
+    JPH::SoftBodyMotionProperties* motion = static_cast<JPH::SoftBodyMotionProperties*>(lock.GetBody().GetMotionProperties());
+    for (const JPH::SoftBodyMotionProperties::Face& face : motion->GetFaces()){
+        JPH::SoftBodyVertex* corners[3] = {&motion->GetVertex(face.mVertex[0]), &motion->GetVertex(face.mVertex[1]), &motion->GetVertex(face.mVertex[2])};
+        const JPH::Vec3 a = corners[0]->mPosition;
+        const JPH::Vec3 b = corners[1]->mPosition;
+        const JPH::Vec3 c = corners[2]->mPosition;
+        JPH::Vec3 normal = (b - a).Cross(c - a);
+        const float doubleArea = normal.Length();
+        if (doubleArea <= 0.0f){
+            continue;
+        }
+        normal /= doubleArea;
+
+        const JPH::Vec3 place = center.Multiply3x3((a + b + c) / 3.0f);
+        const float phase = start + eddies * place.Dot(downwind);
+        const float swirl = std::sin(phase + 1.3f * place.GetY());
+        const float swing = std::sin(2.0f * phase - 1.9f * place.GetY() + 0.8f);
+        const JPH::Vec3 eddy = (downwind * (0.5f * swirl) + crosswind * swing + JPH::Vec3(0.0f, 0.4f * swirl, 0.0f)) * swirling;
+
+        const JPH::Vec3 air = center.Multiply3x3Transposed(wind + eddy) - (corners[0]->mVelocity + corners[1]->mVelocity + corners[2]->mVelocity) / 3.0f;
+        const float through = air.Dot(normal);
+        const float scale = 0.5f * airDensity * doubleArea / 6.0f * stepTime; // a third of the area
+        const float press = scale * std::abs(through);
+        const float rub = scale * skinFriction * air.Length();
+        const JPH::Vec3 push = normal * (through * press) + (air - normal * through) * rub;
+        for (JPH::SoftBodyVertex* corner : corners){
+            // as at the end of the step, so light cloth does not outrun the air
+            corner->mVelocity += push * (corner->mInvMass / (1.0f + (press + rub) * corner->mInvMass));
+        }
+    }
 }
 
 void PhysicsSystem::readSoftBody3D(SoftBody3DComponent& softBody){

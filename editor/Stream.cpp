@@ -8924,6 +8924,9 @@ YAML::Node editor::Stream::encodeSoftBody3DComponent(const SoftBody3DComponent& 
     node["friction"] = softBody.friction;
     node["restitution"] = softBody.restitution;
     node["gravityFactor"] = softBody.gravityFactor;
+    node["windFactor"] = softBody.windFactor;
+    node["windVelocity"] = encodeVector3(softBody.windVelocity);
+    node["windTurbulence"] = softBody.windTurbulence;
     node["categoryBits"] = softBody.categoryBits;
     node["maskBits"] = softBody.maskBits;
     node["vertexRadius"] = softBody.vertexRadius;
@@ -8957,6 +8960,9 @@ SoftBody3DComponent editor::Stream::decodeSoftBody3DComponent(const YAML::Node& 
     if (node["friction"]) softBody.friction = node["friction"].as<float>();
     if (node["restitution"]) softBody.restitution = node["restitution"].as<float>();
     if (node["gravityFactor"]) softBody.gravityFactor = node["gravityFactor"].as<float>();
+    if (node["windFactor"]) softBody.windFactor = node["windFactor"].as<float>();
+    if (node["windVelocity"]) softBody.windVelocity = decodeVector3(node["windVelocity"]);
+    if (node["windTurbulence"]) softBody.windTurbulence = node["windTurbulence"].as<float>();
     if (node["categoryBits"]) softBody.categoryBits = node["categoryBits"].as<uint16_t>();
     if (node["maskBits"]) softBody.maskBits = node["maskBits"].as<uint16_t>();
     if (node["vertexRadius"]) softBody.vertexRadius = node["vertexRadius"].as<float>();

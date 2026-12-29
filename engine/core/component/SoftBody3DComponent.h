@@ -58,6 +58,9 @@ namespace doriax{
         float friction = 0.5f;
         float restitution = 0.0f;
         float gravityFactor = 1.0f;
+        float windFactor = 0.0f; // of the scene wind, Wind.velocity
+        Vector3 windVelocity = Vector3::ZERO; // m/s, of its own
+        float windTurbulence = 0.5f; // eddies, which make it flutter
         float vertexRadius = 0.01f;
         unsigned int iterations = 5;
         // keeps vertices within their rest distance of the pins
@@ -87,6 +90,7 @@ namespace doriax{
         std::vector<Matrix4> jointMatrices; // world, at the last step
         std::vector<Vector3> previousPositions; // world, before the last step
         std::vector<Vector3> positions; // world, after the last step
+        float windPhase = 0.0f; // of the eddies
         Matrix4 loadedTransform;
         Vector3 loadedScale = Vector3::UNIT_SCALE;
         uint64_t loadedSignature = 0;

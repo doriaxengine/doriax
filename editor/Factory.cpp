@@ -2397,6 +2397,9 @@ std::string editor::Factory::createSoftBody3DComponent(int indentSpaces, EntityR
     code << ind << "softbody3d.friction = " << formatFloat(softBody.friction) << ";\n";
     code << ind << "softbody3d.restitution = " << formatFloat(softBody.restitution) << ";\n";
     code << ind << "softbody3d.gravityFactor = " << formatFloat(softBody.gravityFactor) << ";\n";
+    code << ind << "softbody3d.windFactor = " << formatFloat(softBody.windFactor) << ";\n";
+    code << ind << "softbody3d.windVelocity = " << formatVector3(softBody.windVelocity) << ";\n";
+    code << ind << "softbody3d.windTurbulence = " << formatFloat(softBody.windTurbulence) << ";\n";
     code << ind << "softbody3d.categoryBits = " << softBody.categoryBits << ";\n";
     code << ind << "softbody3d.maskBits = " << softBody.maskBits << ";\n";
     code << ind << "softbody3d.vertexRadius = " << formatFloat(softBody.vertexRadius) << ";\n";

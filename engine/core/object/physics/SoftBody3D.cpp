@@ -230,6 +230,30 @@ void SoftBody3D::setGravityFactor(float gravityFactor){
     getComponent<SoftBody3DComponent>().gravityFactor = gravityFactor;
 }
 
+float SoftBody3D::getWindFactor() const{
+    return getComponent<SoftBody3DComponent>().windFactor;
+}
+
+void SoftBody3D::setWindFactor(float windFactor){
+    getComponent<SoftBody3DComponent>().windFactor = windFactor;
+}
+
+Vector3 SoftBody3D::getWindVelocity() const{
+    return getComponent<SoftBody3DComponent>().windVelocity;
+}
+
+void SoftBody3D::setWindVelocity(const Vector3& windVelocity){
+    getComponent<SoftBody3DComponent>().windVelocity = windVelocity;
+}
+
+float SoftBody3D::getWindTurbulence() const{
+    return getComponent<SoftBody3DComponent>().windTurbulence;
+}
+
+void SoftBody3D::setWindTurbulence(float windTurbulence){
+    getComponent<SoftBody3DComponent>().windTurbulence = windTurbulence;
+}
+
 void SoftBody3D::setBitsFilter(uint16_t category, uint16_t mask){
     SoftBody3DComponent& softBody = getComponent<SoftBody3DComponent>();
     softBody.categoryBits = category;

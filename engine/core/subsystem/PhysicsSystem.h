@@ -164,6 +164,7 @@ namespace doriax{
 
 		bool needsSoftBodyLoad3D(Entity entity, const SoftBody3DComponent& softBody);
 		void updateSoftBody3D(Entity entity, SoftBody3DComponent& softBody, float stepTime);
+		void applyWind3D(Entity entity, SoftBody3DComponent& softBody, float stepTime);
 		void readSoftBody3D(SoftBody3DComponent& softBody);
 		void updateSoftBody3DMesh(Entity entity, SoftBody3DComponent& softBody, float alpha);
 
