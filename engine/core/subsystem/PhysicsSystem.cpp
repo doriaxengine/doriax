@@ -2249,8 +2249,8 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
 
         // samples span the terrain edge to edge, like the rendered surface
         const float sampleSpacing = terrain->terrainSize / static_cast<float>(samplesSize - 1);
-        JPH::Vec3 terrainOffset = JPH::Vec3(-terrain->terrainSize / 2.0, 0.0f, -terrain->terrainSize / 2.0);
-        JPH::Vec3 terrainScale = JPH::Vec3(sampleSpacing, terrain->maxHeight, sampleSpacing);
+        JPH::Vec3 terrainOffset = JPH::Vec3(-terrain->terrainSize / 2.0, 0.0f, -terrain->terrainSize / 2.0) * toJoltVector(absEntityScale);
+        JPH::Vec3 terrainScale = JPH::Vec3(sampleSpacing, terrain->maxHeight, sampleSpacing) * toJoltVector(absEntityScale);
 
         const unsigned char* heightPixels = static_cast<const unsigned char*>(textureData.getData());
         const int heightChannels = textureData.getChannels();

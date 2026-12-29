@@ -1699,7 +1699,7 @@ void editor::SceneRender3D::createOrUpdateBodyLines(Entity entity, const Transfo
             if (terrain) {
                 Vector3 minPt(-terrain->terrainSize * 0.5f, 0.0f, -terrain->terrainSize * 0.5f);
                 Vector3 maxPt(terrain->terrainSize * 0.5f, terrain->maxHeight, terrain->terrainSize * 0.5f);
-                addBox(shapeMatrix, minPt, maxPt);
+                addBox(shapeMatrix, minPt * absScale, maxPt * absScale);
             }
         }
     }
