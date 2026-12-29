@@ -851,6 +851,16 @@ vec2 graphParallax(texture2D graphTexture, sampler graphSampler, vec2 graphUV, v
     parallax.stage = ShaderNodeStage::FRAGMENT;
     parallax.shaderTypes = {"mesh"};
 
+    functions["toAxes"] = {{}, R"(// how much of each axis makes v, also when a stretched parent leaves them slanted
+vec3 graphToAxes(vec3 v, vec3 x, vec3 y, vec3 z){
+    vec3 across = cross(y, z);
+    float volume = dot(x, across);
+    // a flat object has no way back
+    if (abs(volume) < 1e-6)
+        return vec3(dot(v, x), dot(v, y), dot(v, z));
+    return vec3(dot(v, across), dot(v, cross(z, x)), dot(v, cross(x, y))) / volume;
+}
+)"};
     // tangent space: u, v and the normal; view space: z to the eye
     ShaderNodeType& transform = add("vector/transform", "Transform", "Vector", "A direction taken from one space to another: world, object, tangent or view. Only the object ones feed Vertex Offset.",
         {in("in", "In", "vec3", std::vector<float>{0.0f, 0.0f, 1.0f})}, {out("out", "Out", "vec3")}, {"{in}"});
@@ -862,7 +872,8 @@ vec2 graphParallax(texture2D graphTexture, sampler graphSampler, vec2 graphUV, v
     transform.variants["tangentToView"] = {"(@worldToView * ({in}.x * @tangent + {in}.y * @bitangent + {in}.z * @normal))"};
     transform.variants["viewToTangent"] = {"vec3(dot({in} * @worldToView, @tangent), dot({in} * @worldToView, @bitangent), dot({in} * @worldToView, @normal))"};
     transform.variants["objectToWorld"] = {"({in}.x * @objectX + {in}.y * @objectY + {in}.z * @objectZ)"};
-    transform.variants["worldToObject"] = {"vec3(dot({in}, @objectX), dot({in}, @objectY), dot({in}, @objectZ))"};
+    transform.variants["worldToObject"] = {"graphToAxes({in}, @objectX, @objectY, @objectZ)"};
+    transform.functions = {"toAxes"};
     transform.shaderTypes = {"mesh"};
 
     ShaderNodeType& swizzle = add("vector/swizzle", "Swizzle", "Vector", "Components picked and reordered, as zyx or xxy.",
