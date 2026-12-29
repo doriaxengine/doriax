@@ -37,7 +37,6 @@ namespace doriax::editor {
             NodeCanvas canvas;
             ShaderGraphResult compiled;
             LogicLanguage language = LogicLanguage::LUA;    // what a logic graph was compiled as
-            std::vector<int> ranNodes;               // the node of each line of the script Play runs
             std::filesystem::file_time_type writeTime;
             bool isOpen = true;
             bool focusRequested = false;
@@ -73,6 +72,7 @@ namespace doriax::editor {
 
         Project* project;
         std::unordered_map<std::string, std::unique_ptr<Instance>> instances;
+        std::unordered_map<std::string, std::vector<int>> ranNodes; // by file, the node of each line of the script Play runs
         // previews of closed graphs, freed once the engine no longer draws them
         std::vector<std::unique_ptr<ShaderPreviewRender>> retiredPreviews;
         Instance* focused = nullptr;                 // this frame
