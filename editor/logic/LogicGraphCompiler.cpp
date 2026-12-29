@@ -1245,13 +1245,20 @@ namespace {
             if (!others.empty())
                 line(1, cpp ? "if (" + others + ") return;" : "if " + others + " then return end", event.id);
 
-            const bool normal = std::any_of(graph.links.begin(), graph.links.end(), [&](const GraphLink& link) { return link.fromNode == event.id && link.fromPin == "normal"; });
-            if (normal && type.findOutput("contact")) {
-                line(1, cpp ? "Vector3 normal = contact.getWorldSpaceNormal();" : "local normal = contact:getWorldSpaceNormal()", event.id);
+            auto read = [&](const char* pin) {
+                return std::any_of(graph.links.begin(), graph.links.end(), [&](const GraphLink& link) { return link.fromNode == event.id && link.fromPin == pin; });
+            };
+            auto local = [&](const std::string& name, const char* type, const std::string& value) {
+                line(1, (cpp ? type : "local") + (" " + name) + " = " + value + (cpp ? ";" : ""), event.id);
                 // hides a member of its name
                 if (cpp)
-                    function->params.push_back("normal");
-            }
+                    function->params.push_back(name);
+            };
+            const bool normal = read("normal");
+            if (normal && type.findOutput("contact"))
+                local("normal", "Vector3", cpp ? "contact.getWorldSpaceNormal()" : "contact:getWorldSpaceNormal()");
+            if (read("swapped"))
+                local("swapped", "bool", others.empty() ? "false" : own("bodyB", true));
 
             if (others.empty() || !type.findOutput("bodyA"))
                 return;

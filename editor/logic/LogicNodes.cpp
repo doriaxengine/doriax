@@ -441,9 +441,12 @@ void editor::LogicNodes::addEvents() {
         } else if (type.findOutput("sensorBody")) {
             type.settings = {choice("bodies", "Bodies", {"Any", "This Sensor", "This Visitor"})};
         }
-        // from A to B; Contact keeps the engine's order
-        if (type.findOutput("contact"))
+        // Contact keeps the engine's order, which may be the reverse of A and B
+        if (type.findOutput("contact")) {
             type.outputs.push_back(out("normal", "Normal", "Vector3"));
+            type.outputs.push_back(out("swapped", "Swapped", "bool"));
+            type.description += " Contact keeps the engine's order: Swapped tells that its first side is B.";
+        }
     }
 }
 
