@@ -315,6 +315,8 @@ namespace {
             add("uv1", "vec2"); add("uv2", "vec2"); add("color", "vec4"); add("instance", "vec4");
             if (shaderType == "mesh") {
                 add("objectPosition", "vec3"); add("objectScale", "vec3");
+                // by columns, which fit in varyings
+                add("objectX", "vec3", "context.objectToWorld[0]"); add("objectY", "vec3", "context.objectToWorld[1]"); add("objectZ", "vec3", "context.objectToWorld[2]");
             } else if (shaderType == "ui") {
                 add("character", "float"); add("fx", "vec4");
             }

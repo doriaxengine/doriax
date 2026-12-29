@@ -852,16 +852,17 @@ vec2 graphParallax(texture2D graphTexture, sampler graphSampler, vec2 graphUV, v
     parallax.shaderTypes = {"mesh"};
 
     // tangent space: u, v and the normal; view space: z to the eye
-    ShaderNodeType& transform = add("vector/transform", "Transform", "Vector", "A direction taken from one space to another: world, tangent or view.",
+    ShaderNodeType& transform = add("vector/transform", "Transform", "Vector", "A direction taken from one space to another: world, object, tangent or view. Only the object ones feed Vertex Offset.",
         {in("in", "In", "vec3", std::vector<float>{0.0f, 0.0f, 1.0f})}, {out("out", "Out", "vec3")}, {"{in}"});
-    transform.settings = {choice("spaces", "Spaces", {"tangentToWorld", "worldToTangent", "worldToView", "viewToWorld", "tangentToView", "viewToTangent"})};
+    transform.settings = {choice("spaces", "Spaces", {"tangentToWorld", "worldToTangent", "worldToView", "viewToWorld", "tangentToView", "viewToTangent", "objectToWorld", "worldToObject"})};
     transform.variants["tangentToWorld"] = {"({in}.x * @tangent + {in}.y * @bitangent + {in}.z * @normal)"};
     transform.variants["worldToTangent"] = {"vec3(dot({in}, @tangent), dot({in}, @bitangent), dot({in}, @normal))"};
     transform.variants["worldToView"] = {"(@worldToView * {in})"};
     transform.variants["viewToWorld"] = {"({in} * @worldToView)"};
     transform.variants["tangentToView"] = {"(@worldToView * ({in}.x * @tangent + {in}.y * @bitangent + {in}.z * @normal))"};
     transform.variants["viewToTangent"] = {"vec3(dot({in} * @worldToView, @tangent), dot({in} * @worldToView, @bitangent), dot({in} * @worldToView, @normal))"};
-    transform.stage = ShaderNodeStage::FRAGMENT;
+    transform.variants["objectToWorld"] = {"({in}.x * @objectX + {in}.y * @objectY + {in}.z * @objectZ)"};
+    transform.variants["worldToObject"] = {"vec3(dot({in}, @objectX), dot({in}, @objectY), dot({in}, @objectZ))"};
     transform.shaderTypes = {"mesh"};
 
     ShaderNodeType& swizzle = add("vector/swizzle", "Swizzle", "Vector", "Components picked and reordered, as zyx or xxy.",

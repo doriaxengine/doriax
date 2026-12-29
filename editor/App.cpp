@@ -3573,7 +3573,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v137: the base of a terrain has a blending height.
     // v138: turned points do not show the next pictures of an atlas.
     // v139: neither do the edges of points.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v139";
+    // v140: vertex hooks read the axes of the object.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v140";
 }
 
 void editor::App::pushTabNotificationStyle(){

@@ -731,13 +731,14 @@ void setupShaderParameters(shadercompiler::args_t& args, const std::string& shad
     if (viewMatrix)
         args.defines.push_back({"HOOK_FRAGMENT_VIEW", "1"});
     // the object's matrix, which the vertex stage has
-    if (meshPass && useVertexHooks && (vertexUsage.context.count("objectPosition") || vertexUsage.context.count("objectScale")))
+    const std::set<std::string>& vertexReads = vertexUsage.context;
+    const bool objectMatrix = meshPass && useVertexHooks && (vertexReads.count("objectPosition") || vertexReads.count("objectScale") || vertexReads.count("objectToWorld"));
+    if (objectMatrix)
         args.defines.push_back({"HOOK_OBJECT", "1"});
     // what sprite batching changes for the hooks
     if (passType == ShaderType::MESH) {
-        const std::set<std::string>& vertexReads = vertexUsage.context;
         const bool normal = (useVertexHooks && vertexReads.count("normal")) || (useFragmentHooks && fragmentReads.count("normal"));
-        if (normal || (useVertexHooks && (vertexReads.count("localPosition") || vertexReads.count("objectPosition") || vertexReads.count("objectScale"))))
+        if (normal || objectMatrix || (useVertexHooks && vertexReads.count("localPosition")))
             declared.flags |= ShaderFlag_ObjectSpace;
         // a batch writes the texture region into uv1
         if ((useVertexHooks && vertexReads.count("uv1")) || (useFragmentHooks && fragmentReads.count("uv1")))
