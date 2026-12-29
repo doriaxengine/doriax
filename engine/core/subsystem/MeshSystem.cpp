@@ -4361,7 +4361,11 @@ void MeshSystem::sampleTerrainSurface(TerrainComponent& terrain, float localX, f
     normal = Vector3(height - sampleHeight(localX + delta, localZ), delta, height - sampleHeight(localX, localZ + delta)).normalized();
 }
 
-void MeshSystem::getTerrainSurface(TerrainComponent& terrain, const Transform& transform, float x, float z, float& height, Vector3& normal){
+void MeshSystem::getTerrainSurface(Entity entity, float x, float z, float& height, Vector3& normal){
+    TerrainComponent& terrain = scene->getComponent<TerrainComponent>(entity);
+    const Transform& transform = scene->getComponent<Transform>(entity);
+    scene->getSystem<RenderSystem>()->updateTransformChain(entity);
+
     // init() of a script runs before the update that loads the map
     if (!terrain.heightMap.hasData() && !terrain.heightMap.empty()){
         terrain.heightMap.setHeightMapMode(true);

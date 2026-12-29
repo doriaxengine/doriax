@@ -644,6 +644,8 @@ Texture Water::getShaderTexture(const std::string& name) const{
 
 float Water::getHeight(float x, float z) const{
     WaterComponent& water = getComponent<WaterComponent>();
+    // where the water is now
+    scene->getSystem<RenderSystem>()->updateTransformChain(entity);
 
     return getWorldPosition().y + RenderSystem::getWaterSurfaceOffset(water, x, z).y;
 }
