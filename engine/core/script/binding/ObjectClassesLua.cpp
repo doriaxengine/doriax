@@ -408,6 +408,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("snapVerticesToPixel", &Camera::isSnapVerticesToPixel, &Camera::setSnapVerticesToPixel)
         .addProperty("depthTest", &Camera::isDepthTest, &Camera::setDepthTest)
         .addFunction("screenToRay", &Camera::screenToRay)
+        .addFunction("worldToScreen", &Camera::worldToScreen)
         .addFunction("getDistanceFromTarget", &Camera::getDistanceFromTarget)
         .addFunction("setShaderParameter",
             luabridge::overload<const std::string&, const std::string&, const Vector4&>(&Camera::setShaderParameter),
@@ -852,6 +853,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("baseBlendHeight", &Terrain::getBaseBlendHeight, &Terrain::setBaseBlendHeight)
         .addProperty("rootGridSize", &Terrain::getRootGridSize, &Terrain::setRootGridSize)
         .addProperty("levels", &Terrain::getLevels, &Terrain::setLevels)
+        .addFunction("getHeight", &Terrain::getHeight)
+        .addFunction("getNormal", &Terrain::getNormal)
         .addFunction("getTerrainComponent", &Terrain::getComponent<TerrainComponent>)
         .endClass();
 
@@ -973,6 +976,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("loadModel", &Model::loadModel)
         .addFunction("getAnimation", &Model::getAnimation)
         .addFunction("findAnimation", &Model::findAnimation)
+        .addFunction("hasAnimation", &Model::hasAnimation)
         .addFunction("playAnimation",
             luabridge::overload<int>(&Model::playAnimation),
             luabridge::overload<int, float>(&Model::playAnimation),

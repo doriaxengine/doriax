@@ -386,6 +386,8 @@ namespace doriax{
         bool raycastTerrainSurface(const Ray& ray, TerrainComponent& terrain, Transform& transform, Vector3& worldPoint);
         // Height and normal in terrain-local space, the surface the foliage scatter uses
         void sampleTerrainSurface(TerrainComponent& terrain, float localX, float localZ, float& height, Vector3& normal);
+        // the same in world space, loading the height map if it is still missing
+        void getTerrainSurface(TerrainComponent& terrain, const Transform& transform, float x, float z, float& height, Vector3& normal);
 
         bool hasPendingAsyncModelLoads() const;
         void cancelAsyncModelLoads();

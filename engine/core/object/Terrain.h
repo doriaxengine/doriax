@@ -73,6 +73,10 @@ namespace doriax{
 
         void setLevels(int levels);
         int getLevels() const;
+
+        // surface over the world point (x, z), of a terrain that is not tilted
+        float getHeight(float x, float z) const;
+        Vector3 getNormal(float x, float z) const;
     };
 
 }

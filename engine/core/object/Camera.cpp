@@ -704,6 +704,19 @@ Ray Camera::screenToRay(float x, float y){
     return Ray(ray_origin, ray_direction);
 }
 
+Vector3 Camera::worldToScreen(const Vector3& position) const{
+    const CameraComponent& camera = getComponent<CameraComponent>();
+
+    const Vector4 clip = camera.viewProjectionMatrix * Vector4(position.x, position.y, position.z, 1.0f);
+    // the plane of the eye has no place on the screen
+    const float w = (std::abs(clip.w) > 1e-6f) ? clip.w : 1e-6f;
+    const float x = (clip.x / w - camera.shownView.z) / camera.shownView.x;
+    const float y = (clip.y / w - camera.shownView.w) / camera.shownView.y;
+
+    return Vector3((x + 1.0f) * 0.5f * Engine::getCanvasWidth(), (1.0f - y) * 0.5f * Engine::getCanvasHeight(),
+                   -(camera.viewMatrix * position).z);
+}
+
 float Camera::getDistanceFromTarget() const {
     Transform& transform = getComponent<Transform>();
     CameraComponent& camera = getComponent<CameraComponent>();

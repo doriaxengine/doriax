@@ -323,3 +323,19 @@ int Terrain::getLevels() const{
 
     return (int)terrain.levels;
 }
+
+float Terrain::getHeight(float x, float z) const{
+    float height;
+    Vector3 normal;
+    scene->getSystem<MeshSystem>()->getTerrainSurface(getComponent<TerrainComponent>(), getComponent<Transform>(), x, z, height, normal);
+
+    return height;
+}
+
+Vector3 Terrain::getNormal(float x, float z) const{
+    float height;
+    Vector3 normal;
+    scene->getSystem<MeshSystem>()->getTerrainSurface(getComponent<TerrainComponent>(), getComponent<Transform>(), x, z, height, normal);
+
+    return normal;
+}

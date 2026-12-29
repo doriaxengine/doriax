@@ -131,6 +131,8 @@ namespace doriax{
         bool isSnapVerticesToPixel() const;
 
         Ray screenToRay(float x, float y);
+        // the way back, z is the distance ahead of the camera: negative behind it
+        Vector3 worldToScreen(const Vector3& position) const;
 
         float getDistanceFromTarget() const;
 

@@ -778,6 +778,15 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addVariable("NULL_ENTITY", static_cast<Entity>(NULL_ENTITY));
 
     luabridge::getGlobalNamespace(L)
+        .beginClass<Engine::FrameStats>("FrameStats")
+        .addProperty("drawCalls", &Engine::FrameStats::drawCalls)
+        .addProperty("instances", &Engine::FrameStats::instances)
+        .addProperty("triangles", &Engine::FrameStats::triangles)
+        .addProperty("loadingTime", &Engine::FrameStats::loadingTime)
+        .addProperty("longestLoad", &Engine::FrameStats::longestLoad)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
         .beginClass<Engine>("Engine")
 
         .addStaticProperty("scene", &Engine::getScene, &Engine::setScene)
@@ -821,6 +830,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("graphicBackend", &Engine::getGraphicBackend)
         .addStaticProperty("openGL", &Engine::isOpenGL)
         .addStaticProperty("framerate", &Engine::getFramerate)
+        .addStaticProperty("frameStats", &Engine::getFrameStats)
         .addStaticProperty("deltatime", &Engine::getDeltatime)
         .addStaticProperty("systemTime", &Engine::getSystemTime)
         .addStaticProperty("asyncLoading", &Engine::isAsyncLoading, &Engine::setAsyncLoading)

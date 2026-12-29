@@ -4374,6 +4374,24 @@ void MeshSystem::sampleTerrainSurface(TerrainComponent& terrain, float localX, f
     normal = Vector3(height - sampleHeight(localX + delta, localZ), delta, height - sampleHeight(localX, localZ + delta)).normalized();
 }
 
+void MeshSystem::getTerrainSurface(TerrainComponent& terrain, const Transform& transform, float x, float z, float& height, Vector3& normal){
+    // init() of a script runs before the update that loads the map
+    if (!terrain.heightMap.hasData() && !terrain.heightMap.empty()){
+        terrain.heightMap.setHeightMapMode(true);
+        terrain.heightMap.setReleaseDataAfterLoad(false);
+        ResourceLoadingBudget::AtOnce atOnce(true);
+        while (terrain.heightMap.load().state == ResourceLoadState::Loading){
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+    }
+
+    const Vector3 local = transform.modelMatrix.inverse() * Vector3(x, transform.worldPosition.y, z);
+    sampleTerrainSurface(terrain, local.x, local.z, height, normal);
+
+    height = (transform.modelMatrix * Vector3(local.x, height, local.z)).y;
+    normal = (transform.worldRotation * (normal / transform.worldScale)).normalized();
+}
+
 float MeshSystem::sampleFoliageDensity(TerrainComponent& terrain, TerrainFoliageLayer& layer, float localX, float localZ){
     if (layer.densityMap.empty() || layer.densityMap.isFramebuffer() || !layer.densityMap.hasData()){
         return 0.0f;
