@@ -80,7 +80,7 @@ EXCLUDED_HEADER_METHODS = {
 
 class APISymbol:
     """Represents one symbol in the engine API."""
-    __slots__ = ('name', 'kind', 'detail', 'parent', 'getter', 'signature', 'bound', 'shared', 'readonly', 'accessor', 'boolean',
+    __slots__ = ('name', 'kind', 'detail', 'parent', 'getter', 'signature', 'bound', 'shared', 'readonly', 'accessor', 'held',
                  'mutator', 'cpp_read', 'cpp_write', 'callee', 'cpp_result', 'overloads', 'cpp_class', 'base', 'lua_signature',
                  'deprecated', 'lua_only', 'cpp_pointers')
 
@@ -95,7 +95,7 @@ class APISymbol:
         self.shared = shared  # a static property, read on the class
         self.readonly = readonly  # bound with a getter and nothing to set it
         self.accessor = accessor  # what a property is read through, whatever else it is bound with
-        self.boolean = False  # a property that holds true or false
+        self.held = ''  # the type a property holds, '' when no graph pin takes it
         self.mutator = ''  # what a property is set through
         self.cpp_read = ''  # the symbol in C++: a member, a call or a value
         self.cpp_write = ''  # the setter of a property, '=' for a data member
@@ -448,14 +448,6 @@ def _getter_return_type(getter, cpp_methods):
 def _accessor(args):
     """What a property binding reads through: the argument after the name."""
     return args[1].strip() if len(args) > 1 else ''
-
-
-def _is_bool_property(accessor, cpp_methods, bool_members):
-    """Whether a property read through accessor holds a bool."""
-    if _simplify_return_type(_getter_return_type(accessor, cpp_methods)) == 'bool':
-        return True
-    m = RE_GETTER_MEMBER.match(accessor)
-    return bool(m) and m.group(2) in bool_members.get(m.group(1), set())
 
 
 def _copied_type(ret, class_names):
@@ -959,6 +951,7 @@ def generate_header(symbols, output_path):
     lines.append('')
     lines.append('#include <string>')
     lines.append('#include <vector>')
+    lines.append('#include <unordered_map>')
     lines.append('#include <unordered_set>')
     lines.append('')
     lines.append('namespace doriax::editor {')
@@ -1025,11 +1018,11 @@ def generate_header(symbols, output_path):
     lines.append('}')
     lines.append('')
 
-    # ── Properties that hold true or false, as "Class.name" ──────────────
-    lines.append('inline std::unordered_set<std::string> getEngineBoolProperties() {')
+    # ── What a property holds, by "Class.name" ───────────────────────────
+    lines.append('inline std::unordered_map<std::string, std::string> getEnginePropertyTypes() {')
     lines.append('    return {')
-    for name in sorted(set(f'{s.parent}.{s.name}' for s in unique if s.boolean)):
-        lines.append(f'        "{escape(name)}",')
+    for name, held in sorted({f'{s.parent}.{s.name}': s.held for s in unique if s.held}.items()):
+        lines.append(f'        {{"{escape(name)}", "{escape(held)}"}},')
     lines.append('    };')
     lines.append('}')
     lines.append('')
@@ -1249,6 +1242,22 @@ def _member_type(accessor, cpp_methods):
     return ''
 
 
+def _type_names(symbols):
+    """The Lua name of each bound class and enum, by its C++ and Lua names."""
+    names = {s.name: s.name for s in symbols if s.kind == 'Class'}
+    names.update({s.cpp_class: s.name for s in symbols if s.kind == 'Class' and s.cpp_class})
+    names.update({s.parent: s.parent for s in symbols if s.kind == 'EnumMember' and s.parent not in names})
+    return names
+
+
+def _held_type(cpp, names):
+    """The type of a property for the pins of a logic graph, '' when none takes it."""
+    t = _bare_type(cpp)
+    if t in LUA_INTEGERS or t in ('bool', 'float', 'double', 'string'):
+        return t
+    return names.get(t) or names.get(t.split('::')[-1]) or ''
+
+
 LUA_PRELUDE = [
     '---@meta doriax',
     '-- Doriax engine API for lua-language-server, generated from the engine bindings.',
@@ -1402,9 +1411,7 @@ def generate_lua_stubs(symbols, events, cpp_methods, docs, output_path):
             enums.setdefault(s.parent, []).append(s)
         elif s.parent in classes and s.kind not in ('Class', 'CppMethod', 'EnumMember'):
             members.setdefault(s.parent, []).append(s)
-    names = {name: name for name in classes}
-    names.update({cls.cpp_class: name for name, cls in classes.items() if cls.cpp_class})
-    names.update({name: name for name in enums})
+    names = _type_names(symbols)
     names.update({_type_key(f'FunctionSubscribe<{signature}>'): name for signature, name in events.items()})
     callbacks = {name: _fun_type(*_callback_signature(signature, names)) for signature, name in events.items()}
 
@@ -1593,9 +1600,10 @@ def main():
 
     lua_classes = {s.name for s in all_symbols if s.kind == 'Class'}
 
+    names = _type_names(_unique_symbols(all_symbols))
     for s in all_symbols:
-        if s.kind == 'Property' and s.accessor:
-            s.boolean = _is_bool_property(s.accessor, cpp_methods, bool_members)
+        if s.kind in ('Property', 'Constant') and s.accessor:
+            s.held = _held_type(_member_type(s.accessor, cpp_methods), names)
 
     method_names = {name for methods_dict in cpp_methods.values() for name in methods_dict}
     for s in all_symbols:

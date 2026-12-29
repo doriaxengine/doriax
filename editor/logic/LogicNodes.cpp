@@ -421,6 +421,13 @@ void editor::LogicNodes::addEngineApi() {
     static const std::set<std::string> valueClasses = {"Vector2", "Vector3", "Vector4", "Quaternion", "Matrix2", "Matrix3", "Matrix4",
                                                        "Rect", "AABB", "OBB", "Ray", "Plane", "Sphere", "Angle", "Color", "Base64"};
 
+    // lists and events are not in it
+    static const std::unordered_map<std::string, std::string> held = getEnginePropertyTypes();
+    auto heldType = [](const std::string& property, const std::string& other) {
+        auto it = held.find(property);
+        return it != held.end() ? pinType(it->second) : other;
+    };
+
     std::vector<std::string> keys;
 
     for (const EngineAPISymbol& symbol : getEngineAPISymbols()) {
@@ -523,11 +530,7 @@ void editor::LogicNodes::addEngineApi() {
             // a type a class declares, which the table lists with its members
             if (std::isupper(static_cast<unsigned char>(name[0])) && !isConstantName(name))
                 continue;
-            const size_t arrow = detail.find("->");
-            const std::string type = arrow == std::string::npos ? std::string("any") : pinType(detail.substr(arrow + 2));
-            // the table leaves bool properties untyped
-            static const std::unordered_set<std::string> bools = getEngineBoolProperties();
-            const std::string valueType = bools.count(parent + "." + name) ? std::string("bool") : (type.empty() ? std::string("any") : type);
+            const std::string valueType = heldType(parent + "." + name, "any");
             static const std::unordered_set<std::string> statics = getEngineStaticProperties();
             const bool shared = statics.count(parent + "." + name) > 0;
 
@@ -574,7 +577,7 @@ void editor::LogicNodes::addEngineApi() {
                     set.cpp = {*write == "=" ? target + *read + " = {value}" : target + *write + "({value})"};
             }
         } else if (kind == "Constant") {
-            LogicNodeType& constant = add("const/" + parent + "." + name, parent + "." + name, parent, detail, {}, {out("value", "", parent)}, {parent + "." + name});
+            LogicNodeType& constant = add("const/" + parent + "." + name, parent + "." + name, parent, detail, {}, {out("value", "", heldType(parent + "." + name, parent))}, {parent + "." + name});
             constant.atomic = true;
             if (const std::string* read = findCppSymbol("prop/" + parent + "." + name))
                 constant.cpp = {*read};
