@@ -162,7 +162,7 @@ bool Rect::isNormalized() const{
 }
 
 Rect Rect::normalized(unsigned int width, unsigned int height) const{
-    if (isNormalized()){
+    if (isNormalized() || width == 0 || height == 0){
         return *this;
     }
     return Rect(x / (float)width, y / (float)height, this->width / (float)width, this->height / (float)height);

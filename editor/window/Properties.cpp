@@ -2464,7 +2464,8 @@ void editor::Properties::drawNinePatchesPreview(const ImageComponent& img, Textu
 
     // the part in use, as large as it was before a trim
     const Rect rect = img.frame.rect.normalized(texture->getWidth(), texture->getHeight());
-    const Rect region = img.frame.region.isZero() ? Rect(0, 0, 1, 1) : img.frame.region;
+    const bool trimmed = img.frame.region.getWidth() > 0 && img.frame.region.getHeight() > 0;
+    const Rect region = trimmed ? img.frame.region : Rect(0, 0, 1, 1);
     if (rect != Rect(0, 0, 1, 1) && texture->getRender()) {
         // too small in the thumbnail
         thumbTexture = texture;
@@ -2481,8 +2482,11 @@ void editor::Properties::drawNinePatchesPreview(const ImageComponent& img, Textu
     ImU32 line_color = IM_COL32(255, 0, 0, 255); // Red color
 
     // Get the original texture and thumbnail dimensions
-    float origWidth = texture->getWidth() * rect.getWidth() / region.getWidth();
-    float origHeight = texture->getHeight() * rect.getHeight() / region.getHeight();
+    float origWidth = texture->getWidth() * std::fabs(rect.getWidth()) / region.getWidth();
+    float origHeight = texture->getHeight() * std::fabs(rect.getHeight()) / region.getHeight();
+    if (origWidth == 0 || origHeight == 0) {
+        return;
+    }
 
     // Calculate scale factors between original texture and display size
     float scaleX = displayWidth / origWidth;
