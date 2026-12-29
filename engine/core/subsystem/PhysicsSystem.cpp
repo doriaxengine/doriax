@@ -2500,6 +2500,12 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
         }
     }
 
+    // without a volume it has no mass, and Jolt would give it a velocity of NaN
+    if (joltType == JPH::EMotionType::Dynamic && !std::isfinite(1.0f / settings.GetMassProperties().mMass)){
+        logRetry(body.loggedWait, entity, "cannot create 3D body, a dynamic one needs a shape with a volume");
+        return false;
+    }
+
     JPH::Body* jbody = body_interface.CreateBody(settings);
     if (!jbody){
         logRetry(body.loggedWait, entity, "cannot create 3D body, MAX_BODIES_3D reached");
