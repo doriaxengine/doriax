@@ -3415,6 +3415,8 @@ void editor::TerrainEditWindow::show(){
                 if (UIUtils::dragFloat("##foliage_collision_height", &layer.collisionHeight, 0.05f, 0.0f, 100.0f)){
                     setFoliageLayerProperty("collisionHeight", std::max(0.0f, layer.collisionHeight));
                 }
+                terrainPropertyRow("Solid instances", "Where the density map is full. The terrain makes them each time it loads, as at every Play: a million take about half a second and 150 MB.");
+                ImGui::TextDisabled("up to %.0f", std::ceil(layer.density * terrain.terrainSize * terrain.terrainSize));
             }
             terrainPropertyRow("Seed", "Change the seed to reshuffle instance positions.");
             if (UIUtils::inputScalar("##foliage_seed", ImGuiDataType_U32, &layer.seed)){
