@@ -148,6 +148,10 @@ namespace {
                 "float toNumber(const T& value) {",
                 "    return (float)number(value);",
                 "}"}},
+            {"collisionBits", {}, {
+                "uint16_t collisionBits(double value) {",
+                "    return std::isfinite(value) ? (uint16_t)(int)std::fmod(std::floor(value), 65536.0) : 0;",
+                "}"}},
             {"length", {}, {
                 "template<typename T>",
                 "float length(const T& value) {",
@@ -242,6 +246,7 @@ namespace {
             {"choose", {"local function choose(condition, a, b)", "    if condition then return a end", "    return b", "end"}},
             {"lerp", {"local function lerp(a, b, t)", "    return a + (b - a) * t", "end"}},
             {"randomRange", {"local function randomRange(min, max)", "    return min + math.random() * (max - min)", "end"}},
+            {"collisionBits", {"local function collisionBits(value)", "    if value ~= value or value == math.huge or value == -math.huge then return 0 end", "    return math.floor(value) % 65536", "end"}},
             {"entityAs", {"local function entityAs(class, object)", "    return class(object.scene, object.entity)", "end"}}};
         return list;
     }
@@ -621,12 +626,22 @@ namespace {
                 const GraphParameter* variable = cpp && node.type == "logic/isNil" ? linkedVariable(*link) : nullptr;
                 if (variable && variable->type == "entity")
                     return member(variable->name);
-                const std::string read = output(*link, node.id);
-                return converted(read, *link, pin.type);
+                const std::string read = converted(output(*link, node.id), *link, pin.type);
+                if (!pin.bits)
+                    return read;
+                // the engine takes 16 bits, and Lua no other number
+                if (!cpp)
+                    usedHelpers.insert("collisionBits");
+                return (cpp ? "nodes::collisionBits(" : "collisionBits(") + unwrapped(read) + ")";
             }
             auto constant = node.inputs.find(pin.name);
             const GraphValue& value = constant != node.inputs.end() ? constant->second : pin.value;
             const LogicNodeType* type = LogicNodes::get().find(node.type);
+            if (pin.bits) {
+                if (!LogicNodes::isBits(value))
+                    error(node.id, pin.label + " takes a whole number from 0 to 65535");
+                return formatNumber(value.number());
+            }
             if (value.empty() && pin.type == "any" && type && type->textInputs)
                 return cpp ? "std::string()" : "\"\"";
             if (pin.name == "self" && value.empty()) {

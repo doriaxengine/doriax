@@ -130,10 +130,10 @@ namespace {
 
     // what an input holds, collision bits as their tooltip writes them
     std::string describeInput(const NodePin& pin, const GraphValue& value) {
-        if (!pin.bits)
+        if (!pin.bits || !LogicNodes::isBits(value))
             return describeValue(value);
         char text[8];
-        std::snprintf(text, sizeof(text), "0x%04X", (unsigned int)std::clamp(value.number(), 0.0f, 65535.0f));
+        std::snprintf(text, sizeof(text), "0x%04X", (unsigned int)value.number());
         return value.number() == 65535.0f ? "all" : text;
     }
 
@@ -284,7 +284,7 @@ namespace {
                 changed = true;
             }
         } else if (pin.bits) {
-            const uint32_t mask = (uint32_t)std::clamp(current.number(), 0.0f, 65535.0f);
+            const uint32_t mask = LogicNodes::isBits(current) ? (uint32_t)current.number() : 0;
             const int bit = UIUtils::maskGrid(id, 16, mask, mask, "Two meet only when each one's category is in the other's mask.", iconWidth());
             if (bit >= 0) {
                 node.inputs[pin.name] = GraphValue((float)(mask ^ (1u << bit)));

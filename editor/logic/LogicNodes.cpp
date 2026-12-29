@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <set>
 
 using namespace doriax;
@@ -335,6 +336,11 @@ bool editor::LogicNodes::isEntityCast(const std::string& fromType, const std::st
     if (derives(fromType, toType) || (!general(fromType) && !general(toType)))
         return false;
     return (general(fromType) || isEntityClass(fromType)) && (general(toType) || isEntityClass(toType));
+}
+
+bool editor::LogicNodes::isBits(const GraphValue& value) {
+    const float bits = value.number();
+    return value.numbers.size() == 1 && bits >= 0.0f && bits <= 65535.0f && bits == std::floor(bits);
 }
 
 bool editor::LogicNodes::canLink(const std::string& fromType, const std::string& toType) {

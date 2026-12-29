@@ -90,6 +90,8 @@ namespace doriax::editor {
         static bool isEntityClass(const std::string& type);
         // an entity in general read as one of those, or the reverse
         static bool isEntityCast(const std::string& fromType, const std::string& toType);
+        // collision bits, a whole number from 0 to 65535
+        static bool isBits(const GraphValue& value);
 
     private:
         LogicNodes();
