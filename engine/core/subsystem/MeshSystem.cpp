@@ -5496,19 +5496,20 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
     const std::string poolKey = getModelFilenameKey(filename);
     const bool asyncLoad = asyncResult != nullptr;
 
-    ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+    ModelComponent& previous = scene->getComponent<ModelComponent>(entity);
 
     // Taken before anything is torn down, put back once every mesh is filled.
-    const SubmeshOverrides submeshOverrides = collectSubmeshOverrides(entity, model);
-    const MeshSettingsByNode meshSettings = collectMeshSettings(entity, model, filename);
+    const SubmeshOverrides submeshOverrides = collectSubmeshOverrides(entity, previous);
+    const MeshSettingsByNode meshSettings = collectMeshSettings(entity, previous, filename);
 
     // A merged root owns all renderable geometry. Remove any generated mesh-node entities left
     // by the previously loaded hierarchy before taking MeshComponent references: destroying a
     // child mesh can compact its component array and invalidate an already captured root reference.
-    if (model.mergeStaticMeshes && !Engine::isAsyncThread() && !model.meshNodesMapping.empty()) {
-        clearMeshNodeMapping(model);
+    if (previous.mergeStaticMeshes && !Engine::isAsyncThread() && !previous.meshNodesMapping.empty()) {
+        clearMeshNodeMapping(previous);
     }
 
+    ModelComponent& model = scene->getComponent<ModelComponent>(entity);
     Transform& transform = scene->getComponent<Transform>(entity);
 
     // A model with its geometry on node children has no mesh of its own
@@ -7276,26 +7277,16 @@ bool MeshSystem::hasInstancedMesh(Entity entity) const{
     return signature.test(scene->getComponentId<InstancedMeshComponent>());
 }
 
-void MeshSystem::clearBoneMapping(ModelComponent& model){
-    if (model.nodesIdMapping.empty()) {
-        for (auto const& bone : model.bonesIdMapping){
-            if (scene->isEntityCreated(bone.second))
-                scene->destroyEntity(bone.second);
+// Taken before any is destroyed: that can run user code, as the onStop of a clip,
+// which may add models and move the component
+static void takeModelNodes(ModelComponent& model, std::vector<Entity>& nodes){
+    for (auto* mapping : {&model.meshNodesMapping, &model.nodesIdMapping, &model.emptyNodesMapping}) {
+        for (const auto& node : *mapping) {
+            nodes.push_back(node.second);
         }
+        mapping->clear();
     }
-    model.bonesIdMapping.clear();
-    model.bonesNameMapping.clear();
-
-    model.skeleton = NULL_ENTITY;
-}
-
-void MeshSystem::clearAnimationMapping(ModelComponent& model){
-    for (int i = 0; i < model.animations.size(); i++){
-        if (scene->isEntityCreated(model.animations[i]))
-            scene->destroyEntity(model.animations[i]);
-    }
-    model.animations.clear();
-    model.animationTracksMapping.clear();
+    model.skinBindings.clear();
 }
 
 void MeshSystem::clearMeshNodeMapping(ModelComponent& model){
@@ -7304,14 +7295,28 @@ void MeshSystem::clearMeshNodeMapping(ModelComponent& model){
         model.bonesNameMapping.clear();
         model.skeleton = NULL_ENTITY;
     }
-    for (auto* mapping : {&model.meshNodesMapping, &model.nodesIdMapping, &model.emptyNodesMapping}) {
-        for (const auto& node : *mapping) {
-            if (scene->isEntityCreated(node.second))
-                scene->destroyEntity(node.second);
-        }
-        mapping->clear();
+    std::vector<Entity> nodes;
+    takeModelNodes(model, nodes);
+    scene->destroyEntities(std::move(nodes));
+}
+
+void MeshSystem::destroyModelParts(Entity entity){
+    ModelComponent* model = scene->findComponent<ModelComponent>(entity);
+    if (!model) {
+        return;
     }
-    model.skinBindings.clear();
+
+    std::vector<Entity> parts = model->animations;
+    for (const auto& bone : model->bonesIdMapping) {
+        parts.push_back(bone.second);
+    }
+    takeModelNodes(*model, parts);
+    model->animations.clear();
+    model->animationTracksMapping.clear();
+    model->bonesIdMapping.clear();
+    model->bonesNameMapping.clear();
+    model->skeleton = NULL_ENTITY;
+    scene->destroyEntities(std::move(parts));
 }
 
 void MeshSystem::destroyModel(ModelComponent& model){
@@ -7833,13 +7838,12 @@ void MeshSystem::onComponentAdded(Entity entity, ComponentId componentId) {
 
 void MeshSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
     if (componentId == scene->getComponentId<ModelComponent>()) {
-        ModelComponent& model = scene->getComponent<ModelComponent>(entity);
-        if (model.ownsParts) {
-            clearBoneMapping(model);
-            clearAnimationMapping(model);
-            clearMeshNodeMapping(model);
+        if (scene->getComponent<ModelComponent>(entity).ownsParts) {
+            destroyModelParts(entity);
         }
-        destroyModel(model);
+        if (ModelComponent* model = scene->findComponent<ModelComponent>(entity)) {
+            destroyModel(*model);
+        }
     }
     if (componentId == scene->getComponentId<TerrainComponent>()) {
         if (foliagePreviewEntity == entity){

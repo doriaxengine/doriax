@@ -376,9 +376,8 @@ namespace doriax{
         void removeInstancedMesh(Entity entity);
         bool hasInstancedMesh(Entity entity) const;
 
-        void clearBoneMapping(ModelComponent& model);
-        void clearAnimationMapping(ModelComponent& model);
         void clearMeshNodeMapping(ModelComponent& model);
+        void destroyModelParts(Entity entity);
         void destroyModel(ModelComponent& model);
 
         void resetModelToBindPose(Entity entity, ModelComponent& model);

@@ -26,12 +26,8 @@ Model::Model(Scene* scene, Entity entity): Mesh(scene, entity){
 }
 
 Model::~Model(){
-    // a script may have destroyed the entity already
-    ModelComponent* model = (scene && isEntityOwned()) ? scene->findComponent<ModelComponent>(entity) : nullptr;
-    if (model){
-        scene->getSystem<MeshSystem>()->clearBoneMapping(*model);
-        scene->getSystem<MeshSystem>()->clearAnimationMapping(*model);
-        scene->getSystem<MeshSystem>()->clearMeshNodeMapping(*model);
+    if (scene && isEntityOwned()){
+        scene->getSystem<MeshSystem>()->destroyModelParts(entity);
     }
 }
 
@@ -48,12 +44,8 @@ bool Model::loadModel(const std::string& filename){
 }
 
 bool Model::loadOBJ(const std::string& filename){
-    ModelComponent& model = getComponent<ModelComponent>();
-
     if (isEntityOwned()){
-        scene->getSystem<MeshSystem>()->clearBoneMapping(model);
-        scene->getSystem<MeshSystem>()->clearAnimationMapping(model);
-        scene->getSystem<MeshSystem>()->clearMeshNodeMapping(model);
+        scene->getSystem<MeshSystem>()->destroyModelParts(entity);
     }
 
     bool ret = scene->getSystem<MeshSystem>()->loadOBJ(entity, filename);
@@ -61,26 +53,23 @@ bool Model::loadOBJ(const std::string& filename){
     if (ret){
         getComponent<MeshComponent>().needReload = true;
     }else{
-        model.needUpdateModel = false; // the update would read it again
+        getComponent<ModelComponent>().needUpdateModel = false; // the update would read it again
     }
 
     return ret;
 }
 
 bool Model::loadGLTF(const std::string& filename){
-    ModelComponent& model = getComponent<ModelComponent>();
-
     // The parts are destroyed below, a reload puts their settings back
-    MeshSystem::MeshSettingsByNode settings = scene->getSystem<MeshSystem>()->collectMeshSettings(entity, model, filename);
+    MeshSystem::MeshSettingsByNode settings = scene->getSystem<MeshSystem>()->collectMeshSettings(entity, getComponent<ModelComponent>(), filename);
 
     if (isEntityOwned()){
-        scene->getSystem<MeshSystem>()->clearBoneMapping(model);
-        scene->getSystem<MeshSystem>()->clearAnimationMapping(model);
-        scene->getSystem<MeshSystem>()->clearMeshNodeMapping(model);
+        scene->getSystem<MeshSystem>()->destroyModelParts(entity);
     }
 
     bool ret = scene->getSystem<MeshSystem>()->loadGLTF(entity, filename);
 
+    ModelComponent& model = getComponent<ModelComponent>();
     if (ret){
         if (isEntityOwned()){
             for (Entity anim : model.animations){
