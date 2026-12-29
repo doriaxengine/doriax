@@ -88,6 +88,7 @@ namespace doriax::editor {
         char m_iosVersionNameBuffer[64] = {0};
         char m_iosBuildNumberBuffer[64] = {0};
         fs::path m_iosIcon;
+        int m_iosOrientationIndex = 0;
         bool m_iosHideStatusBar = true;
         bool m_iosHideHomeIndicator = true;
         bool m_iosSupportsHighRefreshRate = true;

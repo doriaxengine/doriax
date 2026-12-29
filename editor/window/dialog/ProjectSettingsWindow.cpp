@@ -47,6 +47,9 @@ static const char* logicLanguageNames[] = { "Lua", "C++" };
 static const int cxxStandardCount = sizeof(cxxStandardNames) / sizeof(cxxStandardNames[0]);
 static_assert(std::size(cxxStandardNames) == std::size(cxxStandards));
 
+// in the order of IOSOrientation
+static const char* iosOrientationNames[] = { "Any", "Portrait", "Landscape" };
+
 static const char* androidOrientationNames[] = { "Unspecified", "Portrait", "Landscape", "Sensor Portrait", "Sensor Landscape", "Full Sensor" };
 static const AndroidOrientation androidOrientationValues[] = {
     AndroidOrientation::Unspecified,
@@ -928,6 +931,7 @@ void ProjectSettingsWindow::open(Project* project) {
     snprintf(m_iosVersionNameBuffer, sizeof(m_iosVersionNameBuffer), "%s", ios.versionName.c_str());
     snprintf(m_iosBuildNumberBuffer, sizeof(m_iosBuildNumberBuffer), "%s", ios.buildNumber.c_str());
     m_iosIcon = ios.icon;
+    m_iosOrientationIndex = static_cast<int>(ios.orientation);
     m_iosHideStatusBar = ios.hideStatusBar;
     m_iosHideHomeIndicator = ios.hideHomeIndicator;
     m_iosSupportsHighRefreshRate = ios.supportsHighRefreshRate;
@@ -2099,6 +2103,9 @@ void ProjectSettingsWindow::drawIOSSettings() {
     drawProjectFilePathSetting(m_project, "Icon", "iOS application icon source image. Export support depends on the generated Xcode project.", "##IOSIconPath",
         "Browse##iosicon", "Clear##iosicon", m_iosIcon);
 
+    drawComboSetting("Orientation", "##IOSOrientation", iosOrientationNames, static_cast<int>(std::size(iosOrientationNames)),
+        m_iosOrientationIndex, 0, "Ways the device can be held. An iPad can still show the app in a window of another shape.");
+
     if (beginSettingsRow("Hide Status Bar", !m_iosHideStatusBar)) {
         m_iosHideStatusBar = true;
     }
@@ -2389,6 +2396,7 @@ bool ProjectSettingsWindow::applySettings() {
     applyAppleVersion(ios.versionName, m_iosVersionNameBuffer, inheritedVersion, isAppleVersionValid);
     applyAppleVersion(ios.buildNumber, m_iosBuildNumberBuffer, inheritedBuild, isAppleBuildValid);
     ios.icon = m_iosIcon;
+    ios.orientation = static_cast<IOSOrientation>(m_iosOrientationIndex);
     ios.hideStatusBar = m_iosHideStatusBar;
     ios.hideHomeIndicator = m_iosHideHomeIndicator;
     ios.supportsHighRefreshRate = m_iosSupportsHighRefreshRate;

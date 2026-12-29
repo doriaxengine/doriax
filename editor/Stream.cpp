@@ -2271,6 +2271,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
         if (!ios.versionName.empty()) iosNode["versionName"] = ios.versionName;
         if (!ios.buildNumber.empty()) iosNode["buildNumber"] = ios.buildNumber;
         if (!ios.icon.empty()) iosNode["icon"] = ios.icon.generic_string();
+        if (ios.orientation != defaultIOS.orientation) iosNode["orientation"] = ios.orientation == IOSOrientation::Portrait ? "portrait" : "landscape";
         if (ios.hideStatusBar != defaultIOS.hideStatusBar) iosNode["hideStatusBar"] = ios.hideStatusBar;
         if (ios.hideHomeIndicator != defaultIOS.hideHomeIndicator) iosNode["hideHomeIndicator"] = ios.hideHomeIndicator;
         if (ios.supportsHighRefreshRate != defaultIOS.supportsHighRefreshRate) iosNode["supportsHighRefreshRate"] = ios.supportsHighRefreshRate;
@@ -2670,6 +2671,11 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         if (iosNode["versionName"]) ios.versionName = iosNode["versionName"].as<std::string>();
         if (iosNode["buildNumber"]) ios.buildNumber = iosNode["buildNumber"].as<std::string>();
         if (iosNode["icon"]) ios.icon = iosNode["icon"].as<std::string>();
+        if (iosNode["orientation"]) {
+            const std::string orientation = iosNode["orientation"].as<std::string>();
+            ios.orientation = orientation == "portrait" ? IOSOrientation::Portrait
+                : orientation == "landscape" ? IOSOrientation::Landscape : IOSOrientation::Any;
+        }
         if (iosNode["hideStatusBar"].IsDefined()) ios.hideStatusBar = iosNode["hideStatusBar"].as<bool>();
         if (iosNode["hideHomeIndicator"].IsDefined()) ios.hideHomeIndicator = iosNode["hideHomeIndicator"].as<bool>();
         if (iosNode["supportsHighRefreshRate"].IsDefined()) ios.supportsHighRefreshRate = iosNode["supportsHighRefreshRate"].as<bool>();

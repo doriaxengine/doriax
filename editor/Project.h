@@ -311,12 +311,19 @@ namespace doriax::editor{
         bool highDpi = true;
     };
 
+    enum class IOSOrientation {
+        Any,
+        Portrait,
+        Landscape
+    };
+
     struct IOSProjectSettings {
         std::string applicationName;
         std::string bundleIdentifier;
         std::string versionName;
         std::string buildNumber;
         std::filesystem::path icon;
+        IOSOrientation orientation = IOSOrientation::Any;
         bool hideStatusBar = true;
         bool hideHomeIndicator = true;
         bool supportsHighRefreshRate = true;

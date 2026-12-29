@@ -4861,6 +4861,15 @@ bool editor::Exporter::writeAppleProjectSettings() {
             Project::toAppleVersion(project->getApplicationBuild(ios.buildNumber)));
         replacePlistBoolValue(iosPlist, "UIStatusBarHidden", ios.hideStatusBar);
         replacePlistBoolValue(iosPlist, "CADisableMinimumFrameDurationOnPhone", ios.supportsHighRefreshRate);
+        if (ios.orientation != IOSOrientation::Any) {
+            const bool portrait = ios.orientation == IOSOrientation::Portrait;
+            const std::string prefix = "\t\t<string>UIInterfaceOrientation";
+            setPlistValue(iosPlist, "UISupportedInterfaceOrientations", "\t<array>\n"
+                + prefix + (portrait ? "Portrait" : "LandscapeLeft") + "</string>\n"
+                + prefix + (portrait ? "PortraitUpsideDown" : "LandscapeRight") + "</string>\n\t</array>\n");
+            // or the App Store wants all four on an iPad
+            replacePlistBoolValue(iosPlist, "UIRequiresFullScreen", true);
+        }
 
         if (ios.admobEnabled) {
             std::string admobAppId = ios.admobAppId;
