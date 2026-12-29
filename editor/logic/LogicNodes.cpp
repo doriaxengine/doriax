@@ -701,6 +701,8 @@ editor::LogicNodes::LogicNodes() {
         add("value/splitVector4", "Split Vector4", "Values", "The numbers of a vector.",
             {in("vector", "Vector", "Vector4")}, {out("x", "X", "number"), out("y", "Y", "number"), out("z", "Z", "number"), out("w", "W", "number")},
             {"{vector}.x", "{vector}.y", "{vector}.z", "{vector}.w"}).atomic = true;
+        add("value/ray", "Ray", "Values", "A ray from a point, as long as its direction.",
+            {in("origin", "Origin", "Vector3"), in("direction", "Direction", "Vector3")}, {out("value", "", "Ray")}, {"Ray({origin}, {direction})"}).atomic = true;
     }
 
     // math, on numbers and on what the engine gives operators, as vectors
@@ -794,6 +796,17 @@ editor::LogicNodes::LogicNodes() {
             {"{self}:{method}({a}, {b})"}).settings = {setting("method", "Method", "text")};
     }
 
+    // physics
+    {
+        LogicNodeType& raycast = add("physics/raycast", "Raycast", "Physics",
+            "What a ray meets first in the scene: 2D bodies, 3D bodies, or the bounds of meshes. It passes through Ignore, the script's own entity when unlinked. Fraction is where along the ray, from 0 to 1.",
+            {execIn(), in("self", "Ray", "Ray"), in("ignore", "Ignore", "Entity")},
+            {execOut(), out("hit", "Hit", "bool"), out("body", "Entity", "Entity"), out("point", "Point", "Vector3"), out("normal", "Normal", "Vector3"), out("distance", "Fraction", "number")},
+            {"{self}:intersects(self.scene, RayFilter.{filter}, {ignore})"});
+        raycast.settings = {choice("filter", "Finds", getEnumMembers("RayFilter"))};
+        raycast.settings[0].value = "BODY_3D";
+    }
+
     addEngineApi();
 
     // C++ of the nodes above; the others read the same in both
@@ -833,7 +846,8 @@ editor::LogicNodes::LogicNodes() {
         {"text/length", {"nodes::length({a})"}},
         {"text/format", {"nodes::format({format}, {a}, {b}, {c})"}},
         {"utility/print", {"Log::print(\"%s\", nodes::text({text}).c_str())"}},
-        {"utility/call", {}}};
+        {"utility/call", {}},
+        {"physics/raycast", {"{self}.intersects(scene, RayFilter::{filter}, Entity({ignore}))"}}};
     for (const auto& type : types) {
         if (isEngineType(type->id) || !type->cpp.empty())
             continue;

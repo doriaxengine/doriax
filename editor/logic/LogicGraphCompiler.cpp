@@ -723,7 +723,9 @@ namespace {
                 error(reader, type->name + " has not run when its value is read; link the execution through it first");
                 return "nil";
             }
-            return "v" + std::to_string(node->id);
+            // several outputs are members of what it gave
+            const auto values = std::count_if(type->outputs.begin(), type->outputs.end(), [](const NodePin& pin) { return pin.kind == PinKind::DATA; });
+            return "v" + std::to_string(node->id) + (values > 1 ? "." + link.fromPin : std::string());
         }
 
         // the state of a Flip Flop, false until it runs

@@ -75,7 +75,7 @@ namespace {
             {"Flow", IM_COL32(95, 95, 100, 255)}, {"Variables", IM_COL32(60, 120, 60, 255)}, {"Values", IM_COL32(50, 80, 140, 255)},
             {"Math", IM_COL32(60, 75, 100, 255)}, {"Logic", IM_COL32(130, 60, 90, 255)}, {"Text", IM_COL32(150, 95, 40, 255)},
             {"Self", IM_COL32(40, 110, 110, 255)}, {"Input", IM_COL32(40, 110, 110, 255)}, {"Enums", IM_COL32(100, 100, 50, 255)},
-            {"Utility", IM_COL32(85, 85, 85, 255)}};
+            {"Physics", IM_COL32(45, 95, 135, 255)}, {"Utility", IM_COL32(85, 85, 85, 255)}};
         if (category.rfind("Events", 0) == 0)
             return IM_COL32(140, 50, 50, 255);
         auto it = colors.find(category);
