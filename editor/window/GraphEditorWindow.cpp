@@ -26,6 +26,7 @@
 #include "imgui_internal.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <fstream>
 #include <map>
@@ -125,6 +126,15 @@ namespace {
         for (float number : value.numbers)
             text += (text.empty() ? "" : ", ") + formatNumber(number);
         return text;
+    }
+
+    // what an input holds, collision bits as their tooltip writes them
+    std::string describeInput(const NodePin& pin, const GraphValue& value) {
+        if (!pin.bits)
+            return describeValue(value);
+        char text[8];
+        std::snprintf(text, sizeof(text), "0x%04X", (unsigned int)std::clamp(value.number(), 0.0f, 65535.0f));
+        return value.number() == 65535.0f ? "all" : text;
     }
 
     Vector2 snapped(const ImVec2& point) {
@@ -271,6 +281,13 @@ namespace {
             bool on = current.text.empty() ? current.number() != 0.0f : current.text == "true";
             if (ImGui::Checkbox(id, &on)) {
                 node.inputs[pin.name] = GraphValue(on ? 1.0f : 0.0f);
+                changed = true;
+            }
+        } else if (pin.bits) {
+            const uint32_t mask = (uint32_t)std::clamp(current.number(), 0.0f, 65535.0f);
+            const int bit = UIUtils::maskGrid(id, 16, mask, mask, "Two meet only when each one's category is in the other's mask.", iconWidth());
+            if (bit >= 0) {
+                node.inputs[pin.name] = GraphValue((float)(mask ^ (1u << bit)));
                 changed = true;
             }
         } else if (pin.type == "number" || LogicNodes::getComponentCount(pin.type) > 1) {
@@ -839,9 +856,9 @@ editor::CanvasModel editor::GraphEditorWindow::buildModel(const Instance& instan
                 const GraphParameter* parameter = document.findParameter(link->fromNode);
                 canvasPin.value = "= " + (parameter ? parameter->name : std::string("?"));
             } else if (auto constant = node.inputs.find(pin.name); constant != node.inputs.end()) {
-                canvasPin.value = describeValue(constant->second);
+                canvasPin.value = describeInput(pin, constant->second);
             } else if (!canvasPin.execution && !isSlot(document, *type, pin.name)) {
-                canvasPin.value = describeValue(pin.value);
+                canvasPin.value = describeInput(pin, pin.value);
             }
             item.inputs.push_back(canvasPin);
         }

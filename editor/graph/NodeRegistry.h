@@ -22,6 +22,7 @@ namespace doriax::editor {
         std::string type;            // a data type of the graph kind
         GraphValue value;            // used when nothing is linked and no constant is set
         PinKind kind = PinKind::DATA;
+        bool bits = false;           // a number holding 16 collision bits, set on a grid
     };
 
     struct NodeSetting {

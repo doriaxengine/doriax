@@ -2744,45 +2744,8 @@ void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& i
     }
 
     int clicked = propertyHeader(label, -1, changed) ? -2 : -1;
-    int hovered = -1;
-
-    ImGui::PushFont(ImGui::GetFont(), ImGui::GetFontSize() * 0.8f);
-    const float spacing = 1.0f;
-    const ImVec2 size(ImGui::CalcTextSize("20").x + 4.0f, ImGui::GetFontSize() + 4.0f);
-    // two rows when they fit, else four
-    const int perRow = (ImGui::GetContentRegionAvail().x >= size.x * (count / 2) + spacing * (count / 2 - 1)) ? count / 2 : count / 4;
-    const ImVec4 dimmed = ImLerp(ImGui::GetStyle().Colors[ImGuiCol_Button], Theme::Colors::ButtonActivated, 0.5f);
-
-    // the reset button's baseline would make the first row taller
-    ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset = 0.0f;
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, spacing));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-    for (int layer = 0; layer < count; layer++){
-        if (layer % perRow != 0)
-            ImGui::SameLine();
-        const bool colored = (any >> layer) & 1;
-        if (colored)
-            ImGui::PushStyleColor(ImGuiCol_Button, ((lit >> layer) & 1) ? Theme::Colors::ButtonActivated : dimmed);
-        if (ImGui::Button((std::to_string(layer + 1) + "##" + id).c_str(), size))
-            clicked = layer;
-        if (colored)
-            ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-            hovered = layer;
-    }
-    ImGui::PopStyleVar(2);
-    ImGui::PopFont();
-
-    if (hovered >= 0 && ImGui::BeginTooltip()){
-        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
-        if (bits)
-            ImGui::Text("Category %d: 0x%04X", hovered + 1, 1u << hovered);
-        else
-            ImGui::Text("Layer %d", hovered + 1);
-        ImGui::TextDisabled("%s", help.c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::EndTooltip();
-    }
+    if (const int cell = UIUtils::maskGrid(id.c_str(), count, lit, any, help.c_str()); cell >= 0)
+        clicked = cell;
 
     if (clicked != -1){
         const uint32_t bit = (clicked >= 0) ? (1u << clicked) : 0;

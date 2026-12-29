@@ -825,10 +825,12 @@ editor::LogicNodes::LogicNodes() {
     // physics
     {
         LogicNodeType& raycast = add("physics/raycast", "Raycast", "Physics",
-            "What a ray meets first in the scene: 2D bodies, 3D bodies, or the bounds of meshes. It passes through Ignore, the script's own entity when unlinked. Fraction is where along the ray, from 0 to 1.",
-            {execIn(), in("self", "Ray", "Ray"), in("ignore", "Ignore", "Entity")},
+            "What a ray meets first in the scene: 2D bodies, 3D bodies, or the bounds of meshes. It passes through Ignore, the script's own entity when unlinked. Fraction is where along the ray, from 0 to 1. Only Static and the collision bits Category and Mask leave bodies out, not bounds.",
+            {execIn(), in("self", "Ray", "Ray"), in("ignore", "Ignore", "Entity"), in("onlyStatic", "Only Static", "bool"), in("categoryBits", "Category", "number", 65535.0f), in("maskBits", "Mask", "number", 65535.0f)},
             {execOut(), out("hit", "Hit", "bool"), out("body", "Entity", "Entity"), out("point", "Point", "Vector3"), out("normal", "Normal", "Vector3"), out("distance", "Fraction", "number")},
-            {"{self}:intersects(self.scene, RayFilter.{filter}, {ignore})"});
+            {"{self}:intersects(self.scene, RayFilter.{filter}, {onlyStatic}, {categoryBits}, {maskBits}, {ignore})"});
+        for (NodePin& pin : raycast.inputs)
+            pin.bits = pin.name == "categoryBits" || pin.name == "maskBits";
         raycast.settings = {choice("filter", "Finds", getEnumMembers("RayFilter"))};
         raycast.settings[0].value = "BODY_3D";
     }
@@ -873,7 +875,7 @@ editor::LogicNodes::LogicNodes() {
         {"text/format", {"nodes::format({format}, {a}, {b}, {c})"}},
         {"utility/print", {"Log::print(\"%s\", nodes::text({text}).c_str())"}},
         {"utility/call", {}},
-        {"physics/raycast", {"{self}.intersects(scene, RayFilter::{filter}, Entity({ignore}))"}}};
+        {"physics/raycast", {"{self}.intersects(scene, RayFilter::{filter}, {onlyStatic}, {categoryBits}, {maskBits}, Entity({ignore}))"}}};
     for (const auto& type : types) {
         if (isEngineType(type->id) || !type->cpp.empty())
             continue;
