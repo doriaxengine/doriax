@@ -668,12 +668,17 @@ std::string editor::Factory::formatScriptPropertyValue(const ScriptPropertyValue
     return "ScriptPropertyValue{}";
 }
 
+// the image of a model has only its id until the model loads, as in a scene that is not open
+static bool hasTexture(const Texture& texture) {
+    return !texture.empty() || texture.getId().find("|gltf-image|") != std::string::npos;
+}
+
 // set texture parameters only, each followed by its texture
 std::string editor::Factory::formatShaderTextures(int indentSpaces, const ShaderTextureValues& textures, const std::string& variableName, const fs::path& projectPath) {
     std::ostringstream code;
     const std::string ind = indentation(indentSpaces);
     for (const auto& texture : textures) {
-        if (texture.second.empty())
+        if (!hasTexture(texture.second))
             continue;
         code << ind << variableName << ".push_back({" << formatString(texture.first) << ", Texture()});\n";
         code << formatTexture(indentSpaces, texture.second, variableName + ".back().second", projectPath);
@@ -688,7 +693,7 @@ std::string editor::Factory::formatTexture(int indentSpaces, const Texture& text
     if (texture.isHeightMapMode()) {
         code << ind << variableName << ".setHeightMapMode(true);\n";
     }
-    if (texture.empty()) {
+    if (!hasTexture(texture)) {
         // an empty slot keeps its sampler, for an image set later
         if (texture.getMinFilter() != defaults.getMinFilter())
             code << ind << variableName << ".setMinFilter(" << formatTextureFilter(texture.getMinFilter()) << ");\n";
