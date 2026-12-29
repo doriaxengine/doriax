@@ -420,7 +420,8 @@ RayReturn Ray::intersects(const Body3D& body, size_t shape) const{
     Body3DComponent& bodycomp = body.getComponent<Body3DComponent>();
     std::shared_ptr<PhysicsSystem> physicsSystem = body.getScene()->getSystem<PhysicsSystem>();
 
-    if (!bodycomp.body.IsInvalid() && shape < bodycomp.numShapes){
+    // a shape added since the body was built has nothing to hit yet
+    if (!bodycomp.body.IsInvalid() && shape < bodycomp.numShapes && bodycomp.shapes[shape].shape){
         JPH::RRayCast ray(JPH::RVec3(origin.x, origin.y, origin.z), JPH::Vec3(direction.x, direction.y, direction.z));
         JPH::RayCastResult hit;
 
@@ -430,9 +431,9 @@ RayReturn Ray::intersects(const Body3D& body, size_t shape) const{
 
         const Shape3D& shapeData = bodycomp.shapes[shape];
         const Vector3 position = shapeData.position * bodycomp.loadedScale;
-        const Quaternion rotation = shapeData.rotation.normalized();
+        const JPH::Quat rotation = physicsSystem->toValidatedJoltRotation(shapeData.rotation, body.getEntity(), static_cast<int>(shape));
         JPH::TransformedShape bodyShape(bodyPosition, bodyRotation, shapeData.shape, bodycomp.body);
-        bodyShape.SetWorldTransform(bodyPosition + bodyRotation * JPH::Vec3(position.x, position.y, position.z), bodyRotation * JPH::Quat(rotation.x, rotation.y, rotation.z, rotation.w), JPH::Vec3::sOne());
+        bodyShape.SetWorldTransform(bodyPosition + bodyRotation * JPH::Vec3(position.x, position.y, position.z), bodyRotation * rotation, JPH::Vec3::sOne());
 
         if (bodyShape.CastRay(ray, hit)){
             JPH::Vec3 normal = bodyShape.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, ray.GetPointOnRay(hit.mFraction));
