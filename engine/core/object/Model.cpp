@@ -44,8 +44,8 @@ bool Model::loadModel(const std::string& filename){
 }
 
 bool Model::loadOBJ(const std::string& filename){
-    if (isEntityOwned()){
-        scene->getSystem<MeshSystem>()->destroyModelParts(entity);
+    if (isEntityOwned() && !scene->getSystem<MeshSystem>()->destroyModelParts(entity)){
+        return false;
     }
 
     bool ret = scene->getSystem<MeshSystem>()->loadOBJ(entity, filename);
@@ -64,7 +64,8 @@ bool Model::loadGLTF(const std::string& filename){
     MeshSystem::MeshSettingsByNode settings = scene->getSystem<MeshSystem>()->collectMeshSettings(entity, getComponent<ModelComponent>(), filename);
 
     if (isEntityOwned()){
-        scene->getSystem<MeshSystem>()->destroyModelParts(entity);
+        if (!scene->getSystem<MeshSystem>()->destroyModelParts(entity))
+            return false;
         getComponent<ModelComponent>().ownsParts = true;
     }
 

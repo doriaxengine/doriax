@@ -7301,10 +7301,10 @@ void MeshSystem::clearMeshNodeMapping(ModelComponent& model){
     scene->destroyEntities(std::move(nodes));
 }
 
-void MeshSystem::destroyModelParts(Entity entity){
+bool MeshSystem::destroyModelParts(Entity entity){
     ModelComponent* model = scene->findComponent<ModelComponent>(entity);
     if (!model) {
-        return;
+        return false;
     }
 
     std::vector<Entity> parts = model->animations;
@@ -7318,6 +7318,8 @@ void MeshSystem::destroyModelParts(Entity entity){
     model->bonesNameMapping.clear();
     model->skeleton = NULL_ENTITY;
     scene->destroyEntities(std::move(parts));
+
+    return scene->findComponent<ModelComponent>(entity) != nullptr;
 }
 
 void MeshSystem::destroyModel(ModelComponent& model){

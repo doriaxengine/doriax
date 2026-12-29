@@ -377,7 +377,8 @@ namespace doriax{
         bool hasInstancedMesh(Entity entity) const;
 
         void clearMeshNodeMapping(ModelComponent& model);
-        void destroyModelParts(Entity entity);
+        // false if there is no model, a callback of its parts may destroy it too
+        bool destroyModelParts(Entity entity);
         void destroyModel(ModelComponent& model);
 
         void resetModelToBindPose(Entity entity, ModelComponent& model);
