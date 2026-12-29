@@ -43,6 +43,9 @@ namespace {
         return execIn(name, label);
     }
 
+    // of the contact events, whose contacts they run for
+    const char* const ownContacts = "This Entity";
+
     editor::NodeSetting choice(const char* name, const char* label, std::vector<std::string> options) {
         editor::NodeSetting setting;
         setting.name = name;
@@ -363,6 +366,16 @@ void editor::LogicNodes::getPins(const GraphDocument& graph, const GraphNode& no
         auto setting = node.settings.find("class");
         if (setting != node.settings.end() && !setting->second.text.empty())
             outputs[0].type = setting->second.text;
+    } else if (type.event >= 0) {
+        // A and B of its own contacts
+        auto setting = node.settings.find("bodies");
+        if (setting == node.settings.end() || setting->second.text != ownContacts)
+            return;
+        for (NodePin& pin : outputs) {
+            const std::string side = pin.label.size() > 2 ? pin.label.substr(pin.label.size() - 2) : std::string();
+            if (side == " A" || side == " B")
+                pin.label = (side == " A" ? "Own " : "Other ") + pin.label.substr(0, pin.label.size() - 2);
+        }
     }
 }
 
@@ -412,6 +425,19 @@ void editor::LogicNodes::addEvents() {
                                   std::string(event.description) + ".", {}, std::move(outputs), {});
         type.flow = LogicFlow::EVENT;
         type.event = static_cast<int>(i);
+
+        // a filter asks the first script only, so it takes all
+        if (event.returnsBool)
+            continue;
+        if (type.findOutput("bodyA")) {
+            type.settings = {choice("bodies", "Bodies", {"Any", ownContacts})};
+            type.description += std::string(" With ") + ownContacts + ", A is the script's entity and B the other.";
+        } else if (type.findOutput("sensorBody")) {
+            type.settings = {choice("bodies", "Bodies", {"Any", "This Sensor", "This Visitor"})};
+        }
+        // from A to B; Contact keeps the engine's order
+        if (type.findOutput("contact"))
+            type.outputs.push_back(out("normal", "Normal", "Vector3"));
     }
 }
 

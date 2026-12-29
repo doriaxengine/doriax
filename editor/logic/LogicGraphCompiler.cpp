@@ -790,6 +790,15 @@ namespace {
             return setting != node.settings.end() ? graph.findParameter((int)setting->second.number()) : nullptr;
         }
 
+        std::string chosen(const GraphNode& node, const LogicNodeType& type, const NodeSetting& setting) {
+            auto stored = node.settings.find(setting.name);
+            const GraphValue& value = stored != node.settings.end() ? stored->second : setting.value;
+            const std::string option = value.text.empty() ? formatNumber(value.number()) : value.text;
+            if (std::find(setting.options.begin(), setting.options.end(), option) == setting.options.end())
+                error(node.id, setting.label + " of " + type.name + " is not one of its choices");
+            return option;
+        }
+
         // {name} replaced by the node's inputs and settings
         std::string fill(const GraphNode& node, const LogicNodeType& type, const std::string& code) {
             std::vector<NodePin> inputs, outputs;
@@ -850,10 +859,7 @@ namespace {
                 } else if (setting->type == "number") {
                     text += beside(value.number());
                 } else if (setting->type == "choice") {
-                    const std::string chosen = value.text.empty() ? formatNumber(value.number()) : value.text;
-                    if (std::find(setting->options.begin(), setting->options.end(), chosen) == setting->options.end())
-                        error(node.id, setting->label + " of " + type.name + " is not one of its choices");
-                    text += chosen;
+                    text += chosen(node, type, *setting);
                 } else {
                     // a text names a class or a method
                     if (value.text.empty() && value.numbers.empty())
@@ -1201,6 +1207,47 @@ namespace {
             running.pop_back();
         }
 
+        // whose contacts the event runs for; of its own, the script's entity is A
+        void writeContact(const GraphNode& event) {
+            const LogicNodeType& type = *LogicNodes::get().find(event.type);
+            const NodeSetting* bodies = type.findSetting("bodies");
+            if (!bodies)
+                return;
+            const std::string of = chosen(event, type, *bodies);
+            auto own = [&](const std::string& body, bool is) {
+                return cpp ? body + ".getEntity() " + (is ? "==" : "!=") + " entity" : body + ".entity " + (is ? "==" : "~=") + " self.entity";
+            };
+
+            std::string others;
+            if (of == "This Sensor" || of == "This Visitor")
+                others = own(of == "This Sensor" ? "sensorBody" : "visitorBody", false);
+            else if (of != "Any")
+                others = own("bodyA", false) + (cpp ? " && " : " and ") + own("bodyB", false);
+            if (!others.empty())
+                line(1, cpp ? "if (" + others + ") return;" : "if " + others + " then return end", event.id);
+
+            const bool normal = std::any_of(graph.links.begin(), graph.links.end(), [&](const GraphLink& link) { return link.fromNode == event.id && link.fromPin == "normal"; });
+            if (normal && type.findOutput("contact")) {
+                line(1, cpp ? "Vector3 normal = contact.getWorldSpaceNormal();" : "local normal = contact:getWorldSpaceNormal()", event.id);
+                // hides a member of its name
+                if (cpp)
+                    function->params.push_back("normal");
+            }
+
+            if (others.empty() || !type.findOutput("bodyA"))
+                return;
+            line(1, cpp ? "if (" + own("bodyB", true) + ") {" : "if " + own("bodyB", true) + " then", event.id);
+            for (const ScriptEventParam& param : ScriptEvents::getEvents()[type.event].params) {
+                const std::string a = param.name;
+                const std::string b = a.substr(0, a.size() - 1) + "B";
+                if (a.back() == 'A')
+                    line(2, cpp ? "std::swap(" + a + ", " + b + ");" : a + ", " + b + " = " + b + ", " + a, event.id);
+            }
+            if (normal)
+                line(2, cpp ? "normal = -normal;" : "normal = -normal", event.id);
+            line(1, cpp ? "}" : "end", event.id);
+        }
+
         void writeBody(const GraphNode& event, Function& target) {
             function = &target;
             ran.clear();
@@ -1213,6 +1260,7 @@ namespace {
             reading.clear();
             kept.clear();
             scopes.assign(1, {});
+            writeContact(event);
             follow(event, "out", 1);
             function = nullptr;
         }
@@ -1436,6 +1484,8 @@ namespace {
                 emit("");
                 if (all.find("std::min<") != std::string::npos || all.find("std::max<") != std::string::npos)
                     emit("#include <algorithm>");
+                if (all.find("std::swap(") != std::string::npos)
+                    emit("#include <utility>");
                 emit("#include <cmath>");
                 if (!used.empty()) {
                     emit("#include <cstdio>");
