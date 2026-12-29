@@ -4526,23 +4526,18 @@ bool editor::Project::syncSheetSprites(EntityRegistry* registry) {
         const UIComponent* ui = registry->findComponent<UIComponent>(images->getEntity(i));
         const std::string sheetPath = ui ? SpriteSheet::getSheetPath(ui->texture.getPath()) : "";
         const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
-        if (!packed && !sheetPath.empty()) {
+        if (!packed) {
             continue;
         }
 
-        SpriteFrameData frame = image.frame;
-        if (!packed && !frame.name.empty()) {
-            // another texture shows whole, and the name waits for an undo
-            frame = {frame.name, Rect(0, 0, 1, 1), Rect()};
-        } else if (const SheetFrame* source = packed ? packed->findFrame(frame.name) : nullptr) {
-            frame = {frame.name, source->rect, source->region};
-        }
-        if (image.frame != frame) {
-            image.frame = frame;
+        const SheetFrame* source = packed->findFrame(image.frame.name);
+        if (source && (image.frame.rect != source->rect || image.frame.region != source->region)) {
+            image.frame.rect = source->rect;
+            image.frame.region = source->region;
             image.needUpdatePatches = true;
             changed = true;
         }
-        if (packed && !image.frames.empty() && image.frames != packed->getSpriteFrames()) {
+        if (!image.frames.empty() && image.frames != packed->getSpriteFrames()) {
             image.frames = packed->getSpriteFrames();
             changed = true;
         }

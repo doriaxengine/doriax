@@ -1768,7 +1768,7 @@ void editor::Properties::applyCameraTexture(Entity cameraEntity, ComponentType c
         multiCmd->addCommand(std::make_unique<SetMainCameraCmd>(project, sceneProject->id, NULL_ENTITY));
     }
     for (Entity& entity : entities){
-        multiCmd->addPropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, texture, onValueChanged);
+        ProjectUtils::addTextureCmds(project, sceneProject->id, entity, cpType, id, texture, multiCmd, onValueChanged);
     }
     cmd = multiCmd;
     CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -1991,6 +1991,7 @@ void editor::Properties::dragDropResourcesTexture(ComponentType cpType, std::str
                         }
                     }
                     if (payload->IsDelivery()){
+                        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
                         for (Entity& entity : entities){
                             Texture* valueRef = Catalog::getPropertyRef<Texture>(sceneProject->scene, entity, cpType, id);
                             *valueRef = originalTex[id][entity];
@@ -1999,14 +2000,17 @@ void editor::Properties::dragDropResourcesTexture(ComponentType cpType, std::str
                                 continue;
                             }
                             Texture texture = ProjectUtils::slotTexture(sceneProject->scene, entity, cpType, id, droppedRelativePath);
-                            cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, texture);
+                            ProjectUtils::addTextureCmds(project, sceneProject->id, entity, cpType, id, texture, multiCmd);
+                        }
+
+                        if (insideAssets){
+                            cmd = multiCmd;
                             CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                             if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)){
                                 finishProperty = true;
                             }
-                        }
-
-                        if (!insideAssets){
+                        }else{
+                            delete multiCmd;
                             Backend::getApp().registerOutsideAssetsAlert(receivedStrings[0]);
                         }
 
@@ -4266,12 +4270,14 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             }
         }
         if (propertyHeader(label, settings.secondColSize, defChanged, settings.child) && defArr){
+            MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
             for (Entity& entity : entities){
                 const Texture defTexture = textureSlotDefault(sceneProject->scene, entity, cpType, id, defArr);
-                cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, defTexture, settings.onValueChanged);
-                CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
-                finishProperty = true;
+                ProjectUtils::addTextureCmds(project, sceneProject->id, entity, cpType, id, defTexture, multiCmd, settings.onValueChanged);
             }
+            cmd = multiCmd;
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+            finishProperty = true;
         }
 
         ImGui::BeginGroup();
@@ -4362,12 +4368,14 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
                     ImGui::OpenPopup("File Import Error");
                 }else{
                     const std::string texturePath = project->getTextureAssetPath(FileUtils::pathToGenericUtf8(relative));
+                    MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
                     for (Entity& entity : entities){
                         Texture texture = ProjectUtils::slotTexture(sceneProject->scene, entity, cpType, id, texturePath);
-                        cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, texture, settings.onValueChanged);
-                        CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
-                        finishProperty = true;
+                        ProjectUtils::addTextureCmds(project, sceneProject->id, entity, cpType, id, texture, multiCmd, settings.onValueChanged);
                     }
+                    cmd = multiCmd;
+                    CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                    finishProperty = true;
                 }
             }
         }
@@ -7991,30 +7999,25 @@ void editor::Properties::drawImageFrameRows(ComponentType cpType, SceneProject* 
 }
 
 void editor::Properties::drawImageComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
-    // the sheet they all show
+    // the sheet they show, when it is one
     std::string sheetPath;
+    bool sameSheet = true;
     for (size_t i = 0; i < entities.size(); i++) {
         const UIComponent* ui = sceneProject->scene->findComponent<UIComponent>(entities[i]);
         const std::string path = ui ? SpriteSheet::getSheetPath(ui->texture.getPath()) : "";
-        sheetPath = (i == 0 || path == sheetPath) ? path : "";
+        sameSheet = sameSheet && (i == 0 || path == sheetPath);
+        sheetPath = path;
     }
 
     RowSettings settingsRect;
     settingsRect.showColors = false;
     settingsRect.help = "Part of the texture that is drawn: X, Y, width and height in pixels, or from 0 to 1";
-    // the name is left from a sheet it had
-    settingsRect.onValueChanged = [sceneProject, entities]() {
-        for (Entity entity : entities) {
-            if (ImageComponent* image = sceneProject->scene->findComponent<ImageComponent>(entity)) {
-                image->frame.name.clear();
-            }
-        }
-    };
 
     beginTable(cpType, getLabelSize("Texture Rect"), "image_frame_table");
-    if (const PackedSheet* packed = sheetPath.empty() ? nullptr : project->getPackedSheet(sheetPath)) {
+    const PackedSheet* packed = (sameSheet && !sheetPath.empty()) ? project->getPackedSheet(sheetPath) : nullptr;
+    if (packed) {
         drawImageFrameRows(cpType, sceneProject, entities, *packed);
-    } else {
+    } else if (sameSheet && sheetPath.empty()) {
         propertyRow(RowPropertyType::Vector4, cpType, "frame.rect", "Texture Rect", sceneProject, entities, settingsRect);
     }
     endTable();

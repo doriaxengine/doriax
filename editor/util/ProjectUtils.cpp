@@ -172,6 +172,35 @@ void editor::ProjectUtils::addImageFrameCmds(Project* project, uint32_t sceneId,
     multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, "frame.region", shown.region.getVector());
 }
 
+std::pair<editor::ComponentType, std::string> editor::ProjectUtils::getShownTexture(Scene* scene, Entity entity) {
+    if (scene->findComponent<ButtonComponent>(entity)) {
+        return {ComponentType::ButtonComponent, "textureNormal"};
+    }
+    return {ComponentType::UIComponent, "texture"};
+}
+
+void editor::ProjectUtils::addTextureCmds(Project* project, uint32_t sceneId, Entity entity, ComponentType component, const std::string& property,
+                                          const Texture& texture, MultiPropertyCmd* multiCmd, std::function<void()> onValueChanged) {
+    multiCmd->addPropertyCmd<Texture>(project, sceneId, entity, component, property, texture, onValueChanged);
+
+    Scene* scene = project->getScene(sceneId)->scene;
+    const ImageComponent* image = scene->findComponent<ImageComponent>(entity);
+    if (!image || getShownTexture(scene, entity) != std::make_pair(component, property)) {
+        return;
+    }
+    const std::string sheetPath = SpriteSheet::getSheetPath(texture.getPath());
+    if (sheetPath == SpriteSheet::getSheetPath(Catalog::getPropertyRef<Texture>(scene, entity, component, property)->getPath())) {
+        return;
+    }
+
+    const PackedSheet* packed = sheetPath.empty() ? nullptr : project->getPackedSheet(sheetPath);
+    addImageFrameCmds(project, sceneId, entity, packed ? packed->findFrame(image->frame.name) : nullptr, multiCmd);
+    if (!image->frames.empty()) {
+        multiCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneId, entity, ComponentType::ImageComponent, "frames",
+            packed ? packed->getSpriteFrames() : std::vector<SpriteFrameData>());
+    }
+}
+
 bool editor::ProjectUtils::isEdgeClampedSlot(Scene* scene, Entity entity, ComponentType component, const std::string& property) {
     if (component == ComponentType::UIComponent)
         return property == "texture";

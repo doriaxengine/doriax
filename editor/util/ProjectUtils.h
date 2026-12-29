@@ -138,6 +138,11 @@ public:
                                    const std::vector<const SheetFrame*>& frames, MultiPropertyCmd* multiCmd);
     // the frame a UI image shows, no frame for the whole texture
     static void addImageFrameCmds(Project* project, uint32_t sceneId, Entity entity, const SheetFrame* frame, MultiPropertyCmd* multiCmd);
+    // the property with the texture a UI object shows, a button writes its own over the one of the image
+    static std::pair<ComponentType, std::string> getShownTexture(Scene* scene, Entity entity);
+    // a UI image leaves the frames of the sheet it had
+    static void addTextureCmds(Project* project, uint32_t sceneId, Entity entity, ComponentType component, const std::string& property,
+                               const Texture& texture, MultiPropertyCmd* multiCmd, std::function<void()> onValueChanged = nullptr);
 
     // The 2D bones under the roots, roots included, parents first
     static std::vector<Entity> getBones2DUnder(Scene* scene, const std::vector<Entity>& roots);

@@ -2049,9 +2049,13 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
                 error = "Property requires texture_path.";
                 return nullptr;
             }
+            auto multiCmd = std::make_unique<MultiPropertyCmd>();
             // empty clears it
-            if (args["texture_path"].get<std::string>().empty())
-                return new PropertyCmd<Texture>(project, sceneId, entity, component, propertyName, ProjectUtils::slotTexture(project->getScene(sceneId)->scene, entity, component, propertyName, ""), onChanged);
+            if (args["texture_path"].get<std::string>().empty()) {
+                ProjectUtils::addTextureCmds(project, sceneId, entity, component, propertyName,
+                    ProjectUtils::slotTexture(project->getScene(sceneId)->scene, entity, component, propertyName, ""), multiCmd.get(), onChanged);
+                return multiCmd.release();
+            }
             std::vector<std::string> paths;
             std::istringstream texturePath(args["texture_path"].get<std::string>());
             for (std::string path; std::getline(texturePath, path, '|');) {
@@ -2064,7 +2068,7 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
                     error = outsideAssetsError(project, "texture_path");
                     return nullptr;
                 }
-                paths.push_back(assetPathFromAi(project, rel));
+                paths.push_back(project->getTextureAssetPath(assetPathFromAi(project, rel)));
             }
             // cubemaps: one image or six faces; shaders take six
             const bool cubeMap = (propertyName == "texture" &&
@@ -2084,7 +2088,8 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
                     texture.setCubePath(face, paths[face]);
                 }
             }
-            return new PropertyCmd<Texture>(project, sceneId, entity, component, propertyName, texture, onChanged);
+            ProjectUtils::addTextureCmds(project, sceneId, entity, component, propertyName, texture, multiCmd.get(), onChanged);
+            return multiCmd.release();
         }
         case PropertyType::Entity:
             if (!valueFieldPresent(args, "entity_value") || !args["entity_value"].is_number_integer()) {
@@ -4576,11 +4581,9 @@ ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
     const std::string imagePath = SpriteSheet::getImagePath(sheetPath);
     if (!isSprite) {
         if (frames.empty()) return failResult("The sheet has no frames.");
-        // a button overwrites the texture of its image
-        const bool button = sceneProject->scene->findComponent<ButtonComponent>(entity) != nullptr;
+        const auto [component, propertyName] = ProjectUtils::getShownTexture(sceneProject->scene, entity);
         auto* imageCmd = new MultiPropertyCmd();
-        imageCmd->addPropertyCmd<Texture>(project, sceneId, entity, button ? ComponentType::ButtonComponent : ComponentType::UIComponent,
-            button ? "textureNormal" : "texture", ProjectUtils::edgeClampedTexture(imagePath));
+        imageCmd->addPropertyCmd<Texture>(project, sceneId, entity, component, propertyName, ProjectUtils::edgeClampedTexture(imagePath));
         ProjectUtils::addImageFrameCmds(project, sceneId, entity, frames[0], imageCmd);
         imageCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneId, entity, ComponentType::ImageComponent, "frames",
             frames.size() > 1 ? packed->getSpriteFrames() : std::vector<SpriteFrameData>());

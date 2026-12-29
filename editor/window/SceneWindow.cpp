@@ -833,11 +833,12 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                                         ui->needUpdateTexture = true;
                                     }
                                     if (payload->IsDelivery()) {
-                                        std::string propName = "texture";
                                         selUI->texture = originalTex;
 
                                         if (insideAssets) {
-                                            PropertyCmd<Texture>* cmd = new PropertyCmd<Texture>(project, sceneProject->id, selEntity, ComponentType::UIComponent, propName, newTex);
+                                            const auto [component, propName] = ProjectUtils::getShownTexture(sceneProject->scene, selEntity);
+                                            MultiPropertyCmd* cmd = new MultiPropertyCmd();
+                                            ProjectUtils::addTextureCmds(project, sceneProject->id, selEntity, component, propName, newTex, cmd);
                                             CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(cmd);
                                         } else {
                                             selUI->needUpdateTexture = true;
