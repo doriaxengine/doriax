@@ -33,9 +33,11 @@
 #include "buffer/InterleavedBuffer.h"
 #include "buffer/IndexBuffer.h"
 #include "texture/Material.h"
+#include "component/InstancedMeshComponent.h"
 #include "ecs/Entity.h"
 #include "Engine.h"
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -136,6 +138,9 @@ namespace doriax{
         bool castShadows = true; // off spares grass-scale scatter the shadow cascades
         float windSway = 0; // tips bend this far at 10 m/s of scene wind
         std::string shader; // mesh shader file of the instances
+        // solid capsule from the foot up, part of the terrain's body. In model size, 0 radius is none
+        float collisionRadius = 0;
+        float collisionHeight = 2;
     };
 
     struct DORIAX_API TerrainComponent{
@@ -221,6 +226,14 @@ namespace doriax{
     // A layer's own shader file, else the engine's wind while it sways
     inline std::string getFoliageLayerShader(const TerrainFoliageLayer& layer){
         return (layer.shader.empty() && layer.windSway > 0.0f) ? std::string("shaders/wind.glsl") : layer.shader;
+    }
+
+    // Centers of the ends of a solid instance's capsule, on a terrain of that scale. Returns its radius
+    inline float getFoliageCapsule(const TerrainFoliageLayer& layer, const InstanceData& instance, const Vector3& scale, Vector3& foot, Vector3& top){
+        const float height = std::max(layer.collisionHeight - layer.collisionRadius, 0.0f) * instance.scale.y;
+        foot = instance.position * scale;
+        top = (instance.position + instance.rotation * Vector3(0.0f, height, 0.0f)) * scale;
+        return layer.collisionRadius * instance.scale.x * std::max(scale.x, scale.z);
     }
 
     // Terrain maps tile, as water ripples do, so one left at Linear is drawn mipmapped and anisotropic

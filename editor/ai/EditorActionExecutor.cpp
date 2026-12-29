@@ -4859,7 +4859,9 @@ ActionResult EditorActionExecutor::setTerrainFoliageLayer(const Json& arguments)
             {"max_height", &TerrainFoliageLayer::maxHeight},
             {"draw_distance", &TerrainFoliageLayer::drawDistance},
             {"min_draw_distance", &TerrainFoliageLayer::minDrawDistance},
-            {"wind_sway", &TerrainFoliageLayer::windSway}
+            {"wind_sway", &TerrainFoliageLayer::windSway},
+            {"collision_radius", &TerrainFoliageLayer::collisionRadius},
+            {"collision_height", &TerrainFoliageLayer::collisionHeight}
         };
         for (const FloatField& entry : floatFields) {
             if (!arguments.contains(entry.arg)) continue;

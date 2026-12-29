@@ -2293,6 +2293,36 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
         delete[] samples;
 
         if (!created) return false;
+
+        JPH::StaticCompoundShapeSettings foliage;
+        for (TerrainFoliageLayer& layer : terrain->foliageLayers){
+            if (layer.collisionRadius <= 0.0f || layer.meshPath.empty()){
+                continue;
+            }
+            std::vector<InstanceData> instances;
+            scene->getSystem<MeshSystem>()->getFoliageInstances(*terrain, layer, Vector3::ZERO, terrain->terrainSize * 0.5f, instances);
+            for (const InstanceData& instance : instances){
+                Vector3 foot, top;
+                const float radius = getFoliageCapsule(layer, instance, absEntityScale, foot, top);
+                const JPH::ShapeSettings::ShapeResult solid = JPH::CapsuleShapeSettings(foot.distance(top) * 0.5f, radius).Create();
+                if (solid.IsValid()){
+                    solid.Get()->SetUserData(index);
+                    foliage.AddShape(toJoltVector((foot + top) * 0.5f), JPH::Quat::sFromTo(JPH::Vec3::sAxisY(), toJoltVector(top - foot)), solid.Get());
+                }
+            }
+        }
+
+        if (!foliage.mSubShapes.empty()){
+            const JPH::ShapeSettings::ShapeResult solids = foliage.Create();
+            if (!solids.IsValid()) return storeShape(solids);
+
+            // nested, as sub shape ids are too short for a wide height map with many siblings
+            const_cast<JPH::Shape*>(shapeData.shape.GetPtr())->SetUserData(index);
+            JPH::StaticCompoundShapeSettings terrainSettings;
+            terrainSettings.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), shapeData.shape);
+            terrainSettings.AddShape(JPH::Vec3::sZero(), JPH::Quat::sIdentity(), solids.Get());
+            if (!storeShape(terrainSettings.Create())) return false;
+        }
     }
 
     if (!shapeData.shape){
@@ -2333,6 +2363,13 @@ bool PhysicsSystem::isShapeSourceLoading(Entity entity, const Shape3D& shapeData
         TerrainComponent* terrain = scene->findComponent<TerrainComponent>(current);
         if (terrain && !terrain->heightMap.empty() && terrain->needUpdateTerrain){
             return true;
+        }
+        if (terrain){
+            for (TerrainFoliageLayer& layer : terrain->foliageLayers){
+                if (layer.collisionRadius > 0.0f && !scene->getSystem<MeshSystem>()->loadFoliageDensity(layer)){
+                    return true;
+                }
+            }
         }
 
         Transform* transform = scene->findComponent<Transform>(current);

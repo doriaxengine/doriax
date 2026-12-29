@@ -1318,6 +1318,21 @@ void editor::SceneRender3D::createOrUpdateBodyLines(Entity entity, const Transfo
         }
     };
 
+    // light enough for many instances of foliage
+    auto addCapsuleOutline = [&](const Matrix4& shapeMatrix, const Vector3& foot, const Vector3& top, float radius) {
+        const Vector3 up = foot == top ? Vector3::UNIT_Y : (top - foot).normalized();
+        const Vector3 side = up.crossProduct(Vector3::UNIT_Z).normalized();
+        const Vector3 front = side.crossProduct(up);
+        for (const Vector3& end : {foot, top}) {
+            addCircle(shapeMatrix, end, side, front, radius, 12);
+            addCircle(shapeMatrix, end, side, up, radius, 12);
+            addCircle(shapeMatrix, end, front, up, radius, 12);
+        }
+        for (const Vector3& edge : {side, front, -side, -front}) {
+            addTransformedLine(shapeMatrix, foot + edge * radius, top + edge * radius);
+        }
+    };
+
     auto addCylinderRings = [&](const Matrix4& shapeMatrix, float halfHeight, float radius) {
         const int ringCount = 3;
         for (int r = 1; r <= ringCount; r++) {
@@ -1700,6 +1715,23 @@ void editor::SceneRender3D::createOrUpdateBodyLines(Entity entity, const Transfo
                 Vector3 minPt(-terrain->terrainSize * 0.5f, 0.0f, -terrain->terrainSize * 0.5f);
                 Vector3 maxPt(terrain->terrainSize * 0.5f, terrain->maxHeight, terrain->terrainSize * 0.5f);
                 addBox(shapeMatrix, minPt * absScale, maxPt * absScale);
+
+                // solid foliage, only around the camera
+                const Vector3 eye = (bodyMatrix * shapeMatrix).inverse() * camera->getWorldPosition() / absScale;
+                for (TerrainFoliageLayer& layer : terrain->foliageLayers) {
+                    if (layer.collisionRadius <= 0.0f) {
+                        continue;
+                    }
+                    // closer for a dense layer, which has many lines
+                    const float reach = 40.0f / std::sqrt(std::max(1.0f, layer.density * 10.0f));
+                    std::vector<InstanceData> instances;
+                    scene->getSystem<MeshSystem>()->getFoliageInstances(*terrain, layer, eye, reach, instances);
+                    for (const InstanceData& instance : instances) {
+                        Vector3 foot, top;
+                        const float radius = getFoliageCapsule(layer, instance, absScale, foot, top);
+                        addCapsuleOutline(shapeMatrix, foot, top, radius);
+                    }
+                }
             }
         }
     }

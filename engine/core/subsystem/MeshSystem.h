@@ -252,6 +252,10 @@ namespace doriax{
         // Foliage ownership, for editor shader collection and selection.
         std::vector<Entity> getFoliageEntities(Entity terrainEntity) const;
         Entity getFoliageOwner(Entity foliageEntity) const;
+        // Loads the map the placement reads, false while it is on its way
+        bool loadFoliageDensity(TerrainFoliageLayer& layer);
+        // Instances in terrain-local space, drawn or not, of the cells within reach of a place
+        void getFoliageInstances(TerrainComponent& terrain, TerrainFoliageLayer& layer, const Vector3& center, float reach, std::vector<InstanceData>& instances);
         // Reloads the foliage chunks drawn from a model file that changed on disk
         void reloadFoliageMesh(const std::string& filename);
         // Retries the failed loads of a file that appeared or changed on disk

@@ -831,6 +831,8 @@ std::vector<ToolDefinition> listTools() {
                 {"seed", integerSchema("Random seed of the scatter")},
                 {"cast_shadows", boolSchema("Whether the instances cast shadows")},
                 {"wind_sway", numberSchema("How far the tips bend in 10 m/s of scene wind (scene property wind), 0 = still")},
+                {"collision_radius", numberSchema("Radius of the solid capsule of each instance, in the size of the model, for trunks and boulders. 0 = things pass through. Needs a collision body on the terrain (add_terrain_collision), which takes the whole layer when play starts, whatever the draw distance")},
+                {"collision_height", numberSchema("Height of that capsule from the foot of the instance, 0 makes a sphere at the foot. Default 2")},
                 {"shader_path", stringSchema("Project-relative mesh shader file (.glsl or .shader) the instances draw with, or an engine one. Empty draws with the engine's wind shader when wind_sway is above 0. The layer sets the file's windSway and windSwayHeight parameters; its other parameters keep their declared defaults, and its offsets are not clamped")}
             }),
             false

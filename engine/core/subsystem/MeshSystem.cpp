@@ -4470,6 +4470,25 @@ void MeshSystem::appendFoliageCell(TerrainComponent& terrain, TerrainFoliageLaye
     }
 }
 
+bool MeshSystem::loadFoliageDensity(TerrainFoliageLayer& layer){
+    // A density map restored from a scene holds only a path, and the resolve reads it on the CPU.
+    layer.densityMap.setReleaseDataAfterLoad(false);
+    return layer.densityMap.load().state != ResourceLoadState::Loading;
+}
+
+void MeshSystem::getFoliageInstances(TerrainComponent& terrain, TerrainFoliageLayer& layer, const Vector3& center, float reach, std::vector<InstanceData>& instances){
+    const float side = std::max(1.0f, std::ceil(terrain.terrainSize * 0.5f / TERRAIN_FOLIAGE_CELL_SIZE));
+    auto cell = [side](float position){
+        return static_cast<int>(std::floor(std::clamp(position / TERRAIN_FOLIAGE_CELL_SIZE, -side - 1.0f, side)));
+    };
+
+    for (int cellZ = cell(center.z - reach); cellZ <= cell(center.z + reach); cellZ++){
+        for (int cellX = cell(center.x - reach); cellX <= cell(center.x + reach); cellX++){
+            appendFoliageCell(terrain, layer, cellX, cellZ, instances);
+        }
+    }
+}
+
 void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLayer& layer, TerrainFoliageInstances& instances, const Vector3& viewLocal, bool preview){
     const unsigned int attempts = std::max(1u, foliageCellAttempts(layer));
     const int placementRadius = std::max(1, static_cast<int>(std::ceil(terrain.terrainSize * 0.5f / TERRAIN_FOLIAGE_CELL_SIZE)));
@@ -4537,9 +4556,7 @@ void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLay
         }
     }
 
-    // A density map restored from a scene holds only a path, and the resolve reads it on the CPU.
-    layer.densityMap.setReleaseDataAfterLoad(false);
-    if (layer.densityMap.load().state == ResourceLoadState::Loading){
+    if (!loadFoliageDensity(layer)){
         instances.needUpdate = true;
         instances.pending = true;
         return;

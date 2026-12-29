@@ -3406,6 +3406,16 @@ void editor::TerrainEditWindow::show(){
             if (UIUtils::dragFloat("##foliage_wind_sway", &layer.windSway, 0.01f, 0.0f, 2.0f)){
                 setFoliageLayerProperty("windSway", std::max(0.0f, layer.windSway));
             }
+            terrainPropertyRow("Collision radius", "Makes each instance solid with a capsule of this radius, in the size of the model. Needs a 3D Physics Body on the terrain. 0 lets everything through.");
+            if (UIUtils::dragFloat("##foliage_collision_radius", &layer.collisionRadius, 0.01f, 0.0f, 100.0f)){
+                setFoliageLayerProperty("collisionRadius", std::max(0.0f, layer.collisionRadius));
+            }
+            if (currentLayer.collisionRadius > 0.0f){
+                terrainPropertyRow("Collision height", "How far up from the foot of the instance the capsule goes. 0 makes a sphere at the foot, as for a boulder.");
+                if (UIUtils::dragFloat("##foliage_collision_height", &layer.collisionHeight, 0.05f, 0.0f, 100.0f)){
+                    setFoliageLayerProperty("collisionHeight", std::max(0.0f, layer.collisionHeight));
+                }
+            }
             terrainPropertyRow("Seed", "Change the seed to reshuffle instance positions.");
             if (UIUtils::inputScalar("##foliage_seed", ImGuiDataType_U32, &layer.seed)){
                 setFoliageLayerProperty("seed", layer.seed);
