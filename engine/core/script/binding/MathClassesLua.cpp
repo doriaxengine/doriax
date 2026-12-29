@@ -421,7 +421,7 @@ void LuaBinding::registerMathClasses(lua_State *L){
         .addFunction("__eq", &Matrix4::operator==)
         .addFunction("__sub", &subtract<Matrix4>)
         .addFunction("__add", &add<Matrix4>)
-        .addFunction("__mul", &multiply<Matrix4>)
+        .addFunction("__mul", &multiply<Matrix4>, &multiply<Matrix4, Vector3>)
         .addFunction("row", &Matrix4::row)
         .addFunction("column", &Matrix4::column)
         .addFunction("set", &Matrix4::set)
