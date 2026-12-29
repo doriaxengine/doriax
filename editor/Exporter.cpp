@@ -3688,10 +3688,8 @@ if(WEB)
         file(REMOVE "${output}/favicon.png")
     endif()
     if(resize)
-        # Phones lay the page out 980 pixels wide without it.
-        if(NOT "${html}${head}" MATCHES "name=[\"']?viewport")
-            string(APPEND extra "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n")
-        endif()
+        # Phones lay the page out 980 pixels wide without the tag; the browser knows if the page has one.
+        string(APPEND extra "<script>document.querySelector('meta[name=viewport i]') || document.head.insertAdjacentHTML('beforeend', '<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">')</script>\n")
         string(APPEND extra "<style>html, body { margin: 0; width: 100%; min-height: 100%; } #canvas { width: 100% !important; height: 100vh !important; height: 100dvh !important; display: block; border: 0; padding: 0; }</style>\n")
     endif()
     if(hide_ui)
