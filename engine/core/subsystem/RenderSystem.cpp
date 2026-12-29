@@ -6371,9 +6371,13 @@ void RenderSystem::applySpriteBatchUniforms(ObjectRender& render, MeshComponent&
         render.applyUniformBlock(submesh.slotVSSprite, sizeof(float) * 4, &fullRect);
     }
 
-    float materialParams[8];
-    std::memcpy(materialParams, &submesh.material, sizeof(materialParams));
-    std::fill(materialParams, materialParams + 4, 1.0f);
+    float materialParams[8] = {
+        1.0f, 1.0f, 1.0f, 1.0f,
+        submesh.material.metallicFactor,
+        submesh.material.roughnessFactor,
+        submesh.material.alphaCutoff,
+        0.0f
+    };
     const bool alphaMask = submesh.shaderProperties & (1u << 24);
     applyMaterialParameters(render, submesh, materialParams, sizeof(float) * (alphaMask ? 8 : 4), effectView, passResolution);
     ShaderParameterBlock& paramsVS = submesh.paramsVS;
