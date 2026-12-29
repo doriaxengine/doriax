@@ -7834,6 +7834,11 @@ void MeshSystem::onComponentAdded(Entity entity, ComponentId componentId) {
 void MeshSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
     if (componentId == scene->getComponentId<ModelComponent>()) {
         ModelComponent& model = scene->getComponent<ModelComponent>(entity);
+        if (model.ownsParts) {
+            clearBoneMapping(model);
+            clearAnimationMapping(model);
+            clearMeshNodeMapping(model);
+        }
         destroyModel(model);
     }
     if (componentId == scene->getComponentId<TerrainComponent>()) {

@@ -72,6 +72,8 @@ namespace doriax{
         std::string loadingFilename; // still being read in the background
         bool loadedMergeStaticMeshes = false;
         bool needUpdateModel = true;
+
+        bool ownsParts = false; // made in code, so its parts go when its entity does
     };
 
 }

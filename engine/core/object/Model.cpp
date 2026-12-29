@@ -19,6 +19,7 @@ using namespace doriax;
 
 Model::Model(Scene* scene): Mesh(scene){
     addComponent<ModelComponent>();
+    getComponent<ModelComponent>().ownsParts = true;
 }
 
 Model::Model(Scene* scene, Entity entity): Mesh(scene, entity){
