@@ -808,6 +808,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("preferredCanvasWidth", &Engine::getPreferredCanvasWidth)
         .addStaticProperty("preferredCanvasHeight", &Engine::getPreferredCanvasHeight)
         .addStaticProperty("viewRect", &Engine::getViewRect)
+        .addStaticProperty("safeArea", &Engine::getSafeArea)
         .addStaticProperty("integerScaleRenderSize", &Engine::getIntegerScaleRenderSize)
         .addStaticProperty("scalingMode", &Engine::getScalingMode, &Engine::setScalingMode)
         .addStaticProperty("textureStrategy", &Engine::getTextureStrategy, &Engine::setTextureStrategy)

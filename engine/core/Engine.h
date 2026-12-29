@@ -401,6 +401,8 @@ namespace doriax {
         static int getPreferredCanvasHeight();
         
         static Rect getViewRect();
+        // part of the canvas on the screen that no notch or system bar covers
+        static Rect getSafeArea();
         // what Integer Scale renders the main scene at, zero without it
         static Vector2 getIntegerScaleRenderSize();
         

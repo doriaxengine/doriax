@@ -39,6 +39,11 @@ int DoriaxAndroid::getScreenHeight(){
     return NativeEngine::getInstance()->getSurfHeight();
 }
 
+doriax::Vector4 DoriaxAndroid::getSafeInsets(){
+    const ARect insets = NativeEngine::getInstance()->getSafeInsets();
+    return doriax::Vector4(insets.left, insets.top, insets.right, insets.bottom);
+}
+
 bool DoriaxAndroid::isTouchDevice(){
     return true;
 }

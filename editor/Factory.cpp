@@ -1300,6 +1300,7 @@ std::string editor::Factory::createUILayoutComponent(int indentSpaces, EntityReg
     code << ind << "layout.pivot = " << formatVector2(layout.pivot) << ";\n";
     code << ind << "layout.anchorPreset = " << formatAnchorPreset(layout.anchorPreset) << ";\n";
     code << ind << "layout.usingAnchors = " << formatBool(layout.usingAnchors) << ";\n";
+    code << ind << "layout.safeArea = " << formatBool(layout.safeArea) << ";\n";
     code << ind << "layout.ignoreScissor = " << formatBool(layout.ignoreScissor) << ";\n";
     code << ind << "layout.ignoreEvents = " << formatBool(layout.ignoreEvents) << ";\n";
     code << ind << "layout.expand = " << formatBool(layout.expand) << ";\n";

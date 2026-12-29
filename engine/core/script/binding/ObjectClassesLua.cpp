@@ -1161,6 +1161,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("setPivot", (void(UILayout::*)(float, float))&UILayout::setPivot)
         .addProperty("anchorPreset", &UILayout::getAnchorPreset, &UILayout::setAnchorPreset)
         .addProperty("usingAnchors", &UILayout::isUsingAnchors, &UILayout::setUsingAnchors)
+        .addProperty("safeArea", &UILayout::isSafeArea, &UILayout::setSafeArea)
         .addProperty("ignoreScissor", &UILayout::isIgnoreScissor, &UILayout::setIgnoreScissor)
         .addProperty("expand", &UILayout::isExpand, &UILayout::setExpand)
         .addProperty("stretch", &UILayout::getStretch, &UILayout::setStretch)

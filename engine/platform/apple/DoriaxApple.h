@@ -22,6 +22,7 @@ public:
 
     virtual int getScreenWidth() override;
     virtual int getScreenHeight() override;
+    virtual doriax::Vector4 getSafeInsets() override;
 
     virtual int getSampleCount() override;
 

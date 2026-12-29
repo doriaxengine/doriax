@@ -51,6 +51,25 @@ DoriaxWeb::GamepadState DoriaxWeb::gamepads[DORIAX_WEB_MAX_GAMEPADS];
 #define DORIAX_WEB_MAX_PIXEL_RATIO 2.0
 #endif
 
+EM_JS_DEPS(doriax_web, "$UTF8ToString,$ccall");
+
+// CSS pixels of the canvas that a notch or a system bar covers, side 0 is left, 1 top, 2 right and 3 bottom
+EM_JS(double, doriax_web_safe_inset, (const char* canvas, int side), {
+    var page = Module.doriaxSafeArea;
+    if (!page) {
+        page = Module.doriaxSafeArea = document.createElement('div');
+        page.style.cssText = 'position:fixed;left:0;top:0;right:0;bottom:0;box-sizing:border-box;visibility:hidden;pointer-events:none;'
+            + 'padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)';
+        document.body.appendChild(page);
+    }
+    var name = ['left', 'top', 'right', 'bottom'][side];
+    var inset = parseFloat(getComputedStyle(page).getPropertyValue('padding-' + name));
+    if (!(inset > 0)) return 0;
+
+    var gap = document.querySelector(UTF8ToString(canvas)).getBoundingClientRect()[name] - page.getBoundingClientRect()[name];
+    return Math.max(inset - Math.max(side < 2 ? gap : -gap, 0), 0);
+});
+
 // miniaudio only resumes its AudioContext on click or touchend
 static void resumeAudio(){
     EM_ASM({
@@ -124,6 +143,14 @@ int DoriaxWeb::getScreenWidth(){
 
 int DoriaxWeb::getScreenHeight(){
     return screenHeight;
+}
+
+doriax::Vector4 DoriaxWeb::getSafeInsets(){
+    float insets[4];
+    for (int side = 0; side < 4; side++)
+        insets[side] = (float)(doriax_web_safe_inset(canvas.c_str(), side) * pixelRatio);
+
+    return doriax::Vector4(insets);
 }
 
 int DoriaxWeb::getSampleCount(){

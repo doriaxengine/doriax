@@ -6519,6 +6519,7 @@ YAML::Node editor::Stream::encodeUILayoutComponent(const UILayoutComponent& layo
     node["pivot"] = encodeVector2(layout.pivot);
     node["anchorPreset"] = anchorPresetToString(layout.anchorPreset);
     node["usingAnchors"] = layout.usingAnchors;
+    if (layout.safeArea) node["safeArea"] = true;
     node["panel"] = layout.panel;
     node["containerBoxIndex"] = layout.containerBoxIndex;
     node["expand"] = layout.expand;
@@ -6554,6 +6555,7 @@ UILayoutComponent editor::Stream::decodeUILayoutComponent(const YAML::Node& node
     if (node["pivot"]) layout.pivot = decodeVector2(node["pivot"]);
     if (node["anchorPreset"]) layout.anchorPreset = stringToAnchorPreset(node["anchorPreset"].as<std::string>());
     if (node["usingAnchors"]) layout.usingAnchors = node["usingAnchors"].as<bool>();
+    layout.safeArea = node["safeArea"].as<bool>(false);
     if (node["panel"]) layout.panel = node["panel"].as<Entity>();
     if (node["containerBoxIndex"]) layout.containerBoxIndex = node["containerBoxIndex"].as<int>();
     if (node["expand"]) layout.expand = node["expand"].as<bool>();

@@ -2215,7 +2215,10 @@ void UISystem::convertLocalParentSpaceToLayoutSpace(Entity transformParent, Enti
 }
 
 Rect UISystem::getAnchorReferenceRect(const UILayoutComponent& layout, const Transform& transform, bool worldPosition){
-    auto canvasRect = [this]() {
+    auto canvasRect = [&]() {
+        if (layout.safeArea && anchorReferenceWidth == 0 && anchorReferenceHeight == 0)
+            return Engine::getSafeArea();
+
         int finalCanvasWidth = Engine::getCanvasWidth();
         if (anchorReferenceWidth != 0)
             finalCanvasWidth = anchorReferenceWidth;

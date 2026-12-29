@@ -407,6 +407,16 @@ int DoriaxApple::getScreenHeight(){
     return Renderer.screenSize.height;
 }
 
+doriax::Vector4 DoriaxApple::getSafeInsets(){
+#if TARGET_OS_IPHONE
+    const UIEdgeInsets insets = Renderer.view.safeAreaInsets;
+    const CGFloat scale = Renderer.view.contentScaleFactor;
+    return doriax::Vector4(insets.left * scale, insets.top * scale, insets.right * scale, insets.bottom * scale);
+#else
+    return System::getSafeInsets();
+#endif
+}
+
 int DoriaxApple::getSampleCount(){
     return (int)Renderer.view.sampleCount;
 }

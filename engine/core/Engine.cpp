@@ -459,6 +459,26 @@ Rect Engine::getViewRect(){
     return viewRect;
 }
 
+Rect Engine::getSafeArea(){
+    if (viewRect.getWidth() <= 0 || viewRect.getHeight() <= 0){
+        return Rect(0, 0, canvasWidth, canvasHeight);
+    }
+
+    const Vector4 insets = System::instance().getSafeInsets();
+    const float unitX = canvasWidth / viewRect.getWidth();
+    const float unitY = canvasHeight / viewRect.getHeight();
+    const float restX = System::instance().getScreenWidth() - viewRect.getX() - viewRect.getWidth();
+    const float restY = System::instance().getScreenHeight() - viewRect.getY() - viewRect.getHeight();
+
+    // bars around the view already keep it away, and a crop leaves some of the canvas out
+    const float left = std::ceil(std::max(insets.x - viewRect.getX(), 0.0f) * unitX);
+    const float top = std::ceil(std::max(insets.y - viewRect.getY(), 0.0f) * unitY);
+    const float right = std::ceil(std::max(insets.z - restX, 0.0f) * unitX);
+    const float bottom = std::ceil(std::max(insets.w - restY, 0.0f) * unitY);
+
+    return Rect(left, top, std::max(canvasWidth - left - right, 0.0f), std::max(canvasHeight - top - bottom, 0.0f));
+}
+
 Vector2 Engine::getIntegerScaleRenderSize(){
     return integerRenderSize;
 }

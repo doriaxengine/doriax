@@ -463,6 +463,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("expand", &UILayoutComponent::expand, &UILayoutComponent::expand)
         .addProperty("stretch", &UILayoutComponent::stretch, &UILayoutComponent::stretch)
         .addProperty("scissor", &UILayoutComponent::scissor, &UILayoutComponent::scissor)
+        .addProperty("safeArea", &UILayoutComponent::safeArea, &UILayoutComponent::safeArea)
         .addProperty("ignoreScissor", &UILayoutComponent::ignoreScissor, &UILayoutComponent::ignoreScissor)
         .addProperty("ignoreEvents", &UILayoutComponent::ignoreEvents, &UILayoutComponent::ignoreEvents)
         .addProperty("needUpdateSizes", &UILayoutComponent::needUpdateSizes, &UILayoutComponent::needUpdateSizes)

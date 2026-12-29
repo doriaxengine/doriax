@@ -7721,6 +7721,9 @@ void editor::Properties::drawUILayoutComponent(ComponentType cpType, SceneProjec
     settingsInt.stepSize = 1.0f;
     settingsInt.secondColSize = 6 * ImGui::GetFontSize();
 
+    RowSettings settingsSafeArea;
+    settingsSafeArea.help = "Its anchors keep clear of the notch and the system bars of a phone. Only for an element with no UI above it";
+
     RowSettings settingsAnchorPreset;
     settingsAnchorPreset.enumEntries = &entriesLayoutAnchorPreset;
     settingsAnchorPreset.help = "Auto is top left, or what a container that fits its children sets";
@@ -7759,6 +7762,7 @@ void editor::Properties::drawUILayoutComponent(ComponentType cpType, SceneProjec
     }
 
     if (!showAnchorProperties){
+        propertyRow(RowPropertyType::Bool, cpType, "safeArea", "Safe Area", sceneProject, entities, settingsSafeArea);
         propertyRow(RowPropertyType::Enum, cpType, "anchorPreset", "Preset", sceneProject, entities, settingsAnchorPreset);
         propertyHeader("Anchors");
         if (ImGui::Button("Fit to Rect")){

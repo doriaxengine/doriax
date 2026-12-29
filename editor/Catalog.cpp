@@ -269,6 +269,7 @@ namespace {
         makeFastProperty<UILayoutComponent, Vector2, &UILayoutComponent::pivot>("pivot", PropertyType::Vector2, UpdateFlags_Transform),
         makeFastProperty<UILayoutComponent, AnchorPreset, &UILayoutComponent::anchorPreset>("anchorPreset", PropertyType::Enum, UpdateFlags_None),
         makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::usingAnchors>("usingAnchors", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::safeArea>("safeArea", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::ignoreScissor>("ignoreScissor", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::ignoreEvents>("ignoreEvents", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::expand>("expand", PropertyType::Bool, UpdateFlags_Layout_Sizes),
