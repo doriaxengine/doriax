@@ -173,6 +173,8 @@ public:
     static GraphResult compileLogicGraph(const Project* project, const GraphDocument& graph, const std::string& fileName);
     // a graph's hidden script; empty outside the Lua directory
     static std::filesystem::path getLogicScriptPath(const Project* project, const std::filesystem::path& graph, LogicLanguage language = LogicLanguage::LUA);
+    // the graph a C++ script was written from, empty for any other file
+    static std::filesystem::path findLogicGraph(const Project* project, const std::filesystem::path& script);
     static bool writeLogicScript(const Project* project, const std::filesystem::path& graph, const std::string& graphText, const GraphResult& compiled,
                                  LogicLanguage language, std::string& error);
     // the script of a deleted or moved graph, or folder

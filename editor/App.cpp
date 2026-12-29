@@ -3433,6 +3433,7 @@ void editor::App::saveAllCodeEditors() {
     // logic graphs write their scripts on save
     if (graphEditorWindow) {
         graphEditorWindow->saveAll();
+        graphEditorWindow->keepRanNodes();
     }
 }
 

@@ -457,7 +457,7 @@ namespace {
 
     // the graph text and compiler version, as a stamp; raise it when the written code changes
     std::string logicStamp(const std::string& graphText) {
-        constexpr int compilerVersion = 5;
+        constexpr int compilerVersion = 6;
         uint64_t hash = 1469598103934665603ull;
         for (unsigned char c : graphText) {
             hash ^= c;
@@ -539,6 +539,17 @@ std::filesystem::path editor::ProjectUtils::getLogicScriptPath(const Project* pr
     else
         script.replace_extension(".lua");
     return project->getProjectInternalPath() / "generated" / "logic" / script;
+}
+
+std::filesystem::path editor::ProjectUtils::findLogicGraph(const Project* project, const std::filesystem::path& script) {
+    const std::filesystem::path relative = script.lexically_relative(project->getProjectInternalPath() / "generated" / "logic");
+    if (relative.empty() || *relative.begin() == "..")
+        return {};
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(project->getLuaPath() / relative.parent_path(), ec))
+        if (Util::isLogicGraphFile(entry.path().string()) && getLogicScriptPath(project, entry.path(), LogicLanguage::CPP) == script)
+            return entry.path();
+    return {};
 }
 
 bool editor::ProjectUtils::writeLogicScript(const Project* project, const std::filesystem::path& graph, const std::string& graphText, const GraphResult& compiled,

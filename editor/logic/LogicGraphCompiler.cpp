@@ -14,6 +14,7 @@
 #include <cmath>
 #include <filesystem>
 #include <set>
+#include <sstream>
 
 using namespace doriax;
 
@@ -84,22 +85,6 @@ namespace {
     std::string operand(float value) {
         const std::string text = formatNumber(value);
         return text[0] == '-' ? "(" + text + ")" : text;
-    }
-
-    // a line of C++ without its // comment
-    std::string uncommented(const std::string& line) {
-        char quote = 0;
-        for (size_t i = 0; i + 1 < line.size(); i++) {
-            if (quote && line[i] == '\\')
-                i++;
-            else if (quote)
-                quote = line[i] == quote ? 0 : quote;
-            else if (line[i] == '"' || line[i] == '\'')
-                quote = line[i];
-            else if (line[i] == '/' && line[i + 1] == '/')
-                return line.substr(0, i);
-        }
-        return line;
     }
 
     std::string cppNumber(float value) {
@@ -450,7 +435,7 @@ namespace {
         std::string member(const std::string& name) const {
             if (!cpp)
                 return "self." + name;
-            static const char* locals[] = {"v", "t", "index", "item", "last", "code"};
+            static const char* locals[] = {"v", "t", "index", "item", "last", "code", "expression"};
             bool hidden = function && std::find(function->params.begin(), function->params.end(), name) != function->params.end();
             for (const char* local : locals) {
                 const size_t length = std::char_traits<char>::length(local);
@@ -933,28 +918,17 @@ namespace {
                 if (pin.kind == PinKind::DATA)
                     arguments += (arguments.empty() ? "" : ", ") + input(node, pin);
 
-            std::vector<std::string> lines;
-            for (size_t begin = 0; begin <= code.size();) {
-                size_t end = code.find('\n', begin);
-                if (end == std::string::npos)
-                    end = code.size();
-                lines.push_back(code.substr(begin, end - begin));
-                if (!lines.back().empty() && lines.back().back() == '\r')
-                    lines.back().pop_back();
-                begin = end + 1;
-            }
-            if (expression) {
-                // on one line, where a // comment would take the rest
-                std::string text;
-                for (const std::string& item : lines)
-                    text += (text.empty() ? "" : " ") + uncommented(item);
-                return "(" + head + " -> decltype(auto) { return (" + text + "); })(" + arguments + ")";
-            }
-            const std::string name = "code" + std::to_string(node.id);
+            const std::string name = (expression ? "expression" : "code") + std::to_string(node.id);
             if (declare(name)) {
-                line(statementIndent, "auto " + name + " = " + head + " {", node.id);
-                for (const std::string& item : lines)
+                line(statementIndent, "auto " + name + " = " + head + (expression ? " -> decltype(auto) {" : " {"), node.id);
+                // a // comment would take the rest of its line
+                const char* end = code.find("//") == std::string::npos ? ");" : "\n);";
+                std::istringstream lines(expression ? "return (" + code + end : code);
+                for (std::string item; std::getline(lines, item);) {
+                    if (!item.empty() && item.back() == '\r')
+                        item.pop_back();
                     line(item.empty() ? 0 : statementIndent + 1, item, node.id);
+                }
                 line(statementIndent, "};", node.id);
             }
             return name + "(" + arguments + ")";

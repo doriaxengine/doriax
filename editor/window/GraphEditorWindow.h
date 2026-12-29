@@ -37,6 +37,7 @@ namespace doriax::editor {
             NodeCanvas canvas;
             ShaderGraphResult compiled;
             LogicLanguage language = LogicLanguage::LUA;    // what a logic graph was compiled as
+            std::vector<int> ranNodes;               // the node of each line of the script Play runs
             std::filesystem::file_time_type writeTime;
             bool isOpen = true;
             bool focusRequested = false;
@@ -120,6 +121,8 @@ namespace doriax::editor {
         void openFile(const std::filesystem::path& path, bool dockToCentral = true);
         // at the node a line of its script came from
         void openFileAt(const std::filesystem::path& path, int line);
+        // the scripts now written are the ones that run
+        void keepRanNodes();
         void closeFile(const std::filesystem::path& path);
         void closeAll();
         // after shaders were destroyed for a rebuild

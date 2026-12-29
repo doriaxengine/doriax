@@ -542,12 +542,10 @@ bool OutputWindow::findFileLink(int line, int bufferIndex, OutputFileLink& link)
 void OutputWindow::openFileLink(const OutputFileLink& link) {
     // a graph's script is written again, so its node is shown
     const std::filesystem::path path = link.path;
-    Project* project = Backend::getApp().getProject();
-    for (const std::filesystem::path& graph : project->collectLogicGraphs()) {
-        if (graph == path || ProjectUtils::getLogicScriptPath(project, graph, LogicLanguage::CPP) == path) {
-            Backend::getApp().getGraphEditorWindow()->openFileAt(graph, link.line);
-            return;
-        }
+    const std::filesystem::path graph = Util::isLogicGraphFile(link.path) ? path : ProjectUtils::findLogicGraph(Backend::getApp().getProject(), path);
+    if (!graph.empty()) {
+        Backend::getApp().getGraphEditorWindow()->openFileAt(graph, link.line);
+        return;
     }
     if (CodeEditor* codeEditor = Backend::getApp().getCodeEditor()) {
         codeEditor->openScript(link.path, link.line, link.column);

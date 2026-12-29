@@ -373,6 +373,8 @@ bool editor::GraphEditorWindow::load(Instance& instance) {
     instance.loadError.clear();
     instance.text = instance.savedText = instance.document.write();
     compile(instance);
+    if (!reopened)
+        instance.ranNodes = instance.compiled.lineNodes;
     instance.builtCode = getBuiltCode(instance);
     if (!GraphNodes::isLogic(instance.document)) {
         const bool live = ShaderBuilder::setGraphLive(key, instance.document.type != "function");
@@ -534,9 +536,15 @@ void editor::GraphEditorWindow::openFileAt(const std::filesystem::path& path, in
     auto it = instances.find(toRelativePath(path));
     if (it == instances.end())
         return;
-    const std::vector<int>& lineNodes = it->second->compiled.lineNodes;
-    if (line >= 1 && line <= (int)lineNodes.size() && lineNodes[line - 1])
-        showNode(*it->second, lineNodes[line - 1]);
+    const std::vector<int>& nodes = it->second->ranNodes;
+    if (line >= 1 && line <= (int)nodes.size() && it->second->document.findNode(nodes[line - 1]))
+        showNode(*it->second, nodes[line - 1]);
+}
+
+void editor::GraphEditorWindow::keepRanNodes() {
+    for (auto& entry : instances)
+        if (entry.second->compiled.success)
+            entry.second->ranNodes = entry.second->compiled.lineNodes;
 }
 
 void editor::GraphEditorWindow::showNode(Instance& instance, int node) {
