@@ -3759,6 +3759,7 @@ bool PhysicsSystem::loadSoftBody3D(Entity entity){
 
     // one that fails is tried again when its mesh or scale changes
     softBody.needReloadSoftBody = false;
+    softBody.windPhase = 0.0f;
     softBody.loadedScale = transform->worldScale;
     softBody.loadedSignature = getMeshSignature(scene, entity);
 
