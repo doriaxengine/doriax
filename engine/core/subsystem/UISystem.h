@@ -158,6 +158,7 @@ namespace doriax{
         bool textEditInsert(TextEditComponent& textedit, TextComponent& text, std::string inserted);
         void textEditCopySelection(const TextEditComponent& textedit, const TextComponent& text) const;
         void textEditResetBlink(TextEditComponent& textedit) const;
+        Entity getTypingTextEdit();
         TextEditComponent* findTextEditForTextChild(Entity textEntity) const;
 
         //UI Polygon
@@ -251,6 +252,8 @@ namespace doriax{
         bool isTextEditFocused();
         // focused and still visible and enabled, so it keeps the arrows and the submit keys
         bool isTextEditTyping();
+        // that field and its text up to the caret, NULL_ENTITY when there is none
+        Entity getTypedText(std::wstring& typed);
         bool hasNavigationTargets();
 
         // an image is still waiting for its texture to build its geometry

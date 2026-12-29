@@ -2029,6 +2029,16 @@ bool Engine::isTypingInUI(Scene* except){
     return false;
 }
 
+Entity Engine::getTypedText(std::wstring& text){
+    const std::vector<Scene*> layers = getScenesSnapshot();
+    for (auto it = layers.rbegin(); it != layers.rend(); ++it){
+        const Entity field = canSendUIEvents(*it) ? (*it)->getSystem<UISystem>()->getTypedText(text) : NULL_ENTITY;
+        if (field != NULL_ENTITY)
+            return field;
+    }
+    return NULL_ENTITY;
+}
+
 // the topmost scene with a focusable button takes it
 Scene* Engine::getNavigationScene(){
     std::vector<Scene*> snapshot = getScenesSnapshot();
@@ -2247,14 +2257,33 @@ void Engine::systemCharInput(wchar_t codepoint){
 }
 
 size_t Engine::systemTextInput(const std::wstring& oldText, const std::wstring& newText){
+    // a letter that the field refuses, for its limit or by a script, needs no Backspace later
+    static std::wstring lastText;
+    static Entity lastField = NULL_ENTITY;
+    static std::vector<bool> taken;
+
+    std::wstring before, after;
+    if (oldText != lastText || getTypedText(before) != lastField)
+        taken.assign(oldText.length(), true);
+
     size_t same = 0;
     while (same < oldText.length() && same < newText.length() && oldText[same] == newText[same])
         same++;
 
-    for (size_t i = same; i < oldText.length(); i++)
-        systemCharInput('\b');
-    for (size_t i = same; i < newText.length(); i++)
+    for (size_t i = same; i < oldText.length(); i++){
+        if (taken[i])
+            systemCharInput('\b');
+    }
+
+    taken.resize(same);
+    for (size_t i = same; i < newText.length(); i++){
+        const Entity field = getTypedText(before);
         systemCharInput(newText[i]);
+        taken.push_back(field == NULL_ENTITY || getTypedText(after) != field || after != before);
+    }
+
+    lastText = newText;
+    lastField = getTypedText(after);
 
     return same;
 }

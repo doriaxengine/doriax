@@ -81,6 +81,8 @@ EM_JS(void, doriax_web_open_keyboard, (const char* text, double x, double y), {
         field.style.cssText = 'position:fixed;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px;'
             + 'pointer-events:none;-webkit-user-select:text;user-select:text';
         field.addEventListener('input', function() { ccall('keyboard_text_callback', null, ['string'], [field.value]); });
+        field.addEventListener('compositionstart', function() { field.doriaxComposing = true; });
+        field.addEventListener('compositionend', function() { field.doriaxComposing = false; });
         document.body.appendChild(field);
     }
     if (document.activeElement !== field) field.doriaxScroll = [window.scrollX, window.scrollY];
@@ -104,6 +106,27 @@ EM_JS(int, doriax_web_has_keyboard, (), {
 // what the field of the virtual keyboard has
 static std::wstring keyboardText;
 
+static std::string getKeyboardUTF8(){
+    std::string text;
+    for (wchar_t codepoint : keyboardText)
+        text += doriax::StringUtils::toUTF8(codepoint);
+    return text;
+}
+
+// a limit, a script or the caret of the game leaves another text there
+static void syncKeyboardText(){
+    std::wstring text;
+    if (!doriax_web_has_keyboard() || doriax::Engine::getTypedText(text) == NULL_ENTITY || text == keyboardText)
+        return;
+
+    // it would end the word that an input method still writes
+    if (EM_ASM_INT({ return Module.doriaxKeyboard.doriaxComposing ? 1 : 0; }))
+        return;
+
+    keyboardText = text;
+    EM_ASM({ Module.doriaxKeyboard.value = UTF8ToString($0); }, getKeyboardUTF8().c_str());
+}
+
 // browsers open a keyboard as a press ends, not as it starts
 static bool keyboardWaits = false;
 static bool pressing = false;
@@ -122,10 +145,7 @@ static void endPress(){
         return;
 
     keyboardWaits = false;
-    std::string text;
-    for (wchar_t codepoint : keyboardText)
-        text += doriax::StringUtils::toUTF8(codepoint);
-    doriax_web_open_keyboard(text.c_str(), pressX, pressY);
+    doriax_web_open_keyboard(getKeyboardUTF8().c_str(), pressX, pressY);
 }
 
 // miniaudio only resumes its AudioContext on click or touchend
@@ -693,6 +713,8 @@ EM_BOOL DoriaxWeb::renderLoop(double time, void* userdata){
 
     doriax::Engine::systemDraw();
 
+    syncKeyboardText();
+
     if (syncWaitTime > 0) {
 		syncWaitTime -= (int)(doriax::Engine::getDeltatime()*1000);
 
@@ -786,9 +808,9 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
         code = doriax_legacy_input(e->keyCode);
     }
 
-    // its field tells the text, and phones give keys no code
+    // its field tells the text, phones give keys no code, and 229 is a key that an input method takes
     const bool hasKeyboard = doriax_web_has_keyboard();
-    if (hasKeyboard && code == 0) return 0;
+    if (hasKeyboard && (code == 0 || e->keyCode == 229)) return 0;
 
     int skey=0;
     if ((!strcmp(key,"Tab"))||(*key=='\t')) skey=1;
@@ -815,10 +837,10 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
         if (skey==4) doriax::Engine::systemCharInput('\r');
         if (skey==8) doriax::Engine::systemCharInput('\x1b');
 
-        // the text before the caret of the game is another one now
+        // the game moves its caret, and the field ends there
         if (hasKeyboard && code >= D_KEY_DELETE && code <= D_KEY_END){
-            keyboardText.clear();
-            EM_ASM({ Module.doriaxKeyboard.value = String(); });
+            syncKeyboardText();
+            return 1;
         }
 
     }else if (eventType == EMSCRIPTEN_EVENT_KEYUP){

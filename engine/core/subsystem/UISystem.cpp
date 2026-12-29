@@ -3456,17 +3456,36 @@ void UISystem::resetButtonStates() {
     }
 }
 
-bool UISystem::isTextEditTyping(){
+Entity UISystem::getTypingTextEdit(){
     auto textedits = scene->getComponentArray<TextEditComponent>();
     for (int i = 0; i < textedits->size(); i++){
         Entity entity = textedits->getEntity(i);
         UIComponent* ui = scene->findComponent<UIComponent>(entity);
         Transform* transform = scene->findComponent<Transform>(entity);
         if (ui && ui->focused && transform && isVisibleToCamera(*transform) && !textedits->getComponentFromIndex(i).disabled){
-            return true;
+            return entity;
         }
     }
-    return false;
+    return NULL_ENTITY;
+}
+
+bool UISystem::isTextEditTyping(){
+    return getTypingTextEdit() != NULL_ENTITY;
+}
+
+Entity UISystem::getTypedText(std::wstring& typed){
+    const Entity entity = getTypingTextEdit();
+    if (entity == NULL_ENTITY)
+        return NULL_ENTITY;
+
+    const TextEditComponent& textedit = scene->getComponent<TextEditComponent>(entity);
+    TextComponent* text = scene->findComponent<TextComponent>(textedit.text);
+    if (!text)
+        return NULL_ENTITY;
+
+    bool hadInvalid = false;
+    typed = StringUtils::utf8ToWString(text->text, hadInvalid).substr(0, textedit.cursorIndex);
+    return entity;
 }
 
 void UISystem::setNavigating(bool navigating){

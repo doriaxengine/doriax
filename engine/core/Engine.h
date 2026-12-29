@@ -151,6 +151,7 @@
 #include "util/FunctionSubscribe.h"
 #include "math/Rect.h"
 #include "util/ThreadUtils.h"
+#include "ecs/Entity.h"
 #include "texture/Framebuffer.h"
 #include <atomic>
 #include <mutex>
@@ -440,6 +441,8 @@ namespace doriax {
 
         static bool isUIEventReceived();
         static bool isTypingInUI(Scene* except = nullptr);
+        // the field being typed in and its text up to the caret, NULL_ENTITY when there is none
+        static Entity getTypedText(std::wstring& text);
         
         static void setUpdateTimeMS(unsigned int updateTimeMS);
         static void setUpdateTime(float updateTime);
