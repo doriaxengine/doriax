@@ -1015,17 +1015,7 @@ void NativeEngine::handleGamepadMotion(GameActivityMotionEvent* motionEvent){
 }
 
 void NativeEngine::handleText(const std::wstring& oldText, const std::wstring& newText, int session){
-    size_t same = 0;
-    while (same < oldText.length() && same < newText.length() && oldText[same] == newText[same]){
-        same++;
-    }
-
-    for (size_t i = same; i < oldText.length(); i++){
-        doriax::Engine::systemCharInput('\b');
-    }
-    for (size_t i = same; i < newText.length(); i++){
-        doriax::Engine::systemCharInput(newText[i]);
-    }
+    const size_t same = doriax::Engine::systemTextInput(oldText, newText);
 
     // typed before a newer keyboard started, so it lacks this
     if (keyboardShown && session != shownSession) {

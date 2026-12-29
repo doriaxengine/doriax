@@ -544,6 +544,9 @@ namespace doriax {
         static void systemKeyUp(int key, bool repeat, int mods);
 
         static void systemCharInput(wchar_t codepoint);
+        // a virtual keyboard changes a text of its own: types the difference,
+        // and returns the length both have in common
+        static size_t systemTextInput(const std::wstring& oldText, const std::wstring& newText);
 
         static void systemGamepadConnect(int gamepad, const std::string& name);
         static void systemGamepadDisconnect(int gamepad);

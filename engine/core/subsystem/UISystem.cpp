@@ -3905,7 +3905,9 @@ void UISystem::pointerDownOnUI(Pointer& pointer, Entity entity, float x, float y
                 }
                 textEditSelecting = entity;
 
-                System::instance().showVirtualKeyboard(text->text);
+                // up to the caret, where the keyboard writes
+                bool hadInvalid = false;
+                System::instance().showVirtualKeyboard(StringUtils::utf8ToWString(text->text, hadInvalid).substr(0, textedit.cursorIndex));
             }
         }
     }else{

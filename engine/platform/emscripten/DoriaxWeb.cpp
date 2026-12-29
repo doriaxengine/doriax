@@ -15,6 +15,7 @@
 #include "System.h"
 #include "Log.h"
 #include "AudioSystem.h"
+#include "util/StringUtils.h"
 
 #ifdef __clang__
 #pragma clang diagnostic push
@@ -70,6 +71,63 @@ EM_JS(double, doriax_web_safe_inset, (const char* canvas, int side), {
     return Math.max(inset - Math.max(side < 2 ? gap : -gap, 0), 0);
 });
 
+// A hidden field, which the browser opens its keyboard for
+EM_JS(void, doriax_web_open_keyboard, (const char* text, double x, double y), {
+    var field = Module.doriaxKeyboard;
+    if (!field) {
+        field = Module.doriaxKeyboard = document.createElement('input');
+        field.autocomplete = 'off';
+        // Safari zooms the page for a font of less than 16 pixels
+        field.style.cssText = 'position:fixed;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px;'
+            + 'pointer-events:none;-webkit-user-select:text;user-select:text';
+        field.addEventListener('input', function() { ccall('keyboard_text_callback', null, ['string'], [field.value]); });
+        document.body.appendChild(field);
+    }
+    if (document.activeElement !== field) field.doriaxScroll = [window.scrollX, window.scrollY];
+
+    // the Back button closes the keyboard only, and it opens for a field that gets the focus
+    field.onblur = null;
+    field.blur();
+    field.onblur = function() { window.scrollTo(field.doriaxScroll[0], field.doriaxScroll[1]); };
+
+    field.value = UTF8ToString(text);
+    // the browser keeps this place above the keyboard
+    field.style.left = x + 'px';
+    field.style.top = y + 'px';
+    field.focus();
+});
+
+EM_JS(int, doriax_web_has_keyboard, (), {
+    return Module.doriaxKeyboard && document.activeElement === Module.doriaxKeyboard ? 1 : 0;
+});
+
+// what the field of the virtual keyboard has
+static std::wstring keyboardText;
+
+// browsers open a keyboard as a press ends, not as it starts
+static bool keyboardWaits = false;
+static bool pressing = false;
+static double pressX = 0;
+static double pressY = 0;
+
+static void startPress(double x, double y){
+    pressing = true;
+    pressX = x;
+    pressY = y;
+}
+
+static void endPress(){
+    pressing = false;
+    if (!keyboardWaits)
+        return;
+
+    keyboardWaits = false;
+    std::string text;
+    for (wchar_t codepoint : keyboardText)
+        text += doriax::StringUtils::toUTF8(codepoint);
+    doriax_web_open_keyboard(text.c_str(), pressX, pressY);
+}
+
 // miniaudio only resumes its AudioContext on click or touchend
 static void resumeAudio(){
     EM_ASM({
@@ -117,6 +175,16 @@ extern "C" {
         doriax::System::instance().System::setClipboardText(text);
         doriax::Engine::systemKeyDown(D_KEY_V, false, D_MODIFIER_CONTROL);
         doriax::Engine::systemKeyUp(D_KEY_V, false, 0);
+    }
+
+    EMSCRIPTEN_KEEPALIVE
+    void keyboard_text_callback(const char* text) {
+        bool hadInvalid = false;
+        const std::wstring newText = doriax::StringUtils::utf8ToWString(text, hadInvalid);
+        const std::wstring oldText = keyboardText;
+        // first, the game can open another keyboard while it gets the text
+        keyboardText = newText;
+        doriax::Engine::systemTextInput(oldText, newText);
     }
 
     EMSCRIPTEN_KEEPALIVE 
@@ -185,6 +253,22 @@ std::string DoriaxWeb::getSystemLanguage(){
     return tag.empty() ? "en" : tag;
 }
 
+void DoriaxWeb::showVirtualKeyboard(std::wstring text){
+    if (!isTouchDevice())
+        return;
+
+    keyboardText = text;
+    keyboardWaits = true;
+    if (!pressing)
+        endPress();
+}
+
+void DoriaxWeb::hideVirtualKeyboard(){
+    keyboardWaits = false;
+    if (doriax_web_has_keyboard())
+        EM_ASM({ Module.doriaxKeyboard.blur(); });
+}
+
 void DoriaxWeb::setClipboardText(const std::string& text){
     System::setClipboardText(text);
 
@@ -243,7 +327,9 @@ int DoriaxWeb::init(int argc, char **argv){
     ret = emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, key_callback);
     EM_ASM({
         Module.doriaxPaste = function(e) {
-            var text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+            // the field of the keyboard gets the text itself
+            if (document.activeElement === Module.doriaxKeyboard) return;
+            var text = e.clipboardData ? e.clipboardData.getData('text/plain') : "";
             ccall('clipboard_paste_callback', null, ['string'], [text]);
         };
         window.addEventListener('paste', Module.doriaxPaste);
@@ -325,7 +411,10 @@ void DoriaxWeb::unregisterCallbacks(){
     emscripten_set_keypress_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
     emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
     emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
-    EM_ASM({ window.removeEventListener('paste', Module.doriaxPaste); });
+    EM_ASM({
+        window.removeEventListener('paste', Module.doriaxPaste);
+        if (Module.doriaxKeyboard) Module.doriaxKeyboard.remove();
+    });
     emscripten_set_mousedown_callback(canvas.c_str(), 0, true, NULL);
     emscripten_set_mouseup_callback(canvas.c_str(), 0, true, NULL);
     emscripten_set_mousemove_callback(canvas.c_str(), 0, true, NULL);
@@ -697,6 +786,10 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
         code = doriax_legacy_input(e->keyCode);
     }
 
+    // its field tells the text, and phones give keys no code
+    const bool hasKeyboard = doriax_web_has_keyboard();
+    if (hasKeyboard && code == 0) return 0;
+
     int skey=0;
     if ((!strcmp(key,"Tab"))||(*key=='\t')) skey=1;
     if ((!strcmp(key,"Backspace"))||(*key=='\b')) skey=2;
@@ -718,9 +811,15 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
         // the browser would select or copy the page as well
         if (doriax::Engine::systemKeyDown(code, e->repeat, modifiers) && (e->ctrlKey || e->metaKey)) return 1;
         if (skey==1) doriax::Engine::systemCharInput('\t');
-        if (skey==2) doriax::Engine::systemCharInput('\b');
+        if (skey==2 && (!hasKeyboard || keyboardText.empty())) doriax::Engine::systemCharInput('\b');
         if (skey==4) doriax::Engine::systemCharInput('\r');
         if (skey==8) doriax::Engine::systemCharInput('\x1b');
+
+        // the text before the caret of the game is another one now
+        if (hasKeyboard && code >= D_KEY_DELETE && code <= D_KEY_END){
+            keyboardText.clear();
+            EM_ASM({ Module.doriaxKeyboard.value = String(); });
+        }
 
     }else if (eventType == EMSCRIPTEN_EVENT_KEYUP){
         // the press of a paste was left to the browser
@@ -735,7 +834,7 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
         if (cp == 0) cp = e->which;
         if (cp == 0) cp = e->keyCode;
 
-        if (skey == 0 && cp != 0){
+        if (skey == 0 && cp != 0 && !hasKeyboard){
             doriax::Engine::systemCharInput(cp);
         }
     }
@@ -774,10 +873,12 @@ EM_BOOL DoriaxWeb::mouse_callback(int eventType, const EmscriptenMouseEvent *e, 
 
     doriax::Engine::systemMouseMove((float)mousePosX, (float)mousePosY, modifiers);
     if (eventType == EMSCRIPTEN_EVENT_MOUSEDOWN && e->buttons != 0){
+        startPress(e->clientX, e->clientY);
         doriax::Engine::systemMouseDown(doriax_mouse_button(e->button), (float)mousePosX, (float)mousePosY, modifiers);
     }
     if (eventType == EMSCRIPTEN_EVENT_MOUSEUP){
         doriax::Engine::systemMouseUp(doriax_mouse_button(e->button), (float)mousePosX, (float)mousePosY, modifiers);
+        endPress();
     }
     if (eventType == EMSCRIPTEN_EVENT_MOUSEENTER){
         doriax::Engine::systemMouseEnter();
@@ -822,6 +923,7 @@ EM_BOOL DoriaxWeb::touch_callback(int emsc_type, const EmscriptenTouchEvent* ems
             for (int i = 0; i < emsc_event->numTouches; i++) {
                 const EmscriptenTouchPoint* src = &emsc_event->touches[i];
                 if (!src->isChanged) continue;
+                startPress(src->clientX, src->clientY);
                 doriax::Engine::systemTouchStart((int)src->identifier, src->targetX * pixelRatio, src->targetY * pixelRatio);
             }
             break;
@@ -838,8 +940,11 @@ EM_BOOL DoriaxWeb::touch_callback(int emsc_type, const EmscriptenTouchEvent* ems
                 if (!src->isChanged) continue;
                 doriax::Engine::systemTouchEnd((int)src->identifier, src->targetX * pixelRatio, src->targetY * pixelRatio);
             }
+            endPress();
             break;
         case EMSCRIPTEN_EVENT_TOUCHCANCEL: {
+            keyboardWaits = false;
+            pressing = false;
             bool anyHeld = false;
             for (int i = 0; i < emsc_event->numTouches; i++) {
                 if (!emsc_event->touches[i].isChanged) {
@@ -1034,7 +1139,7 @@ int DoriaxWeb::doriax_input(const char code[32]){
 }
 
 int DoriaxWeb::doriax_legacy_input(int code){
-    if (code==8) return D_KEY_DELETE;
+    if (code==8) return D_KEY_BACKSPACE;
     if (code==9) return D_KEY_TAB;
     if (code==13) return D_KEY_ENTER;
     if (code==16) return D_KEY_LEFT_SHIFT;

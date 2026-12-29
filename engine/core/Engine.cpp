@@ -2246,6 +2246,19 @@ void Engine::systemCharInput(wchar_t codepoint){
     }
 }
 
+size_t Engine::systemTextInput(const std::wstring& oldText, const std::wstring& newText){
+    size_t same = 0;
+    while (same < oldText.length() && same < newText.length() && oldText[same] == newText[same])
+        same++;
+
+    for (size_t i = same; i < oldText.length(); i++)
+        systemCharInput('\b');
+    for (size_t i = same; i < newText.length(); i++)
+        systemCharInput(newText[i]);
+
+    return same;
+}
+
 void Engine::systemGamepadConnect(int gamepad, const std::string& name){
     //-----------------
 #ifndef DORIAX_NO_SPLASH
