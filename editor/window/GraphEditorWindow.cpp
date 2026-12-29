@@ -305,8 +305,8 @@ namespace {
         } else {
             // an engine object comes through a link
             const bool self = pin.name == "self" && LogicNodes::isEntityClass(pin.type);
-            ImGui::TextDisabled("%s", self ? "the script's entity" : (pin.type == "Scene" ? "the script's scene" : "not linked"));
-            return false;
+            const std::string text = self ? "the script's entity" : (pin.type == "Scene" ? "the script's scene" : "not linked");
+            ImGui::TextDisabled("%s", constant != node.inputs.end() ? describeValue(current).c_str() : text.c_str());
         }
         if (!changed && constant != node.inputs.end()) {
             if (inlineIcon(ICON_FA_ROTATE_LEFT)) {

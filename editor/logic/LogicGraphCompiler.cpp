@@ -581,14 +581,10 @@ namespace {
                 return "Quaternion(" + number(value.number(0)) + ", " + number(value.number(1)) + ", " + number(value.number(2)) + ")";
             if (!LogicNodes::getEnumMembers(type).empty())
                 return enumLiteral(type, value);
-            if (type == "any") {
-                // a std::string, so it joins and compares as text
-                if (!value.text.empty())
-                    return cpp ? "std::string(" + quote(value.text) + ")" : quote(value.text);
-                if (!value.numbers.empty())
-                    return beside(value.number());
-            }
-            return none();
+            // a std::string, so it joins and compares as text
+            if (!value.text.empty())
+                return cpp ? "std::string(" + quote(value.text) + ")" : quote(value.text);
+            return value.numbers.empty() ? none() : beside(value.number());
         }
 
         // a number where it stands beside an operator: -1 as (-1)
