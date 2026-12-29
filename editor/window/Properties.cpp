@@ -1362,7 +1362,11 @@ float editor::Properties::getLabelSize(std::string label, bool addRotateIconSpac
 
 void editor::Properties::helpMarker(std::string desc) {
     ImGui::TextDisabled("(?)");
-    if (ImGui::BeginItemTooltip())
+    itemHelp(desc);
+}
+
+void editor::Properties::itemHelp(const std::string& desc) {
+    if (!desc.empty() && ImGui::BeginItemTooltip())
     {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
         ImGui::TextUnformatted(desc.c_str());
@@ -2684,6 +2688,8 @@ bool editor::Properties::propertyHeader(std::string label, float secondColSize, 
     ImGui::TableNextColumn();
     //ImGui::Dummy(ImVec2(0, 10));
     ImGui::Text("%s", label.c_str());
+    itemHelp(rowHelp);
+    rowHelp.clear();
     ImGui::SameLine();
 
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
@@ -2796,6 +2802,8 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
     if (entities.empty()){
         return false;
     }
+
+    rowHelp = settings.help;
 
     constexpr float compThreshold = 1e-4;
     constexpr float zeroThreshold = 1e-4;

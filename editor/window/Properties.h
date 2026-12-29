@@ -113,6 +113,7 @@ namespace doriax::editor{
         bool focusRequested;
         int nameFocusFrames = 0;   // visible frames left for focusNameInput() to take
         bool finishProperty;
+        std::string rowHelp; // of the row being drawn, shown on its label
 
         std::set<std::string> usedPreviewIds;
 
@@ -280,6 +281,7 @@ namespace doriax::editor{
         static bool drawSummaryAddButton(const std::string& label, float trailingReservedWidth = 0.0f, bool enabled = true, const char* disabledTooltip = nullptr);
 
         void helpMarker(std::string desc);
+        void itemHelp(const std::string& desc);
 
         Texture* findThumbnail(const std::string& path);
         void drawImageWithBorderAndRounding(Texture* texture, const ImVec2& size, float rounding = 4.0f, ImU32 border_col = IM_COL32(0, 0, 0, 255), float border_thickness = 1.0f, bool flipY = false);
