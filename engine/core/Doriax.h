@@ -202,11 +202,13 @@
 #include "render/SystemRender.h"
 #include "render/TextureRender.h"
 
+#ifdef DORIAX_LUA
 #include "script/LuaBinding.h"
 //#include "script/LuaBridgeAddon.h"
 #include "script/LuaFunctionBase.h"
 #include "script/LuaFunction.h"
 #include "script/LuaScript.h"
+#endif
 #include "script/ScriptBase.h"
 #include "script/ScriptProperty.h"
 

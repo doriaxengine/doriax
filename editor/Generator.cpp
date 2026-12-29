@@ -882,7 +882,9 @@ std::string editor::Generator::buildInitSceneScriptsSource(const std::vector<Sce
     if (anyLogic) {
         sourceContent += "    useLogicClasses(scene);\n";
     }
+    sourceContent += "#ifdef DORIAX_LUA\n";
     sourceContent += "    LuaBinding::initializeLuaScripts(scene);\n";
+    sourceContent += "#endif\n";
 
     if (!scriptFiles.empty()) {
 
@@ -964,7 +966,9 @@ std::string editor::Generator::buildCleanupSceneScriptsSource(const std::vector<
 
     // for BundleManager to stop a spawned instance
     sourceContent += "extern \"C\" void PROJECT_API cleanupEntityScripts(doriax::Scene* scene, doriax::Entity entity) {\n";
+    sourceContent += "#ifdef DORIAX_LUA\n";
     sourceContent += "    LuaBinding::cleanupLuaScripts(scene, entity);\n";
+    sourceContent += "#endif\n";
 
     if (!scriptFiles.empty()) {
         sourceContent += "\n";
@@ -1006,7 +1010,9 @@ std::string editor::Generator::buildCleanupSceneScriptsSource(const std::vector<
     sourceContent += "}\n\n";
 
     sourceContent += "extern \"C\" void PROJECT_API cleanupScripts(doriax::Scene* scene) {\n";
+    sourceContent += "#ifdef DORIAX_LUA\n";
     sourceContent += "    LuaBinding::cleanupLuaScripts(scene);\n";
+    sourceContent += "#endif\n";
 
     if (!scriptFiles.empty()) {
         sourceContent += "\n";
@@ -1277,7 +1283,7 @@ static void writeVsCodeFiles(const fs::path& projectPath, const std::string& int
     for (const char* dir : engineApiIncludeDirs) {
         includePath.push_back(internal + "/engine-api" + (*dir ? "/" + std::string(dir) : ""));
     }
-    OrderedJson defines = OrderedJson::array({"DORIAX_PHYSICS_2D", "DORIAX_PHYSICS_3D", "JPH_OBJECT_LAYER_BITS=" + std::to_string(JPH_OBJECT_LAYER_BITS),
+    OrderedJson defines = OrderedJson::array({"DORIAX_LUA", "DORIAX_PHYSICS_2D", "DORIAX_PHYSICS_3D", "JPH_OBJECT_LAYER_BITS=" + std::to_string(JPH_OBJECT_LAYER_BITS),
                                 "DORIAX_SHARED", "DORIAX_EDITOR", "JPH_SHARED_LIBRARY", "DORIAX_EDITOR_PLUGIN"});
 #if defined(JPH_USE_SSE4_1) && defined(JPH_USE_SSE4_2)
     defines.push_back("JPH_USE_SSE4_1");
@@ -1708,9 +1714,9 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     cmakeContent += "# Build mode: when ON, build as Doriax Editor plugin (shared library)\n";
     cmakeContent += "option(DORIAX_EDITOR_PLUGIN \"Build as Doriax Editor plugin\" OFF)\n";
 
-    // Both modes link the editor's engine library, which always has both physics backends.
+    // Both modes link the editor's engine library, which always has Lua and both physics backends.
     // Jolt's object layer size changes its class layouts, so it has to match the engine.
-    cmakeContent += "add_compile_definitions(DORIAX_PHYSICS_2D DORIAX_PHYSICS_3D JPH_OBJECT_LAYER_BITS=" + std::to_string(JPH_OBJECT_LAYER_BITS) + ")\n\n";
+    cmakeContent += "add_compile_definitions(DORIAX_LUA DORIAX_PHYSICS_2D DORIAX_PHYSICS_3D JPH_OBJECT_LAYER_BITS=" + std::to_string(JPH_OBJECT_LAYER_BITS) + ")\n\n";
 
     cmakeContent += "# libdoriax is the editor's shared engine build: match its linkage and data layouts\n";
     cmakeContent += "add_compile_definitions(DORIAX_SHARED DORIAX_EDITOR JPH_SHARED_LIBRARY)\n\n";
@@ -2508,7 +2514,7 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
     // exports copy lua parts into the Lua folder; the editor sets its own
     if (!luaPluginDirs.empty()) {
         mainContent += "    // DORIAX_PLUGIN_LUA_BEGIN\n";
-        mainContent += "#ifndef DORIAX_EDITOR_PLUGIN\n";
+        mainContent += "#if defined(DORIAX_LUA) && !defined(DORIAX_EDITOR_PLUGIN)\n";
         for (const auto& [name, dir] : luaPluginDirs) {
             mainContent += "    LuaBinding::addModuleRoot(" + cppStringLiteral(name) + ", " + cppStringLiteral(FileUtils::pathToUtf8(dir)) + ");\n";
         }
@@ -2557,7 +2563,7 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
             names += (names.empty() ? "\"" : ", \"") + script + "\"";
         }
         mainContent += "    // DORIAX_LOGIC_SCRIPTS_BEGIN\n";
-        mainContent += "#ifdef DORIAX_LOGIC_PATH\n";
+        mainContent += "#if defined(DORIAX_LUA) && defined(DORIAX_LOGIC_PATH)\n";
         mainContent += "    LuaBinding::setScriptPathResolver([](const std::string& path) {\n";
         mainContent += "        for (const char* script : {" + names + "}) {\n";
         mainContent += "            if (path == script) return std::string(DORIAX_LOGIC_PATH \"/\") + path;\n";
@@ -2574,7 +2580,7 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
     }
     if (!luaRoots.empty()) {
         mainContent += "    // DORIAX_SCRIPT_OUTPUT_BEGIN\n";
-        mainContent += "#ifdef DORIAX_SCRIPT_OUTPUT_PATH\n";
+        mainContent += "#if defined(DORIAX_LUA) && defined(DORIAX_SCRIPT_OUTPUT_PATH)\n";
         mainContent += "    LuaBinding::setLuaRoots({" + luaRoots + "});\n";
         mainContent += "#endif\n";
         mainContent += "    // DORIAX_SCRIPT_OUTPUT_END\n\n";

@@ -3,9 +3,11 @@
 
 #include "ScriptProperty.h"
 #include "Log.h"
+#ifdef DORIAX_LUA
 #include "LuaBinding.h"
 #include "lua.hpp"
 #include "LuaBridge.h"
+#endif
 
 namespace doriax {
 
@@ -30,7 +32,9 @@ namespace doriax {
 
         if (memberPtr) {
             if (memberAccess) memberAccess(memberPtr, value, true);
-        } else if (luaRef != 0 && !name.empty()) {
+        }
+#ifdef DORIAX_LUA
+        else if (luaRef != 0 && !name.empty()) {
             lua_State* L = LuaBinding::getLuaState();
             if (!L) return;
 
@@ -117,6 +121,7 @@ namespace doriax {
             lua_setfield(L, -2, name.c_str()); // instance[name] = value
             lua_pop(L, 1); // Pop instance table
         }
+#endif
     }
 
     void ScriptProperty::syncFromMember() {
@@ -140,7 +145,9 @@ namespace doriax {
             }
             if (value.index() != empty.index()) value = empty;
             if (memberAccess) memberAccess(memberPtr, value, false);
-        } else if (luaRef != 0 && !name.empty()) {
+        }
+#ifdef DORIAX_LUA
+        else if (luaRef != 0 && !name.empty()) {
             lua_State* L = LuaBinding::getLuaState();
             if (!L) return;
 
@@ -216,6 +223,7 @@ namespace doriax {
 
             lua_pop(L, 2); // Pop value and instance table
         }
+#endif
     }
 
 }

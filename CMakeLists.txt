@@ -489,6 +489,10 @@ include_directories (${DORIAX_ROOT}/renders)
 
 include_directories (${SHADERCOMPILER_ROOT}/src)
 
+if(DEFINED DORIAX_LUA AND NOT DORIAX_LUA)
+    message(FATAL_ERROR "Doriax Editor requires DORIAX_LUA=ON")
+endif()
+
 add_subdirectory(${DORIAX_ROOT})
 
 # Signed alongside the exes, so it needs the same metadata. MinGW prefixes the name.
