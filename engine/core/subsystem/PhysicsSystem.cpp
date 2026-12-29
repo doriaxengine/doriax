@@ -2380,18 +2380,24 @@ bool PhysicsSystem::isShapeSourceLoading(Entity entity, const Shape3D& shapeData
 }
 
 bool PhysicsSystem::syncBody3DShapes(Entity entity, Body3DComponent& body){
+    // a source still loading is not a failure: fixedUpdate retries the body every step
+    for (size_t i = 0; i < body.numShapes; i++){
+        if (isShapeSourceLoading(entity, body.shapes[i])){
+            shapesLoading3D = true;
+            // the shapes it has stay until the new ones are ready
+            if (body.needReloadBody){
+                destroyBody3D(body);
+            }
+            return false;
+        }
+    }
+
     if (!body.body.IsInvalid()){
         destroyBody3D(body);
         body.body = JPH::BodyID();
     }
 
     for (size_t i = 0; i < body.numShapes; i++){
-        // a source still loading is not a failure: fixedUpdate retries the body every step
-        if (isShapeSourceLoading(entity, body.shapes[i])){
-            shapesLoading3D = true;
-            return false;
-        }
-
         std::string error;
         if (!createShape3DForIndex(entity, body, i, error)){
             logRetry(body.loggedWait, entity, "cannot create 3D body, shape " + std::to_string(i) + ": " + error);

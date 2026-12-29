@@ -156,9 +156,8 @@ JPH::Body* Body3D::getJoltBodyNoLock() const{
 }
 
 void Body3D::load(){
-    Body3DComponent& body = getComponent<Body3DComponent>();
-    body.needReloadBody = true;
-    body.needUpdateShapes = true;
+    // not needReloadBody, which would stop a moving body
+    getComponent<Body3DComponent>().needUpdateShapes = true;
 
     scene->getSystem<PhysicsSystem>()->loadAndPlaceBody3D(entity);
 }
