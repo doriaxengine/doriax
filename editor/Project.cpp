@@ -7791,7 +7791,20 @@ void editor::Project::prepareRuntimeScripts(const PlayRuntimeScene& entry) {
             entry.runtime->scene->setCamera(camera);
         }
     }
-    entry.runtime->scene->prepareScripts();
+
+    // bodies and joints made while editing hold the meshes and places of then
+    Scene* scene = entry.runtime->scene;
+    auto remake = [](auto components, auto flag) {
+        for (size_t i = 0; i < components->size(); ++i) {
+            components->getComponentFromIndex(i).*flag = true;
+        }
+    };
+    remake(scene->getComponentArray<Body2DComponent>(), &Body2DComponent::needReloadBody);
+    remake(scene->getComponentArray<Body3DComponent>(), &Body3DComponent::needReloadBody);
+    remake(scene->getComponentArray<Joint2DComponent>(), &Joint2DComponent::needUpdateJoint);
+    remake(scene->getComponentArray<Joint3DComponent>(), &Joint3DComponent::needUpdateJoint);
+
+    scene->prepareScripts();
 }
 
 void editor::Project::prepareRuntimeScene(PlayRuntimeScene& entry) {
