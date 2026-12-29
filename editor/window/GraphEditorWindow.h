@@ -103,6 +103,7 @@ namespace doriax::editor {
         bool drawLayoutInspector(Instance& instance);
         std::vector<GraphMessage> getErrors(const Instance& instance) const;
         void drawErrors(Instance& instance);
+        void showNode(Instance& instance, int node);
         void drawAddPopup(Instance& instance);
         void drawCanvas(Instance& instance);
         void applyCanvasEdits(Instance& instance, const std::vector<CanvasEdit>& edits);
@@ -117,6 +118,8 @@ namespace doriax::editor {
         ~GraphEditorWindow();
 
         void openFile(const std::filesystem::path& path, bool dockToCentral = true);
+        // at the node a line of its script came from
+        void openFileAt(const std::filesystem::path& path, int line);
         void closeFile(const std::filesystem::path& path);
         void closeAll();
         // after shaders were destroyed for a rebuild

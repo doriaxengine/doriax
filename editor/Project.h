@@ -685,7 +685,6 @@ namespace doriax::editor{
         void removeBundleInstanceTracking(uint32_t sceneId, Entity rootEntity);
         void removeBundleInstanceTracking(SceneProject* sceneProject, Entity rootEntity);
 
-        std::vector<std::filesystem::path> collectLogicGraphs() const;
         std::vector<std::string> collectLogicLuaScripts() const;
         std::vector<SceneScriptSource> collectLogicCppScripts() const;
         std::vector<BundleSceneInfo> collectAllBundles() const;
@@ -914,6 +913,7 @@ namespace doriax::editor{
         int getCxxStandard() const;
         void setLogicLanguage(LogicLanguage language);
         LogicLanguage getLogicLanguage() const;
+        std::vector<std::filesystem::path> collectLogicGraphs() const;
         // the C++ scripts of scenes and bundles, and C++ logic graphs
         std::vector<SceneScriptSource> collectAllSceneCppScripts(bool reportUnmade = false) const;
 

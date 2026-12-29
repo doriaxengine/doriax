@@ -529,6 +529,22 @@ void editor::GraphEditorWindow::openFile(const std::filesystem::path& path, bool
     Backend::getApp().addGraphEditorWindowToDock(std::filesystem::path(key), dockToCentral);
 }
 
+void editor::GraphEditorWindow::openFileAt(const std::filesystem::path& path, int line) {
+    openFile(path);
+    auto it = instances.find(toRelativePath(path));
+    if (it == instances.end())
+        return;
+    const std::vector<int>& lineNodes = it->second->compiled.lineNodes;
+    if (line >= 1 && line <= (int)lineNodes.size() && lineNodes[line - 1])
+        showNode(*it->second, lineNodes[line - 1]);
+}
+
+void editor::GraphEditorWindow::showNode(Instance& instance, int node) {
+    instance.showCode = false;
+    instance.canvas.select({node});
+    instance.canvas.frame(true);
+}
+
 // forgets an open graph; the scene goes back to its file
 void editor::GraphEditorWindow::erase(const std::string& key) {
     auto it = instances.find(key);
@@ -1883,8 +1899,7 @@ void editor::GraphEditorWindow::drawErrors(Instance& instance) {
             if (instance.document.findParameter(message.node)) {
                 instance.parameter = message.node;
             } else {
-                instance.canvas.select({message.node});
-                instance.canvas.frame(true);
+                showNode(instance, message.node);
             }
         }
         ImGui::PopID();
