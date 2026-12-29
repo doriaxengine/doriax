@@ -149,8 +149,12 @@ namespace {
                 "    return (float)number(value);",
                 "}"}},
             {"collisionBits", {}, {
-                "uint16_t collisionBits(double value) {",
-                "    return std::isfinite(value) ? (uint16_t)(int)std::fmod(std::floor(value), 65536.0) : 0;",
+                "template<typename T>",
+                "uint16_t collisionBits(const T& value) {",
+                "    if constexpr (std::is_integral_v<T>)",
+                "        return (uint16_t)value;",
+                "    else",
+                "        return std::isfinite((double)value) ? (uint16_t)(int)std::fmod(std::floor((double)value), 65536.0) : 0;",
                 "}"}},
             {"length", {}, {
                 "template<typename T>",
@@ -246,7 +250,6 @@ namespace {
             {"choose", {"local function choose(condition, a, b)", "    if condition then return a end", "    return b", "end"}},
             {"lerp", {"local function lerp(a, b, t)", "    return a + (b - a) * t", "end"}},
             {"randomRange", {"local function randomRange(min, max)", "    return min + math.random() * (max - min)", "end"}},
-            {"collisionBits", {"local function collisionBits(value)", "    if value ~= value or value == math.huge or value == -math.huge then return 0 end", "    return math.floor(value) % 65536", "end"}},
             {"entityAs", {"local function entityAs(class, object)", "    return class(object.scene, object.entity)", "end"}}};
         return list;
     }
@@ -630,9 +633,10 @@ namespace {
                 if (!pin.bits)
                     return read;
                 // the engine takes 16 bits, and Lua no other number
-                if (!cpp)
-                    usedHelpers.insert("collisionBits");
-                return (cpp ? "nodes::collisionBits(" : "collisionBits(") + unwrapped(read) + ")";
+                if (!cpp && usedHelpers.insert("collisionBits").second)
+                    for (const char* text : {"function nodes.collisionBits(value)", "    if value ~= value or value == math.huge or value == -math.huge then return 0 end", "    return math.floor(value) % 65536", "end", ""})
+                        helpers.push_back({text, 0});
+                return (cpp ? "nodes::collisionBits(" : "nodes.collisionBits(") + unwrapped(read) + ")";
             }
             auto constant = node.inputs.find(pin.name);
             const GraphValue& value = constant != node.inputs.end() ? constant->second : pin.value;
