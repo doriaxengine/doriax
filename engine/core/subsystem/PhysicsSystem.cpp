@@ -3310,8 +3310,26 @@ bool PhysicsSystem::loadBody3D(Entity entity){
         body.needUpdateShapes = true;
     }
 
-    if (body.needReloadBody || body.needUpdateShapes || body.body.IsInvalid()){
+    if (body.needReloadBody || body.body.IsInvalid()){
         return syncBody3DShapes(entity, body);
+    }
+
+    if (body.needUpdateShapes){
+        // the new body goes on moving, but not as one that only followed its Transform
+        JPH::Vec3 linearVelocity;
+        JPH::Vec3 angularVelocity;
+        getBodyInterface3D().GetLinearAndAngularVelocity(body.body, linearVelocity, angularVelocity);
+        if (body.followingPosition || body.followingRotation){
+            linearVelocity = JPH::Vec3(body.keptVelocity.x, body.keptVelocity.y, body.keptVelocity.z);
+        }
+        if (body.followingRotation){
+            angularVelocity = JPH::Vec3::sZero();
+        }
+
+        if (!syncBody3DShapes(entity, body)){
+            return false;
+        }
+        getBodyInterface3D().SetLinearAndAngularVelocity(body.body, linearVelocity, angularVelocity);
     }
 
     return true;
