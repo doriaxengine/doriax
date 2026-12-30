@@ -2253,38 +2253,43 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 // Numpad preset views (3D only)
                 if (sceneProject->sceneType == SceneType::SCENE_3D) {
                     Camera* cam = sceneProject->sceneRender->getCamera();
+                    // with Alt or Shift the number row is left to plugins
+                    const bool numberRow = AppSettings::getEmulateNumpad() && !altHeld && !ImGui::IsKeyDown(ImGuiMod_Shift);
+                    auto viewKeyPressed = [numberRow](ImGuiKey numpadKey, ImGuiKey numberKey) {
+                        return ImGui::IsKeyPressed(numpadKey) || (numberRow && ImGui::IsKeyPressed(numberKey));
+                    };
                     if (!ImGui::IsKeyDown(ImGuiMod_Ctrl)) {
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad1)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad1, ImGuiKey_1)) {
                             // Numpad 1: Front view (-Z looking toward +Z)
                             snapCameraToDirection(cam, Vector3(0, 0, 1));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad3)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad3, ImGuiKey_3)) {
                             // Numpad 3: Right view (+X looking toward -X)
                             snapCameraToDirection(cam, Vector3(-1, 0, 0));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad7)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad7, ImGuiKey_7)) {
                             // Numpad 7: Top view (+Y looking down)
                             snapCameraToDirection(cam, Vector3(0, -1, 0));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad9)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad9, ImGuiKey_9)) {
                             // Numpad 9: Bottom view (-Y looking up)
                             snapCameraToDirection(cam, Vector3(0, 1, 0));
                         }
                     } else {
                         // Ctrl+Numpad for opposite directions
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad1)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad1, ImGuiKey_1)) {
                             // Ctrl+Numpad 1: Back view (+Z looking toward -Z)
                             snapCameraToDirection(cam, Vector3(0, 0, -1));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad3)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad3, ImGuiKey_3)) {
                             // Ctrl+Numpad 3: Left view (-X looking toward +X)
                             snapCameraToDirection(cam, Vector3(1, 0, 0));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad7)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad7, ImGuiKey_7)) {
                             // Ctrl+Numpad 7: Bottom view (-Y looking up)
                             snapCameraToDirection(cam, Vector3(0, 1, 0));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad9)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad9, ImGuiKey_9)) {
                             // Ctrl+Numpad 9: Top view (+Y looking down)
                             snapCameraToDirection(cam, Vector3(0, -1, 0));
                         }

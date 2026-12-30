@@ -125,6 +125,7 @@ private:
     static bool editorVSyncEnabled;
     static bool outputClearOnPlay;
     static bool preciseSelection;
+    static bool emulateNumpad;
     static float uiScale;
     static PanelVisibilitySettings panelVisibility;
 
@@ -239,6 +240,9 @@ public:
 
     static bool getPreciseSelection();
     static void setPreciseSelection(bool enabled);
+
+    static bool getEmulateNumpad();
+    static void setEmulateNumpad(bool enabled);
 
     // Multiplies the display scale the system reports
     static float getUiScale();

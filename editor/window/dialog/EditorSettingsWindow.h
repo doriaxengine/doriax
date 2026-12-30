@@ -69,6 +69,7 @@ namespace doriax::editor {
         ScriptDebugInfo m_debugInfo = ScriptDebugInfo::SYMBOLS;
         bool m_editorVSyncEnabled = true;
         bool m_preciseSelection = false;
+        bool m_emulateNumpad = true;
         int m_uiScalePercent = 100;
         std::filesystem::path m_defaultExportDirectory;
         std::string m_cacheStatus;

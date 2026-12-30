@@ -201,6 +201,7 @@ bool AppSettings::multiViewportEnabled = false;
 bool AppSettings::editorVSyncEnabled = true;
 bool AppSettings::outputClearOnPlay = false;
 bool AppSettings::preciseSelection = false;
+bool AppSettings::emulateNumpad = true;
 float AppSettings::uiScale = 1.0f;
 PanelVisibilitySettings AppSettings::panelVisibility;
 ai::Settings AppSettings::aiSettings;
@@ -413,6 +414,9 @@ bool AppSettings::loadSettings() {
             if (editorNode["precise_selection"]) {
                 preciseSelection = editorNode["precise_selection"].as<bool>();
             }
+            if (editorNode["emulate_numpad"]) {
+                emulateNumpad = editorNode["emulate_numpad"].as<bool>();
+            }
             if (editorNode["ui_scale"]) {
                 setUiScale(editorNode["ui_scale"].as<float>());
             }
@@ -572,6 +576,7 @@ bool AppSettings::saveSettings() {
         editorNode["vsync"] = editorVSyncEnabled;
         editorNode["output_clear_on_play"] = outputClearOnPlay;
         editorNode["precise_selection"] = preciseSelection;
+        editorNode["emulate_numpad"] = emulateNumpad;
         editorNode["ui_scale"] = uiScale;
         YAML::Node panelsNode;
         panelsNode["structure"] = panelVisibility.structure;
@@ -885,6 +890,14 @@ bool AppSettings::getPreciseSelection() {
 
 void AppSettings::setPreciseSelection(bool enabled) {
     preciseSelection = enabled;
+}
+
+bool AppSettings::getEmulateNumpad() {
+    return emulateNumpad;
+}
+
+void AppSettings::setEmulateNumpad(bool enabled) {
+    emulateNumpad = enabled;
 }
 
 float AppSettings::getUiScale() {
