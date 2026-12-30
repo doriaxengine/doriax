@@ -4,10 +4,10 @@
 #include "util/GlbBuilder.h"
 
 #include "util/FileUtils.h"
+#include "util/ImageFile.h"
 #include "util/Util.h"
 #include "Engine.h"
 
-#include "stb_image.h"
 #include "stb_image_write.h"
 #include "stb_image_resize2.h"
 
@@ -408,15 +408,12 @@ std::shared_ptr<GlbBuilder::Pixels> GlbBuilder::loadPixels(uint32_t fileIndex) {
         }
         int width = 0;
         int height = 0;
-        int components = 0;
-        unsigned char* data = bytes.empty() ? nullptr :
-            stbi_load_from_memory(bytes.data(), static_cast<int>(bytes.size()), &width, &height, &components, 4);
+        const ImageFile::Pixels data = ImageFile::decode(bytes, width, height);
         if (data) {
             pixels = std::make_shared<Pixels>();
             pixels->width = width;
             pixels->height = height;
-            pixels->rgba.assign(data, data + static_cast<size_t>(width) * height * 4);
-            stbi_image_free(data);
+            pixels->rgba.assign(data.get(), data.get() + static_cast<size_t>(width) * height * 4);
         } else {
             warn("Unsupported image format: " + textureName(scene->texture_files.data[fileIndex]));
         }
@@ -461,9 +458,7 @@ int GlbBuilder::imageForFile(uint32_t fileIndex) {
             std::vector<unsigned char> fileBytes;
             int width = 0;
             int height = 0;
-            int components = 0;
-            if (readFile(path, fileBytes) && stbi_info_from_memory(fileBytes.data(), static_cast<int>(fileBytes.size()),
-                    &width, &height, &components)) {
+            if (readFile(path, fileBytes) && ImageFile::getSize(fileBytes, width, height)) {
                 tinygltf::Image linked;
                 linked.name = name;
                 // The engine resolves it from the FBX, wherever the .glb is read from

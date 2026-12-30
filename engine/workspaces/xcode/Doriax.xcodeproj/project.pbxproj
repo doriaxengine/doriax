@@ -99,10 +99,13 @@
 		17FB42732FDDA6E3002F919C /* MirrorComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 17FB42722FDDA6E3002F919C /* MirrorComponent.h */; };
 		17FB42762FDDA782002F919C /* IBLEnvironment.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 17FB42752FDDA782002F919C /* IBLEnvironment.cpp */; };
 		2A70D03F436F1420F688D540 /* HDRImage.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A47DCB0C27911A31D04E60C9 /* HDRImage.cpp */; };
+		71D1F012D2E7A0100C91BA00 /* WebPImage.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71D1F052D2E7A0100C91BA00 /* WebPImage.cpp */; };
 		17FB42772FDDA782002F919C /* IBLEnvironment.h in Headers */ = {isa = PBXBuildFile; fileRef = 17FB42742FDDA782002F919C /* IBLEnvironment.h */; };
 		C90D316544803E6B1233702B /* HDRImage.h in Headers */ = {isa = PBXBuildFile; fileRef = 9F008AD8206CF9DEBE57DE41 /* HDRImage.h */; };
+		71D1F022D2E7A0100C91BA00 /* WebPImage.h in Headers */ = {isa = PBXBuildFile; fileRef = 71D1F042D2E7A0100C91BA00 /* WebPImage.h */; };
 		17FB42782FDDA782002F919C /* IBLEnvironment.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 17FB42752FDDA782002F919C /* IBLEnvironment.cpp */; };
 		68FE1020DE07C38CE6C4864D /* HDRImage.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A47DCB0C27911A31D04E60C9 /* HDRImage.cpp */; };
+		71D1F032D2E7A0100C91BA00 /* WebPImage.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71D1F052D2E7A0100C91BA00 /* WebPImage.cpp */; };
 		71033D662BD1A7D200D81FB5 /* ScrollbarComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 71033D652BD1A7D200D81FB5 /* ScrollbarComponent.h */; };
 		B9CD3534D683A7F094FA5410 /* ScrollViewComponent.h in Headers */ = {isa = PBXBuildFile; fileRef = 186740A9772F13D1E113083A /* ScrollViewComponent.h */; };
 		71033D692BD1A7F100D81FB5 /* Scrollbar.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 71033D672BD1A7F000D81FB5 /* Scrollbar.cpp */; };
@@ -1764,8 +1767,10 @@
 		A021DAC65649B5C0F9932896 /* NetworkComponent.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = NetworkComponent.h; sourceTree = "<group>"; };
 		17FB42742FDDA782002F919C /* IBLEnvironment.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = IBLEnvironment.h; sourceTree = "<group>"; };
 		9F008AD8206CF9DEBE57DE41 /* HDRImage.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = HDRImage.h; sourceTree = "<group>"; };
+		71D1F042D2E7A0100C91BA00 /* WebPImage.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = WebPImage.h; sourceTree = "<group>"; };
 		17FB42752FDDA782002F919C /* IBLEnvironment.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = IBLEnvironment.cpp; sourceTree = "<group>"; };
 		A47DCB0C27911A31D04E60C9 /* HDRImage.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = HDRImage.cpp; sourceTree = "<group>"; };
+		71D1F052D2E7A0100C91BA00 /* WebPImage.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = WebPImage.cpp; sourceTree = "<group>"; };
 		71033D652BD1A7D200D81FB5 /* ScrollbarComponent.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ScrollbarComponent.h; sourceTree = "<group>"; };
 		186740A9772F13D1E113083A /* ScrollViewComponent.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ScrollViewComponent.h; sourceTree = "<group>"; };
 		71033D672BD1A7F000D81FB5 /* Scrollbar.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Scrollbar.cpp; sourceTree = "<group>"; };
@@ -4796,6 +4801,8 @@
 				7162FC6C25962A0E0075B97D /* Texture.cpp */,
 				71BE621F25B1DB83006D6E02 /* TextureData.h */,
 				71BE621E25B1DB83006D6E02 /* TextureData.cpp */,
+				71D1F042D2E7A0100C91BA00 /* WebPImage.h */,
+				71D1F052D2E7A0100C91BA00 /* WebPImage.cpp */,
 			);
 			path = texture;
 			sourceTree = "<group>";
@@ -6527,6 +6534,7 @@
 				7170A3CC2818A87E0003E965 /* ModelComponent.h in Headers */,
 				17FB42772FDDA782002F919C /* IBLEnvironment.h in Headers */,
 				C90D316544803E6B1233702B /* HDRImage.h in Headers */,
+				71D1F022D2E7A0100C91BA00 /* WebPImage.h in Headers */,
 				713E580827BA9CB700376680 /* MeshPolygon.h in Headers */,
 				175DCCB6300FA1F2008C19EC /* ReflectionProbe.h in Headers */,
 				17C4A1B4310A0001008C19EC /* Water.h in Headers */,
@@ -7989,6 +7997,7 @@
 				713D82A8259D307F00567F9F /* Camera.cpp in Sources */,
 				17FB42782FDDA782002F919C /* IBLEnvironment.cpp in Sources */,
 				68FE1020DE07C38CE6C4864D /* HDRImage.cpp in Sources */,
+				71D1F032D2E7A0100C91BA00 /* WebPImage.cpp in Sources */,
 				71EA6DA82AE20B8C00CA9A75 /* CollideShapeResult3D.cpp in Sources */,
 				713D82A9259D307F00567F9F /* Object.cpp in Sources */,
 				7170A3DC2818A8A30003E965 /* Fog.cpp in Sources */,
@@ -8221,6 +8230,7 @@
 				71BE622025B1DB83006D6E02 /* TextureData.cpp in Sources */,
 				17FB42762FDDA782002F919C /* IBLEnvironment.cpp in Sources */,
 				2A70D03F436F1420F688D540 /* HDRImage.cpp in Sources */,
+				71D1F012D2E7A0100C91BA00 /* WebPImage.cpp in Sources */,
 				71EA6DA72AE20B8C00CA9A75 /* CollideShapeResult3D.cpp in Sources */,
 				7162FD3925963AE00075B97D /* Quaternion.cpp in Sources */,
 				7162FD3B25963AE00075B97D /* AABB.cpp in Sources */,

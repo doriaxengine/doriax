@@ -4,7 +4,6 @@
 // Generator.cpp
 #include "Generator.h"
 #include "resources/icons/doriax-logo_png.h"
-#include "stb_image.h"
 #include "stb_image_resize2.h"
 #include "stb_image_write.h"
 #include "Factory.h"
@@ -14,6 +13,7 @@
 #include "AppSettings.h"
 #include "util/CxxStandards.h"
 #include "util/FileUtils.h"
+#include "util/ImageFile.h"
 #include "util/PluginScripts.h"
 #include "util/ShellEnv.h"
 #include "util/Util.h"
@@ -2257,7 +2257,7 @@ std::vector<unsigned char> editor::SplashSettings::loadLogo(const fs::path& proj
     svg.setDataOwned(true);
     int width = 0, height = 0;
     unsigned char* pixels = nullptr;
-    std::unique_ptr<unsigned char, decltype(&stbi_image_free)> raster(nullptr, stbi_image_free);
+    ImageFile::Pixels raster;
     if (TextureData::hasSvgExtension(path.c_str())) {
         if (svg.loadTextureFromFile(path.c_str())) {
             pixels = static_cast<unsigned char*>(svg.getData());
@@ -2265,7 +2265,7 @@ std::vector<unsigned char> editor::SplashSettings::loadLogo(const fs::path& proj
             height = svg.getHeight();
         }
     } else {
-        raster.reset(stbi_load(path.c_str(), &width, &height, nullptr, 4));
+        raster = ImageFile::load(projectPath / logo, width, height);
         pixels = raster.get();
     }
     if (!pixels) {

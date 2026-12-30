@@ -732,7 +732,7 @@ std::vector<ToolDefinition> listTools() {
                 {"path", stringSchema("Project-relative path of the sheet inside the assets directory. Must end in .sheet")},
                 {"images", {
                     {"type", "array"},
-                    {"description", "Project-relative image paths (png, jpg, bmp, tga, gif, psd) inside the assets directory, in frame order. With folders, replaces what the sheet lists; leave both out to keep it"},
+                    {"description", "Project-relative image paths (png, jpg, bmp, tga, gif, psd, webp) inside the assets directory, in frame order. With folders, replaces what the sheet lists; leave both out to keep it"},
                     {"items", {{"type", "string"}}}
                 }},
                 {"folders", {

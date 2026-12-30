@@ -7,10 +7,9 @@
 #include "Project.h"
 #include "pool/TextureDataPool.h"
 #include "texture/TextureData.h"
+#include "util/ImageFile.h"
 #include "util/PngWriter.h"
 #include "util/TerrainNoise.h"
-
-#include "stb_image_write.h"
 
 #include <algorithm>
 #include <array>
@@ -213,7 +212,7 @@ TerrainBlendmapResult AiTerrainCapability::createBlendmap(Project* project,
         outputDir,
         "terrain_ai_" + std::to_string(sceneId) + "_" + std::to_string(entity) + "_blend",
         ".png");
-    if (!stbi_write_png(result.fullPath.string().c_str(), resolution, resolution, 4, pixels.data(), resolution * 4)) {
+    if (!ImageFile::writePng(result.fullPath, pixels.data(), resolution, resolution)) {
         result.error = "Failed to write generated terrain blendmap.";
         return result;
     }

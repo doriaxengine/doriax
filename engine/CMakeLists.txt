@@ -1033,6 +1033,7 @@ set(DORIAX_SRCS
     core/texture/IBLEnvironment.cpp
     core/texture/Texture.cpp
     core/texture/TextureData.cpp
+    core/texture/WebPImage.cpp
     core/thread/ParallelLoop.cpp
     core/thread/ResourceLoad.cpp
     core/thread/ResourceLoadingBudget.cpp

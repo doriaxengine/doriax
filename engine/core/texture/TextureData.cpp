@@ -24,6 +24,7 @@
 #define NANOSVGRAST_IMPLEMENTATION
 #include "nanosvgrast.h"
 #include "HDRImage.h"
+#include "WebPImage.h"
 #include "Log.h"
 #include "Texture.h"
 #include "thread/ParallelLoop.h"
@@ -229,6 +230,10 @@ bool TextureData::loadTexture(Data* filedata, bool heightMap) {
     //----- Start std_image read texture
     stbi_info_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length(), &width, &height, &channels);
 
+    const bool isWebP = WebPImage::isWebP(filedata->getMemPtr(), filedata->length());
+    if (isWebP)
+        channels = 4;
+
     const bool is16Bit = (channels == 1 || heightMap) &&
                          stbi_is_16_bit_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length());
     const bool isHDR = !heightMap && stbi_is_hdr_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length());
@@ -250,13 +255,16 @@ bool TextureData::loadTexture(Data* filedata, bool heightMap) {
     }else if (isHDR){
         color_format = ColorFormat::RGB9E5;
         data = HDRImage::decode(filedata->getMemPtr(), filedata->length(), width, height);
+    }else if (isWebP){
+        color_format = ColorFormat::RGBA;
+        data = WebPImage::decode(filedata->getMemPtr(), filedata->length(), width, height);
     }else{
         color_format = desired_channels == 1 ? ColorFormat::RED : ColorFormat::RGBA;
         data = stbi_load_from_memory((stbi_uc const *)filedata->getMemPtr(), filedata->length(), &width, &height, &channels, desired_channels);
     }
 
     if (!data){
-        Log::error("Error loading texture: %s", isHDR ? "damaged .hdr file" : stbi_failure_reason());
+        Log::error("Error loading texture: %s", isHDR ? "damaged .hdr file" : isWebP ? "damaged or animated WebP" : stbi_failure_reason());
         return false;
     }
 

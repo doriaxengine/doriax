@@ -17,6 +17,7 @@
 #include "thread/ResourceProgress.h"
 #include "thread/ThreadPoolManager.h"
 #include "subsystem/RenderSystem.h"
+#include "texture/WebPImage.h"
 #include "util/Angle.h"
 
 #include <algorithm>
@@ -1447,17 +1448,31 @@ bool MeshSystem::fileExists(const std::string &abs_filename, void *) {
 
 bool MeshSystem::loadGLTFFile(tinygltf::TinyGLTF& loader, tinygltf::Model* model, std::string* err, std::string* warn, const std::string& filename){
     const std::string ext = getModelExtension(filename);
+    bool loaded = false;
     if (ext == "fbx"){
         std::vector<unsigned char> data;
-        if (!readWholeFile(&data, err, getImportedModelPath(filename), nullptr) || data.empty()){
-            return false;
+        loaded = readWholeFile(&data, err, getImportedModelPath(filename), nullptr) && !data.empty() &&
+            loader.LoadBinaryFromMemory(model, err, warn, data.data(), static_cast<unsigned int>(data.size()), FileData::getBaseDir(filename));
+    }else if (ext == "glb"){
+        loaded = loader.LoadBinaryFromFile(model, err, warn, filename);
+    }else{
+        loaded = loader.LoadASCIIFromFile(model, err, warn, filename);
+    }
+
+    // a texture with no other image than a WebP
+    for (tinygltf::Texture& texture : model->textures){
+        const auto webp = texture.extensions.find("EXT_texture_webp");
+        if (texture.source < 0 && webp != texture.extensions.end() && webp->second.Get("source").IsInt()){
+            texture.source = webp->second.Get("source").GetNumberAsInt();
         }
-        return loader.LoadBinaryFromMemory(model, err, warn, data.data(), static_cast<unsigned int>(data.size()), FileData::getBaseDir(filename));
     }
-    if (ext == "glb"){
-        return loader.LoadBinaryFromFile(model, err, warn, filename);
-    }
-    return loader.LoadASCIIFromFile(model, err, warn, filename);
+    return loaded;
+}
+
+// Keeps the encoded bytes for decodeGLTFImage. SetImagesAsIs would warn of each WebP.
+bool MeshSystem::keepGLTFImage(tinygltf::Image* image, const int, std::string*, std::string*, int, int, const unsigned char* bytes, int size, void*){
+    image->image.assign(bytes, bytes + size);
+    return true;
 }
 
 bool MeshSystem::readWholeFile(std::vector<unsigned char> *out, std::string *err, const std::string &filepath, void *) {
@@ -1625,7 +1640,7 @@ void MeshSystem::releaseModelLoad(ModelComponent& model){
     }
 }
 
-// Decodes one image that SetImagesAsIs left still encoded in image.image.
+// Decodes one image that keepGLTFImage left still encoded in image.image.
 void MeshSystem::decodeGLTFImage(tinygltf::Image& image, size_t index, int maxDimension) {
     if (image.image.empty()) {
         return; // no encoded bytes (e.g. external/unsupported image)
@@ -1636,8 +1651,19 @@ void MeshSystem::decodeGLTFImage(tinygltf::Image& image, size_t index, int maxDi
     image.image.clear();
     std::string err;
     std::string warn;
-    if (!tinygltf::LoadImageData(&image, static_cast<int>(index), &err, &warn, 0, 0,
-                                 encoded.data(), static_cast<int>(encoded.size()), nullptr)) {
+    if (WebPImage::isWebP(encoded.data(), encoded.size())) {
+        unsigned char* pixels = WebPImage::decode(encoded.data(), encoded.size(), image.width, image.height);
+        if (!pixels) {
+            Log::error("Failed to decode GLTF image %zu: damaged or animated WebP", index);
+            return;
+        }
+        image.image.assign(pixels, pixels + static_cast<size_t>(image.width) * image.height * 4);
+        image.component = 4;
+        image.bits = 8;
+        image.pixel_type = TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE;
+        std::free(pixels);
+    } else if (!tinygltf::LoadImageData(&image, static_cast<int>(index), &err, &warn, 0, 0,
+                                        encoded.data(), static_cast<int>(encoded.size()), nullptr)) {
         Log::error("Failed to decode GLTF image %zu: %s", index, err.c_str());
         return;
     }
@@ -1805,7 +1831,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
 
             tinygltf::TinyGLTF loader;
             loader.SetFsCallbacks({&fileExists, &tinygltf::ExpandFilePath, &readWholeFile, &tinygltf::WriteWholeFile, &getFileSizeInBytes});
-            loader.SetImagesAsIs(true); // keep images encoded; decode in parallel below
+            loader.SetImageLoader(&keepGLTFImage, nullptr); // decoded in parallel below
 
             result->success = loadGLTFFile(loader, result->gltfModel.get(), &result->err, &result->warn, filename);
             if (result->success) {
@@ -5657,7 +5683,7 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
 
             tinygltf::TinyGLTF loader;
             loader.SetFsCallbacks({&fileExists, &tinygltf::ExpandFilePath, &readWholeFile, &tinygltf::WriteWholeFile, &getFileSizeInBytes});
-            loader.SetImagesAsIs(true); // keep images encoded; decode in parallel below
+            loader.SetImageLoader(&keepGLTFImage, nullptr); // decoded in parallel below
 
             res = loadGLTFFile(loader, model.gltfModel.get(), &err, &warn, filename);
 

@@ -92,6 +92,7 @@ namespace doriax{
         // Resolve of each terrain's foliageLayers. Kept here so the authored component stays copiable.
         std::unordered_map<Entity, std::vector<TerrainFoliageInstances>> terrainFoliage;
 
+        static bool keepGLTFImage(tinygltf::Image* image, const int index, std::string* err, std::string* warn, int reqWidth, int reqHeight, const unsigned char* bytes, int size, void* userData);
         static void decodeGLTFImage(tinygltf::Image& image, size_t index, int maxDimension);
         template<typename Fn>
         static void parallelForIndexed(size_t count, Fn&& fn, size_t maxWorkers = 0);

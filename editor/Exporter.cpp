@@ -11,6 +11,7 @@
 #include "util/Base64.h"
 #include "util/FbxImporter.h"
 #include "util/FileUtils.h"
+#include "util/ImageFile.h"
 #include "util/NativePlugins.h"
 #include "util/PluginImports.h"
 #include "util/PluginScripts.h"
@@ -22,7 +23,6 @@
 #include "subsystem/RenderSystem.h"
 #include "resources/icons/doriax-favicon_png.h"
 
-#include "stb_image.h"
 #include "stb_image_resize2.h"
 #include "stb_image_write.h"
 
@@ -4617,8 +4617,8 @@ bool editor::Exporter::writeAppleProjectSettings() {
         if (sourcePath.empty()) return true;
 
         fs::path source = resolveProjectFile(project, sourcePath);
-        int srcWidth = 0, srcHeight = 0, srcChannels = 0;
-        unsigned char* srcPixels = stbi_load(source.string().c_str(), &srcWidth, &srcHeight, &srcChannels, 4);
+        int srcWidth = 0, srcHeight = 0;
+        const ImageFile::Pixels srcPixels = ImageFile::load(source, srcWidth, srcHeight);
         if (!srcPixels) {
             setError("Apple icon could not be loaded: " + source.string());
             return false;
@@ -4626,12 +4626,11 @@ bool editor::Exporter::writeAppleProjectSettings() {
 
         std::vector<unsigned char> pixels((size_t)size * size * 4);
         if (srcWidth == size && srcHeight == size) {
-            memcpy(pixels.data(), srcPixels, pixels.size());
+            memcpy(pixels.data(), srcPixels.get(), pixels.size());
         } else {
-            stbir_resize_uint8_srgb(srcPixels, srcWidth, srcHeight, 0,
+            stbir_resize_uint8_srgb(srcPixels.get(), srcWidth, srcHeight, 0,
                                     pixels.data(), size, size, 0, STBIR_RGBA);
         }
-        stbi_image_free(srcPixels);
 
         std::error_code ec;
         fs::create_directories(outputPath.parent_path(), ec);
@@ -4639,7 +4638,7 @@ bool editor::Exporter::writeAppleProjectSettings() {
             setError("Failed to create Apple icon directory: " + ec.message());
             return false;
         }
-        if (!stbi_write_png(outputPath.string().c_str(), size, size, 4, pixels.data(), size * 4)) {
+        if (!ImageFile::writePng(outputPath, pixels.data(), size, size)) {
             setError("Failed to write Apple icon: " + outputPath.string());
             return false;
         }
@@ -5698,8 +5697,8 @@ bool editor::Exporter::writeAppIcon() {
         iconPath = project->getProjectPath() / iconPath;
     }
 
-    int srcWidth = 0, srcHeight = 0, srcChannels = 0;
-    unsigned char* srcPixels = stbi_load(iconPath.string().c_str(), &srcWidth, &srcHeight, &srcChannels, 4);
+    int srcWidth = 0, srcHeight = 0;
+    const ImageFile::Pixels srcPixels = ImageFile::load(iconPath, srcWidth, srcHeight);
     if (!srcPixels) {
         Out::warning("Project icon could not be loaded, exporting without icon: %s", iconPath.string().c_str());
         return false;
@@ -5712,9 +5711,9 @@ bool editor::Exporter::writeAppIcon() {
     auto makeSize = [&](int size) -> std::vector<unsigned char> {
         std::vector<unsigned char> pixels((size_t)size * size * 4);
         if (size == srcWidth && size == srcHeight) {
-            memcpy(pixels.data(), srcPixels, pixels.size());
+            memcpy(pixels.data(), srcPixels.get(), pixels.size());
         } else {
-            stbir_resize_uint8_srgb(srcPixels, srcWidth, srcHeight, 0,
+            stbir_resize_uint8_srgb(srcPixels.get(), srcWidth, srcHeight, 0,
                                     pixels.data(), size, size, 0, STBIR_RGBA);
         }
         return pixels;
@@ -5768,7 +5767,6 @@ bool editor::Exporter::writeAppIcon() {
         std::string png;
         if (!stbi_write_png_to_func(appendPng, &png, size, size, 4, pixels.data(), size * 4)) {
             Out::warning("Failed to encode project icon at %dx%d, exporting without icon", size, size);
-            stbi_image_free(srcPixels);
             return false;
         }
         icoPngs.push_back(std::move(png));
@@ -5781,11 +5779,9 @@ bool editor::Exporter::writeAppIcon() {
         std::vector<unsigned char> pixels = makeSize(launcherSize);
         if (!stbi_write_png_to_func(appendPng, &launcherPng, launcherSize, launcherSize, 4, pixels.data(), launcherSize * 4)) {
             Out::warning("Failed to encode project icon at %dx%d, exporting without icon", launcherSize, launcherSize);
-            stbi_image_free(srcPixels);
             return false;
         }
     }
-    stbi_image_free(srcPixels);
 
     auto appendU16 = [&ico](uint16_t value) {
         ico += (char)(value & 0xFF);

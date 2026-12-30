@@ -10016,6 +10016,7 @@ const char* versionControlAttributes =
     "*.png     binary\n"
     "*.jpg     binary\n"
     "*.jpeg    binary\n"
+    "*.webp    binary\n"
     "*.tga     binary\n"
     "*.ktx     binary\n"
     "*.dds     binary\n"

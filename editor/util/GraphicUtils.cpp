@@ -5,8 +5,8 @@
 
 #include "Out.h"
 #include "System.h"
-#include "stb_image_write.h"
 #include "util/FileUtils.h"
+#include "util/ImageFile.h"
 #include "util/STBText.h"
 
 #include <cstring>
@@ -388,7 +388,7 @@ bool editor::GraphicUtils::saveFramebufferImage(Framebuffer* framebuffer, fs::pa
                 }
             }
             const bool saved = FileUtils::writeFileAtomically(path, [&](const fs::path& temporary){
-                return stbi_write_png(temporary.string().c_str(), width, height, 4, pixels, width * 4) != 0;
+                return ImageFile::writePng(temporary, pixels, width, height);
             });
             if (!saved){
                 Out::error("Failed to write image '%s'", path.string().c_str());
