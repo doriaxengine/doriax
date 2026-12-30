@@ -524,6 +524,9 @@ void editor::LogicNodes::addEvents() {
             type.description += std::string(" With ") + ownContacts + ", A is the script's entity and B the other.";
         } else if (type.findOutput("sensorBody")) {
             type.settings = {choice("bodies", "Bodies", {"Any", "This Sensor", "This Visitor"})};
+        } else if (type.findOutput("action")) {
+            type.settings = {setting("action", "Action", "action")};
+            type.description += " With no Action chosen, it runs for all of them.";
         }
         // Contact keeps the engine's order, which may be the reverse of A and B
         if (type.findOutput("contact")) {

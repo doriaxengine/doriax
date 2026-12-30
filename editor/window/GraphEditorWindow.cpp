@@ -171,6 +171,26 @@ namespace {
         return changed;
     }
 
+    // the name of an input action, typed or from the project's
+    bool editAction(const char* label, std::string& text) {
+        ImGui::SetNextItemWidth(ImGui::CalcItemWidth() - ImGui::GetFrameHeight());
+        bool changed = editText(label, text);
+        ImGui::SameLine(0.0f, 0.0f);
+        if (ImGui::BeginCombo("##actions", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
+            const std::vector<std::string> actions = Input::getActions();
+            if (actions.empty())
+                ImGui::TextDisabled("Project Settings, Input has none");
+            for (const std::string& action : actions) {
+                if (ImGui::Selectable(action.c_str(), action == text)) {
+                    text = action;
+                    changed = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        return changed;
+    }
+
     // rows of a name and its field, as Properties lays them out
     bool beginFields(const char* id) {
         if (!ImGui::BeginTable(id, 2, ImGuiTableFlags_Resizable | ImGuiTableFlags_BordersInnerV))
@@ -310,7 +330,8 @@ namespace {
         } else if (pin.type == "string" || (pin.type == "any" && pin.name != "self")) {
             // a number typed into an any input stays a number
             std::string text = current.text.empty() && !current.numbers.empty() ? formatNumber(current.number()) : current.text;
-            if (editText(id, text)) {
+            const bool action = pin.name == "action" && node.type.rfind("call/Input.", 0) == 0;
+            if (action ? editAction(id, text) : editText(id, text)) {
                 float number = 0.0f;
                 const bool numeric = pin.type == "any" && GraphValue::parseNumber(text, number);
                 if (text.empty())
@@ -1711,6 +1732,12 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
             }
             if (set) {
                 node->settings[setting.name] = GraphValue(numbers);
+                changed = true;
+            }
+        } else if (setting.type == "action") {
+            std::string text = describeValue(value);
+            if (editAction(id, text)) {
+                node->settings[setting.name] = GraphValue(text);
                 changed = true;
             }
         } else {

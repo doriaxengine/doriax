@@ -1016,6 +1016,10 @@ std::string cppRegistration(const ScriptEvent& event, const std::string& method,
     const std::string ns = qualify ? "doriax::" : "";
 
     if (isEngineSource(event.source)) {
+        // the engine macro takes the method of the event's name
+        if (method != event.name) {
+            return (unregister ? "UNREGISTER_EVENT(" : "REGISTER_EVENT(") + ns + "Engine::" + event.name + ", " + method + ");";
+        }
         return macro + "(" + event.name + ");";
     }
     if (const char* system = systemClass(event.source)) {
@@ -1256,6 +1260,9 @@ std::string luaRegistration(const ScriptEvent& event, const std::string& method)
     const std::string field = luaEventName(event);
 
     if (isEngineSource(event.source)) {
+        if (method != field) {
+            return "RegisterEvent(self, Engine." + field + ", \"" + method + "\")";
+        }
         return "RegisterEngineEvent(self, \"" + field + "\")";
     }
     if (const char* system = systemClass(event.source)) {

@@ -315,6 +315,7 @@ namespace {
                 const LogicNodeType& type = *LogicNodes::get().find(node->type);
                 Function function;
                 function.node = node->id;
+                const std::string action = getAction(*node);
                 const bool method = node->type == "event/method";
                 if (method) {
                     if (!checkMethod(*node, function.method))
@@ -331,6 +332,9 @@ namespace {
                 } else {
                     const ScriptEvent& event = ScriptEvents::getEvents()[type.event];
                     function.name = methodName(event);
+                    // onActionDownJump, by the node when the action is not a name
+                    if (!action.empty())
+                        function.name += isIdentifier("_" + action) ? action : std::to_string(node->id);
                     for (const ScriptEventParam& param : event.params)
                         function.params.push_back(param.name);
                     function.registration = cpp ? ScriptEvents::getCppRegistration(event, function.name) : ScriptEvents::getLuaRegistration(event, function.name);
@@ -340,7 +344,8 @@ namespace {
                 }
                 const bool starts = function.name == "init";
                 if (starts ? start.node != 0 : !taken.insert(function.name).second) {
-                    error(node->id, (method ? "The method " + function.name : type.name) + " is in the graph twice; a Sequence runs several things from one");
+                    const std::string title = method ? "The method " + function.name : type.name + (action.empty() ? "" : " of " + action);
+                    error(node->id, title + " is in the graph twice; a Sequence runs several things from one");
                     continue;
                 }
                 writeBody(*node, function);
@@ -1346,6 +1351,12 @@ namespace {
             running.pop_back();
         }
 
+        // the input action an event runs for, empty for all
+        static std::string getAction(const GraphNode& event) {
+            auto setting = event.settings.find("action");
+            return setting != event.settings.end() ? settingText(setting->second) : std::string();
+        }
+
         // whose contacts the event runs for; of its own, the script's entity is A
         void writeContact(const GraphNode& event) {
             const LogicNodeType& type = *LogicNodes::get().find(event.type);
@@ -1407,6 +1418,8 @@ namespace {
             kept.clear();
             scopes.assign(1, {});
             writeContact(event);
+            if (const std::string action = getAction(event); !action.empty())
+                line(1, cpp ? "if (action != " + quote(action) + ") return;" : "if action ~= " + quote(action) + " then return end", event.id);
             follow(event, "out", 1);
             function = nullptr;
         }

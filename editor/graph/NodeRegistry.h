@@ -28,7 +28,7 @@ namespace doriax::editor {
     struct NodeSetting {
         std::string name;
         std::string label;
-        std::string type;                    // choice, number, parameter or text
+        std::string type;                    // choice, number, parameter, action or text
         std::vector<std::string> options;    // of a choice
         GraphValue value;
     };
