@@ -281,6 +281,7 @@ namespace {
         makeFastProperty<ImageComponent, unsigned int, &ImageComponent::patchMarginRight>("patchMarginRight", PropertyType::UInt, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, unsigned int, &ImageComponent::patchMarginTop>("patchMarginTop", PropertyType::UInt, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, unsigned int, &ImageComponent::patchMarginBottom>("patchMarginBottom", PropertyType::UInt, UpdateFlags_Image_Patches),
+        makeFastProperty<ImageComponent, float, &ImageComponent::patchScale>("patchScale", PropertyType::Float, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, float, &ImageComponent::textureScaleFactor>("textureScaleFactor", PropertyType::Float, UpdateFlags_Image_Patches),
         makeCustomProperty("frame.name", PropertyType::String, UpdateFlags_Image_Patches, &getImageFrameDef<std::string, &SpriteFrameData::name>, &getImageFrameRef<std::string, &SpriteFrameData::name>),
         makeCustomProperty("frame.rect", PropertyType::Vector4, UpdateFlags_Image_Patches, &getImageFrameDef<Rect, &SpriteFrameData::rect>, &getImageFrameRef<Rect, &SpriteFrameData::rect>),
@@ -5031,6 +5032,13 @@ void editor::Catalog::updateEntity(EntityRegistry* registry, Entity entity, uint
     if (updateFlags & UpdateFlags_Image_Patches){
         if (ImageComponent* image = registry->findComponent<ImageComponent>(entity)){
             image->needUpdatePatches = true;
+        }
+        // both stand inside the margins
+        if (PanelComponent* panel = registry->findComponent<PanelComponent>(entity)){
+            panel->needUpdatePanel = true;
+        }
+        if (TextEditComponent* textedit = registry->findComponent<TextEditComponent>(entity)){
+            textedit->needUpdateTextEdit = true;
         }
     }
     if (updateFlags & UpdateFlags_Button){

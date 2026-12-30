@@ -8003,11 +8003,17 @@ void editor::Properties::drawImageComponent(ComponentType cpType, SceneProject* 
     settingsTexScale.secondColSize = 6 * ImGui::GetFontSize();
     settingsTexScale.help = "Increase or decrease texture area by a factor";
 
+    RowSettings settingsPatchScale;
+    settingsPatchScale.stepSize = 0.01f;
+    settingsPatchScale.secondColSize = 6 * ImGui::GetFontSize();
+    settingsPatchScale.help = "Size of the margins on the canvas: 0.5 for a picture made twice as large";
+
     beginTable(cpType, getLabelSize("Margin Bottom"), "nine_margin_table");
     propertyRow(RowPropertyType::UInt, cpType, "patchMarginLeft", "Margin Left", sceneProject, entities, settingsInt);
     propertyRow(RowPropertyType::UInt, cpType, "patchMarginRight", "Margin Right", sceneProject, entities, settingsInt);
     propertyRow(RowPropertyType::UInt, cpType, "patchMarginTop", "Margin Top", sceneProject, entities, settingsInt);
     propertyRow(RowPropertyType::UInt, cpType, "patchMarginBottom", "Margin Bottom", sceneProject, entities, settingsInt);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "patchScale", "Scale", sceneProject, entities, settingsPatchScale);
     endTable();
 
     static std::vector<editor::EnumEntry> entriesFillDirection = {

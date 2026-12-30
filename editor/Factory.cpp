@@ -1392,6 +1392,9 @@ std::string editor::Factory::createImageComponent(int indentSpaces, EntityRegist
     code << ind << "image.patchMarginRight = " << formatUInt(image.patchMarginRight) << ";\n";
     code << ind << "image.patchMarginTop = " << formatUInt(image.patchMarginTop) << ";\n";
     code << ind << "image.patchMarginBottom = " << formatUInt(image.patchMarginBottom) << ";\n";
+    if (image.patchScale != 1.0f) {
+        code << ind << "image.patchScale = " << formatFloat(image.patchScale) << ";\n";
+    }
     code << ind << "image.textureScaleFactor = " << formatFloat(image.textureScaleFactor) << ";\n";
     if (image.frame != ImageComponent().frame) {
         code << ind << "image.frame = " << formatSpriteFrame(image.frame) << ";\n";

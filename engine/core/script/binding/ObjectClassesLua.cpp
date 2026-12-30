@@ -1322,6 +1322,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("patchMarginLeft", &Image::getPatchMarginLeft, &Image::setPatchMarginLeft)
         .addProperty("patchMarginRight", &Image::getPatchMarginRight, &Image::setPatchMarginRight)
         .addProperty("patchMarginTop", &Image::getPatchMarginTop, &Image::setPatchMarginTop)
+        .addProperty("patchScale", &Image::getPatchScale, &Image::setPatchScale)
         .addFunction("setTexture", 
             luabridge::overload<const std::string&>(&Image::setTexture),
             luabridge::overload<const std::string&,TextureData>(&Image::setTexture),

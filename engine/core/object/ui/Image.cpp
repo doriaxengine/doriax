@@ -37,6 +37,13 @@ bool Image::load(){
     return renderSystem->loadUI(entity, ui, renderSystem->getScenePipelines(), false);
 }
 
+// The header of a panel and the text of a text edit stand inside the margins
+static void updatePatchBorder(Scene* scene, Entity entity){
+    scene->getComponent<ImageComponent>(entity).needUpdatePatches = true;
+    if (PanelComponent* panel = scene->findComponent<PanelComponent>(entity)) panel->needUpdatePanel = true;
+    if (TextEditComponent* textedit = scene->findComponent<TextEditComponent>(entity)) textedit->needUpdateTextEdit = true;
+}
+
 void Image::setPatchMargin(unsigned int margin){
     ImageComponent& img = getComponent<ImageComponent>();
     
@@ -45,7 +52,7 @@ void Image::setPatchMargin(unsigned int margin){
     img.patchMarginBottom = margin;
     img.patchMarginTop = margin;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 void Image::setPatchMargin(unsigned int marginLeft, unsigned int marginRight, unsigned int marginTop, unsigned int marginBottom){
@@ -56,7 +63,7 @@ void Image::setPatchMargin(unsigned int marginLeft, unsigned int marginRight, un
     img.patchMarginBottom = marginBottom;
     img.patchMarginTop = marginTop;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 void Image::setPatchMarginBottom(unsigned int marginBottom){
@@ -64,7 +71,7 @@ void Image::setPatchMarginBottom(unsigned int marginBottom){
     
     img.patchMarginBottom = marginBottom;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 void Image::setPatchMarginLeft(unsigned int marginLeft){
@@ -72,7 +79,7 @@ void Image::setPatchMarginLeft(unsigned int marginLeft){
     
     img.patchMarginLeft = marginLeft;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 void Image::setPatchMarginRight(unsigned int marginRight){
@@ -80,7 +87,7 @@ void Image::setPatchMarginRight(unsigned int marginRight){
     
     img.patchMarginRight = marginRight;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 void Image::setPatchMarginTop(unsigned int marginTop){
@@ -88,7 +95,7 @@ void Image::setPatchMarginTop(unsigned int marginTop){
 
     img.patchMarginTop = marginTop;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 unsigned int Image::getPatchMarginBottom() const{
@@ -113,6 +120,21 @@ unsigned int Image::getPatchMarginTop() const{
     ImageComponent& img = getComponent<ImageComponent>();
     
     return img.patchMarginTop;
+}
+
+void Image::setPatchScale(float patchScale){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    if (img.patchScale != patchScale){
+        img.patchScale = patchScale;
+        updatePatchBorder(scene, entity);
+    }
+}
+
+float Image::getPatchScale() const{
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    return img.patchScale;
 }
 
 void Image::setFillAmount(float fillAmount){

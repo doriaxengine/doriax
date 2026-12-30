@@ -204,14 +204,15 @@ bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayout
     float y1 = 1.0-texCutRatioH;
 
     // margins that do not fit the image shrink, or the corners would cross
-    float marginWidth = (float)img.patchMarginLeft + img.patchMarginRight;
-    float marginHeight = (float)img.patchMarginTop + img.patchMarginBottom;
+    const PatchBorder border = img.getPatchBorder();
+    float marginWidth = border.left + border.right;
+    float marginHeight = border.top + border.bottom;
     float fitX = marginWidth > layout.width ? layout.width / marginWidth : 1.0f;
     float fitY = marginHeight > layout.height ? layout.height / marginHeight : 1.0f;
 
     // columns and rows of the nine patches
-    float posX[4] = {0, img.patchMarginLeft * fitX, layout.width - img.patchMarginRight * fitX, (float)layout.width};
-    float posY[4] = {0, img.patchMarginTop * fitY, layout.height - img.patchMarginBottom * fitY, (float)layout.height};
+    float posX[4] = {0, border.left * fitX, layout.width - border.right * fitX, (float)layout.width};
+    float posY[4] = {0, border.top * fitY, layout.height - border.bottom * fitY, (float)layout.height};
     float texX[4] = {x0, img.patchMarginLeft/frameWidth, x1-(img.patchMarginRight/frameWidth), x1};
     float texY[4] = {y0, img.patchMarginTop/frameHeight, y1-(img.patchMarginBottom/frameHeight), y1};
 
@@ -1003,33 +1004,22 @@ void UISystem::updateButton(Entity entity, ButtonComponent& button, ImageCompone
 }
 
 void UISystem::updatePanel(Entity entity, PanelComponent& panel, ImageComponent& img, UIComponent& ui, UILayoutComponent& layout){
-    if (panel.minWidth > layout.width){
-        panel.minWidth = layout.width;
-    }
-    if (panel.minHeight > layout.height){
-        panel.minHeight = layout.height;
-    }
-    if (panel.minWidth < (img.patchMarginLeft + img.patchMarginRight + 1)){
-        panel.minWidth = static_cast<unsigned int>(img.patchMarginLeft + img.patchMarginRight + 1);
-    }
-    if (panel.minHeight < (img.patchMarginTop + img.patchMarginBottom + 1)){
-        panel.minHeight = static_cast<unsigned int>(img.patchMarginTop + img.patchMarginBottom + 1);
-    }
+    const PatchBorder border = img.getPatchBorder();
 
     if (panel.headerimage != NULL_ENTITY && scene->findComponent<UILayoutComponent>(panel.headerimage)){
         UILayoutComponent& headerimagelayout = scene->getComponent<UILayoutComponent>(panel.headerimage);
 
         if (panel.defaultHeaderMargin){
-            panel.headerMarginLeft = img.patchMarginLeft;
-            panel.headerMarginRight = img.patchMarginRight;
-            panel.headerMarginTop = img.patchMarginBottom;
-            panel.headerMarginBottom = img.patchMarginBottom;
+            panel.headerMarginLeft = border.left;
+            panel.headerMarginRight = border.right;
+            panel.headerMarginTop = border.bottom;
+            panel.headerMarginBottom = border.bottom;
         }
 
         headerimagelayout.anchorOffsetLeft = panel.headerMarginLeft;
         headerimagelayout.anchorOffsetTop = panel.headerMarginTop;
         headerimagelayout.anchorOffsetRight = -panel.headerMarginRight;
-        headerimagelayout.anchorOffsetBottom = img.patchMarginTop - panel.headerMarginBottom;
+        headerimagelayout.anchorOffsetBottom = border.top - panel.headerMarginBottom;
     }
 
     if (panel.headertext != NULL_ENTITY && scene->findComponent<TextComponent>(panel.headertext)){
@@ -1146,13 +1136,13 @@ Vector2 UISystem::getScrollBarsSize(const ScrollViewComponent& view) const{
 
 Rect UISystem::getScrollArea(Entity entity){
     const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
-    const ImageComponent& img = getImage(scene, entity);
+    const PatchBorder border = getImage(scene, entity).getPatchBorder();
     const Vector2 bars = getScrollBarsSize(scene->getComponent<ScrollViewComponent>(entity));
 
-    float width = (float)layout.width - img.patchMarginLeft - img.patchMarginRight - bars.x;
-    float height = (float)layout.height - img.patchMarginTop - img.patchMarginBottom - bars.y;
+    float width = (float)layout.width - border.left - border.right - bars.x;
+    float height = (float)layout.height - border.top - border.bottom - bars.y;
 
-    return Rect(img.patchMarginLeft, img.patchMarginTop, std::max(width, 0.0f), std::max(height, 0.0f));
+    return Rect(border.left, border.top, std::max(width, 0.0f), std::max(height, 0.0f));
 }
 
 // the fewest bars that agree, as each can call the other
@@ -1162,10 +1152,10 @@ void UISystem::fitScrollBars(Entity entity, const ScrollViewComponent& view, Vec
     const UILayoutComponent* verticalLayout = scene->findComponent<UILayoutComponent>(view.verticalBar);
     const UILayoutComponent* horizontalLayout = scene->findComponent<UILayoutComponent>(view.horizontalBar);
     const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(entity);
-    const ImageComponent& img = getImage(scene, entity);
+    const PatchBorder border = getImage(scene, entity).getPatchBorder();
 
-    const float width = (float)layout.width - img.patchMarginLeft - img.patchMarginRight;
-    const float height = (float)layout.height - img.patchMarginTop - img.patchMarginBottom;
+    const float width = (float)layout.width - border.left - border.right;
+    const float height = (float)layout.height - border.top - border.bottom;
     const float barWidth = verticalLayout ? (float)verticalLayout->width : 0.0f;
     const float barHeight = horizontalLayout ? (float)horizontalLayout->height : 0.0f;
 
@@ -1715,13 +1705,14 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
         text.maxTextSize = storedMaxSize;
     }
 
+    const PatchBorder border = img.getPatchBorder();
     if (layout.height == 0){
-        layout.height = textlayout.height + img.patchMarginTop + img.patchMarginBottom;
+        layout.height = textlayout.height + border.top + border.bottom;
         layout.needUpdateSizes = true;
     }
 
-    int heightArea = layout.height - img.patchMarginTop - img.patchMarginBottom;
-    int widthArea = layout.width - img.patchMarginRight - img.patchMarginLeft - textedit.cursorWidth;
+    int heightArea = layout.height - border.top - border.bottom;
+    int widthArea = layout.width - border.right - border.left - textedit.cursorWidth;
 
     float cursorPixelX = textEditCursorPixelX(text, textedit.cursorIndex);
     if (cursorPixelX - textedit.scrollOffset > widthArea){
@@ -1733,8 +1724,8 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
     // a text that fits shows its start
     textedit.scrollOffset = std::clamp(textedit.scrollOffset, 0.0f, std::max((float)textlayout.width - widthArea, 0.0f));
 
-    float textX = static_cast<float>(img.patchMarginLeft) - textedit.scrollOffset;
-    float textY = static_cast<float>(img.patchMarginTop) + (heightArea / 2.0f) - (textlayout.height / 2.0f);
+    float textX = border.left - textedit.scrollOffset;
+    float textY = border.top + (heightArea / 2.0f) - (textlayout.height / 2.0f);
 
     Vector3 textPosition = Vector3(textX, textY, 0);
     if (texttransform.position != textPosition){
@@ -1812,7 +1803,7 @@ void UISystem::updateTextEdit(Entity entity, TextEditComponent& textedit, ImageC
             cursor.points.push_back({Vector3(textedit.cursorWidth, cursorHeight, 0), Vector4(1.0, 1.0, 1.0, 1.0)});
 
             float cursorX = textX + cursorPixelX;
-            float cursorY = static_cast<float>(img.patchMarginTop) + (heightArea / 2.0f) - (cursorHeight / 2.0f);
+            float cursorY = border.top + (heightArea / 2.0f) - (cursorHeight / 2.0f);
 
             cursorui.color = textedit.cursorColor;
             cursortransform.position = Vector3(cursorX, cursorY, 0.0);
@@ -1852,7 +1843,7 @@ void UISystem::blinkCursorTextEdit(double dt, TextEditComponent& textedit, UICom
 }
 
 void UISystem::setTextEditCursorFromLocalX(TextEditComponent& textedit, TextComponent& text, ImageComponent& img, float localX, bool extendSelection){
-    float clickTextX = localX - img.patchMarginLeft + textedit.scrollOffset;
+    float clickTextX = localX - img.getPatchBorder().left + textedit.scrollOffset;
     textedit.cursorIndex = textEditFindCursorIndexFromX(text, clickTextX);
     if (!extendSelection){
         textedit.selectionAnchor = textedit.cursorIndex;
@@ -2259,10 +2250,11 @@ Rect UISystem::getAnchorReferenceRect(const UILayoutComponent& layout, const Tra
 
     ImageComponent* parentimage = scene->findComponent<ImageComponent>(layoutParent);
     if (parentimage && !layout.ignoreScissor){
-        boxRect.setX(boxRect.getX() + parentimage->patchMarginLeft);
-        boxRect.setWidth(boxRect.getWidth() - parentimage->patchMarginRight - parentimage->patchMarginLeft);
-        boxRect.setY(boxRect.getY() + parentimage->patchMarginTop);
-        boxRect.setHeight(boxRect.getHeight() - parentimage->patchMarginBottom - parentimage->patchMarginTop);
+        const PatchBorder border = parentimage->getPatchBorder();
+        boxRect.setX(boxRect.getX() + border.left);
+        boxRect.setWidth(boxRect.getWidth() - border.right - border.left);
+        boxRect.setY(boxRect.getY() + border.top);
+        boxRect.setHeight(boxRect.getHeight() - border.bottom - border.top);
     }
 
     if (const ScrollViewComponent* parentview = scene->findComponent<ScrollViewComponent>(layoutParent)){
@@ -3574,10 +3566,11 @@ void UISystem::hideFocus(){
 // an image clips its children inside its patch margins, to the bounds RenderSystem's scissor gets
 Rect UISystem::getImageClipRect(Entity image, const ImageComponent& img){
     const UILayoutComponent& layout = scene->getComponent<UILayoutComponent>(image);
-    float width = std::max(0.0f, (float)layout.width - img.patchMarginLeft - img.patchMarginRight);
-    float height = std::max(0.0f, (float)layout.height - img.patchMarginTop - img.patchMarginBottom);
+    const PatchBorder border = img.getPatchBorder();
+    float width = std::max(0.0f, (float)layout.width - border.left - border.right);
+    float height = std::max(0.0f, (float)layout.height - border.top - border.bottom);
 
-    Rect inner(img.patchMarginLeft, img.patchMarginTop, width, height);
+    Rect inner(border.left, border.top, width, height);
     return transformRectToWorldAxisAligned(inner, scene->getComponent<Transform>(image).modelMatrix);
 }
 
@@ -4754,9 +4747,10 @@ void UISystem::pointerMoveOnUI(Pointer& pointer, Entity entity, float x, float y
         const int changeY = bottom ? (int)pointer.panelSizeAcc.y : 0;
         pointer.panelSizeAcc -= Vector2((int)pointer.panelSizeAcc.x, (int)pointer.panelSizeAcc.y);
 
-        // signed, past zero the sizes would wrap
-        const int width = std::max({(int)layout->width + changeX, (int)panel->minWidth, 0});
-        const int height = std::max({(int)layout->height + changeY, (int)panel->minHeight, 0});
+        // signed, past zero the sizes would wrap. A panel under its minimum stays there
+        const PatchBorder border = getImage(scene, entity).getPatchBorder();
+        const int width = std::max({(int)layout->width + changeX, (int)std::min(panel->minWidth, layout->width), (int)(border.left + border.right) + 1});
+        const int height = std::max({(int)layout->height + changeY, (int)std::min(panel->minHeight, layout->height), (int)(border.top + border.bottom) + 1});
         const Vector2 lost((int)layout->width - width, (int)layout->height - height);
         // the opposite side stays in its place
         transform->position += getUIPivotShift(layout->pivot, lost, transform->rotation, transform->scale) + transform->rotation * (transform->scale * Vector3(left ? lost.x : 0, 0, 0));

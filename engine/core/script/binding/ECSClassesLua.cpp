@@ -1394,6 +1394,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("patchMarginRight", &ImageComponent::patchMarginRight, &ImageComponent::patchMarginRight)
         .addProperty("patchMarginTop", &ImageComponent::patchMarginTop, &ImageComponent::patchMarginTop)
         .addProperty("patchMarginBottom", &ImageComponent::patchMarginBottom, &ImageComponent::patchMarginBottom)
+        .addProperty("patchScale", &ImageComponent::patchScale, &ImageComponent::patchScale)
         .addProperty("textureScaleFactor", &ImageComponent::textureScaleFactor, &ImageComponent::textureScaleFactor)
         .addProperty("fillAmount", &ImageComponent::fillAmount, &ImageComponent::fillAmount)
         .addProperty("fillDirection", &ImageComponent::fillDirection, &ImageComponent::fillDirection)

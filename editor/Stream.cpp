@@ -6730,6 +6730,7 @@ YAML::Node editor::Stream::encodeImageComponent(const ImageComponent& image) {
     node["patchMarginRight"] = image.patchMarginRight;
     node["patchMarginTop"] = image.patchMarginTop;
     node["patchMarginBottom"] = image.patchMarginBottom;
+    if (image.patchScale != 1.0f) node["patchScale"] = image.patchScale;
     node["textureScaleFactor"] = image.textureScaleFactor;
     if (image.frame != ImageComponent().frame) node["frame"] = encodeSpriteFrameData(image.frame);
     for (const SpriteFrameData& frame : image.frames) {
@@ -6758,6 +6759,7 @@ ImageComponent editor::Stream::decodeImageComponent(const YAML::Node& node, cons
     if (node["patchMarginBottom"]) image.patchMarginBottom = decodePixelOffset(node["patchMarginBottom"]);
     if (node["textureScaleFactor"]) image.textureScaleFactor = node["textureScaleFactor"].as<float>();
     // written only when they differ from the defaults
+    image.patchScale = node["patchScale"] ? node["patchScale"].as<float>() : 1.0f;
     image.frame = node["frame"] ? decodeSpriteFrameData(node["frame"]) : ImageComponent().frame;
     image.frames.clear();
     for (const YAML::Node& frame : node["frames"]) {

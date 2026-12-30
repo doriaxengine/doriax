@@ -11768,7 +11768,7 @@ static Rect getCoveredPixels(const Rect& rect){
     return Rect(left, bottom, right - left, top - bottom);
 }
 
-Rect RenderSystem::getScissorRect(UILayoutComponent& layout, const ImageComponent& img, Transform& transform, const Rect& passViewport){
+Rect RenderSystem::getScissorRect(UILayoutComponent& layout, const PatchBorder& border, Transform& transform, const Rect& passViewport){
     // the scissor is in the pass target pixels, so it follows the viewport the color pass
     // applied: offscreen targets start at (0,0), a swapchain keeps the letterbox offset
     float viewX = passViewport.getX();
@@ -11779,10 +11779,10 @@ Rect RenderSystem::getScissorRect(UILayoutComponent& layout, const ImageComponen
     if (viewWidth <= 0.0f || viewHeight <= 0.0f)
         return Rect(0, 0, 0, 0);
 
-    float localLeft = (float) img.patchMarginLeft;
-    float localTop = (float) img.patchMarginTop;
-    float localRight = (float) layout.width - (float) img.patchMarginRight;
-    float localBottom = (float) layout.height - (float) img.patchMarginBottom;
+    float localLeft = border.left;
+    float localTop = border.top;
+    float localRight = (float) layout.width - border.right;
+    float localBottom = (float) layout.height - border.bottom;
 
     if (localRight < localLeft)
         localRight = localLeft;
@@ -16121,10 +16121,8 @@ void RenderSystem::draw(){
                 const ImageComponent* image = findComponent<ImageComponent>(scene, entity, signature);
                 // buttons do not clip their label to the patch margins
                 if (view || (image && !signature.test(scene->getComponentId<ButtonComponent>()))){
-                    static const ImageComponent noImage;
-                    const ImageComponent& img = image ? *image : noImage;
-
-                    layout.scissor = getScissorRect(layout, img, transform, colorPassViewport);
+                    PatchBorder border = image ? image->getPatchBorder() : PatchBorder();
+                    layout.scissor = getScissorRect(layout, border, transform, colorPassViewport);
                     // applied or not: a clipped away element still passes the empty rect down
                     if (inheritsScissor){
                         layout.scissor.fitOnRect(parentScissor);
@@ -16133,10 +16131,9 @@ void RenderSystem::draw(){
 
                     if (view){
                         const Vector2 bars = scene->getSystem<UISystem>()->getScrollBarsSize(*view);
-                        ImageComponent area = img;
-                        area.patchMarginRight += (unsigned int)bars.x;
-                        area.patchMarginBottom += (unsigned int)bars.y;
-                        view->scissor = getCoveredPixels(getScissorRect(layout, area, transform, colorPassViewport).fitOnRect(layout.scissor));
+                        border.right += bars.x;
+                        border.bottom += bars.y;
+                        view->scissor = getCoveredPixels(getScissorRect(layout, border, transform, colorPassViewport).fitOnRect(layout.scissor));
                     }
                 }
 

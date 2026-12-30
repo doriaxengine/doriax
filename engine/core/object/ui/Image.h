@@ -32,6 +32,10 @@ namespace doriax{
         unsigned int getPatchMarginRight() const;
         unsigned int getPatchMarginTop() const;
 
+        // size on the canvas of a pixel of the margins
+        void setPatchScale(float patchScale);
+        float getPatchScale() const;
+
         // share of the image that is drawn, cut and not squeezed
         void setFillAmount(float fillAmount);
         float getFillAmount() const;
