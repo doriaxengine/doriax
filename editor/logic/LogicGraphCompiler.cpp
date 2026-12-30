@@ -311,6 +311,7 @@ namespace {
             Function start;
             start.name = "init";
             std::set<std::string> taken = {"init"};
+            std::set<std::pair<std::string, std::string>> actions;
             for (const GraphNode* node : events) {
                 const LogicNodeType& type = *LogicNodes::get().find(node->type);
                 Function function;
@@ -343,9 +344,10 @@ namespace {
                         function.fallback = "true";
                 }
                 const bool starts = function.name == "init";
-                const std::string title = method ? "The method " + function.name : type.name + (action.empty() ? "" : " of " + action);
-                // by the title too, an action that is not a name has one function for each node
-                if (starts ? start.node != 0 : !taken.insert(function.name).second || !taken.insert(title).second) {
+                // an action that is not a name has a function for each node
+                const bool repeated = !action.empty() && !actions.insert({node->type, action}).second;
+                if (starts ? start.node != 0 : !taken.insert(function.name).second || repeated) {
+                    const std::string title = method ? "The method " + function.name : type.name + (action.empty() ? "" : " of " + action);
                     error(node->id, title + " is in the graph twice; a Sequence runs several things from one");
                     continue;
                 }
