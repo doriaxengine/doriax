@@ -1081,7 +1081,7 @@ int CommandLine::runLogicNodesCommand(int argc, char** argv, const char* executa
                         added.settings[setting.name] = GraphValue(cpp ? "return a;" : "return a");
                 }
                 // an object the script has none of comes from somewhere
-                if (const NodePin* target = type.findInput("self"); target && !LogicNodes::isEntityClass(target->type) && target->type != "any") {
+                if (const NodePin* target = type.findInput("self"); target && !LogicNodes::isEntityClass(target->type)) {
                     const int source = graph.addNode("utility/expression", Vector2(0.0f, 100.0f));
                     const std::string object = "static_cast<" + target->type + "*>(nullptr)";
                     graph.findNode(source)->settings["code"] = GraphValue(!cpp ? "self" : (LogicNodes::isPointerClass(target->type) ? object : "*" + object));

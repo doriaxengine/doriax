@@ -494,20 +494,28 @@ namespace {
         }
 
         // what a link gives, as the pin it enters takes it
-        std::string converted(const std::string& read, const GraphLink& link, const std::string& to) {
-            std::string from;
+        std::string converted(const std::string& read, const GraphLink& link, const NodePin& pin) {
+            const std::string& to = pin.type;
+            std::string from = "any";
             if (link.fromPin.empty()) {
-                const GraphParameter* variable = graph.findParameter(link.fromNode);
-                from = variable ? LogicNodes::getVariablePinType(variable->type) : std::string();
+                if (const GraphParameter* variable = graph.findParameter(link.fromNode))
+                    from = LogicNodes::getVariablePinType(variable->type);
             } else if (const GraphNode* node = graph.findNode(link.fromNode)) {
                 if (const LogicNodeType* type = LogicNodes::get().find(node->type)) {
                     std::vector<NodePin> inputs, outputs;
                     LogicNodes::getPins(graph, *node, *type, inputs, outputs);
-                    for (const NodePin& pin : outputs)
-                        if (pin.name == link.fromPin)
-                            from = pin.type;
+                    for (const NodePin& item : outputs)
+                        if (item.name == link.fromPin)
+                            from = item.type;
                 }
             }
+            // the text of a method can change after its links
+            auto typed = [&](int id) {
+                const GraphNode* node = graph.findNode(id);
+                return node && (node->type == "event/method" || node->type == "utility/call" || (node->type == "flow/return" && isMethod(*function)));
+            };
+            if (!LogicNodes::canLink(from, to) && (typed(link.fromNode) || typed(link.toNode)))
+                error(link.toNode, pin.label + " takes " + to + ", not " + from);
             if (LogicNodes::isEntityCast(from, to)) {
                 if (to == "Entity")
                     return read + (cpp ? ".getEntity()" : ".entity");
@@ -706,7 +714,7 @@ namespace {
                 const GraphParameter* variable = cpp && node.type == "logic/isNil" ? linkedVariable(*link) : nullptr;
                 if (variable && variable->type == "entity")
                     return member(variable->name);
-                const std::string read = converted(output(*link, node.id), *link, pin.type);
+                const std::string read = converted(output(*link, node.id), *link, pin);
                 if (!pin.bits)
                     return read;
                 // the engine takes 16 bits, and Lua no other number
@@ -985,6 +993,25 @@ namespace {
             return text;
         }
 
+        // a method of this graph takes what its On Call says
+        void checkOwnCall(const GraphNode& node, const LogicMethod& method, bool untyped) {
+            auto type = [](const std::string& name) { return LogicNodes::getMethodPinType(name); };
+            for (const GraphNode& other : graph.nodes) {
+                LogicMethod own;
+                if (other.type != "event/method" || !LogicNodes::getMethod(other, own) || own.name != method.name)
+                    continue;
+                const bool takes = std::equal(method.params.begin(), method.params.end(), own.params.begin(), own.params.end(),
+                                              [&](const auto& a, const auto& b) { return type(a.first) == type(b.first); });
+                const bool gives = method.result.empty() ? !own.result.empty() || !valueRead.count(node.id) : type(method.result) == type(own.result);
+                if (untyped || !takes || !gives)
+                    error(node.id, "The On Call of this graph is " + settingText(other.settings.at("method")) + "; write it the same way here");
+                return;
+            }
+            // in Lua a Code node can have written it
+            if (cpp)
+                error(node.id, "This graph has no On Call " + method.name + "; link Target to call another script");
+        }
+
         // target:addScore(10), which in C++ asks first whether the script is there
         std::string methodCall(const GraphNode& node, const LogicNodeType& type, const std::vector<NodePin>& inputs) {
             LogicMethod method;
@@ -1006,6 +1033,8 @@ namespace {
                 arguments += unset;
                 unset.clear();
             }
+            if (!linked)
+                checkOwnCall(node, method, !method.listed && !arguments.empty());
             const std::string call = method.name + "(" + arguments + ")";
             if (!cpp)
                 return fill(node, type, "{self}:" + call);
