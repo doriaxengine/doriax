@@ -334,7 +334,7 @@ namespace {
                     function.name = methodName(event);
                     // onActionDownJump, by the node when the action is not a name
                     if (!action.empty())
-                        function.name += isIdentifier("_" + action) ? action : std::to_string(node->id);
+                        function.name += isIdentifier(action) ? action : std::to_string(node->id);
                     for (const ScriptEventParam& param : event.params)
                         function.params.push_back(param.name);
                     function.registration = cpp ? ScriptEvents::getCppRegistration(event, function.name) : ScriptEvents::getLuaRegistration(event, function.name);
@@ -343,8 +343,9 @@ namespace {
                         function.fallback = "true";
                 }
                 const bool starts = function.name == "init";
-                if (starts ? start.node != 0 : !taken.insert(function.name).second) {
-                    const std::string title = method ? "The method " + function.name : type.name + (action.empty() ? "" : " of " + action);
+                const std::string title = method ? "The method " + function.name : type.name + (action.empty() ? "" : " of " + action);
+                // by the title too, an action that is not a name has one function for each node
+                if (starts ? start.node != 0 : !taken.insert(function.name).second || !taken.insert(title).second) {
                     error(node->id, title + " is in the graph twice; a Sequence runs several things from one");
                     continue;
                 }
