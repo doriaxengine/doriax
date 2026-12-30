@@ -172,15 +172,14 @@ namespace {
     }
 
     // the name of an input action, typed or from the project's
-    bool editAction(const char* label, std::string& text) {
-        ImGui::SetNextItemWidth(ImGui::CalcItemWidth() - ImGui::GetFrameHeight());
+    bool editAction(const char* label, std::string& text, const Project* project) {
+        ImGui::SetNextItemWidth(std::max(1.0f, ImGui::CalcItemWidth() - ImGui::GetFrameHeight()));
         bool changed = editText(label, text);
         ImGui::SameLine(0.0f, 0.0f);
         if (ImGui::BeginCombo("##actions", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
-            const std::vector<std::string> actions = Input::getActions();
-            if (actions.empty())
+            if (project->getInputActions().empty())
                 ImGui::TextDisabled("Project Settings, Input has none");
-            for (const std::string& action : actions) {
+            for (const auto& [action, inputs] : project->getInputActions()) {
                 if (ImGui::Selectable(action.c_str(), action == text)) {
                     text = action;
                     changed = true;
@@ -290,7 +289,7 @@ namespace {
     }
 
     // the constant of a logic input nothing feeds, by its type
-    bool drawLogicConstant(GraphNode& node, const NodePin& pin) {
+    bool drawLogicConstant(GraphNode& node, const NodePin& pin, const Project* project) {
         auto constant = node.inputs.find(pin.name);
         const GraphValue current = constant != node.inputs.end() ? constant->second : pin.value;
         const std::vector<std::string>& members = LogicNodes::getEnumMembers(pin.type);
@@ -331,7 +330,7 @@ namespace {
             // a number typed into an any input stays a number
             std::string text = current.text.empty() && !current.numbers.empty() ? formatNumber(current.number()) : current.text;
             const bool action = pin.name == "action" && node.type.rfind("call/Input.", 0) == 0;
-            if (action ? editAction(id, text) : editText(id, text)) {
+            if (action ? editAction(id, text, project) : editText(id, text)) {
                 float number = 0.0f;
                 const bool numeric = pin.type == "any" && GraphValue::parseNumber(text, number);
                 if (text.empty())
@@ -1736,7 +1735,7 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
             }
         } else if (setting.type == "action") {
             std::string text = describeValue(value);
-            if (editAction(id, text)) {
+            if (editAction(id, text, project)) {
                 node->settings[setting.name] = GraphValue(text);
                 changed = true;
             }
@@ -1788,7 +1787,7 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
             }
             ImGui::SetItemTooltip("Unlink the parameter");
         } else if (logic) {
-            changed |= drawLogicConstant(*node, pin);
+            changed |= drawLogicConstant(*node, pin, project);
         } else if (constant == node->inputs.end() && (slot || !pin.value.text.empty())) {
             // an output left to the shader, or a context default
             field(pin.label);
