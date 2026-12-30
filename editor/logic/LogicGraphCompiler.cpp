@@ -756,6 +756,8 @@ namespace {
                 return cpp ? "scene" : "self.scene";
             if (pin.type == "Entity" && value.empty())
                 return cpp ? "entity" : "self.entity";
+            if (pin.type == "Entity" && !value.text.empty())
+                error(node.id, pin.label + " takes an entity by a link, not the text " + value.text);
             // an unset input of an engine call is default-made
             if (cpp && value.empty() && LogicNodes::isEngineType(node.type) && pin.type != "number" && pin.type != "bool" && pin.type != "string")
                 return "{}";

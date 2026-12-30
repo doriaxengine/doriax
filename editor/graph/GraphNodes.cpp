@@ -77,9 +77,13 @@ void editor::GraphNodes::followPins(GraphDocument& graph, GraphNode& node, const
             graph.links.push_back(link);
     }
     node.inputs.clear();
-    for (const auto& [pin, value] : before.constants)
-        if (const std::string name = reads ? renamedPin(pin, before.inputs, inputs) : pin; !name.empty())
+    for (const auto& [pin, value] : before.constants) {
+        const std::string name = reads ? renamedPin(pin, before.inputs, inputs) : pin;
+        // an entity comes by a link only
+        const bool linked = std::any_of(inputs.begin(), inputs.end(), [&](const NodePin& item) { return item.name == name && item.type == "Entity"; });
+        if (!name.empty() && !linked)
             node.inputs[name] = value;
+    }
 }
 
 std::string editor::GraphNodes::getPinType(const GraphDocument& graph, const GraphNode& node, const NodePin& pin) {
