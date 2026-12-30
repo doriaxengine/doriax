@@ -586,7 +586,7 @@ namespace {
 
         // one the graph gives, which the script does not use
         bool checkOwnName(int node, const std::string& what, const std::string& name, bool used = false) {
-            static const std::set<std::string> reserved = {"scene", "entity", "properties", "init"};
+            static const std::set<std::string> reserved = {"scene", "entity", "properties", "init", "NULL_ENTITY"};
             if (!checkName(node, what, name))
                 return false;
             used |= reserved.count(name) || name[0] == '_';
@@ -621,7 +621,7 @@ namespace {
             if (!readMethod(node, method))
                 return false;
             const std::string& name = method.name;
-            bool valid = checkOwnName(node.id, "method", name, name == module || name == "Entity" || name == "getScene" || name == "getEntity" || LogicNodes::findHeader(name));
+            bool valid = checkOwnName(node.id, "method", name, name == module || name == "assert" || name == "Entity" || name == "getScene" || name == "getEntity" || LogicNodes::findHeader(name));
             for (const auto& [type, param] : method.params)
                 valid &= checkOwnName(node.id, "input", param, isLocal(param) || tableName(param) != param);
             return valid;
