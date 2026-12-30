@@ -151,7 +151,7 @@ namespace doriax{
 		bool isShapeSourceLoading(Entity entity, const Shape3D& shapeData) const;
 		bool createShape3DForIndex(Entity entity, Body3DComponent& body, size_t index, std::string& error);
 
-		bool createGenericJoltBody(Entity entity, Body3DComponent& body, const JPH::ShapeRefC shape);
+		bool createGenericJoltBody(Entity entity, Body3DComponent& body, JPH::ShapeRefC shape);
 
 		JPH::ShapeRefC createCharacterShape3D(Entity entity, float height, float radius, float size);
 		// contacts under it hold the character up, a ramp it walks always does

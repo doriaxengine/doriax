@@ -1646,6 +1646,8 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("overrideMassProperties", &Body3DComponent::overrideMassProperties, &Body3DComponent::overrideMassProperties)
         .addProperty("solidBoxSize", &Body3DComponent::solidBoxSize, &Body3DComponent::solidBoxSize)
         .addProperty("solidBoxDensity", &Body3DComponent::solidBoxDensity, &Body3DComponent::solidBoxDensity)
+        .addProperty("overrideCenterOfMass", &Body3DComponent::overrideCenterOfMass, &Body3DComponent::overrideCenterOfMass)
+        .addProperty("centerOfMass", &Body3DComponent::centerOfMass, &Body3DComponent::centerOfMass)
         .addProperty("type", &Body3DComponent::type, &Body3DComponent::type)
         .addProperty("motionQuality", &Body3DComponent::motionQuality, &Body3DComponent::motionQuality)
         .addProperty("gravityFactor", &Body3DComponent::gravityFactor, &Body3DComponent::gravityFactor)

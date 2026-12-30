@@ -648,6 +648,23 @@ void Body3D::setOverrideMassAndInertia(Vector3 solidBoxSize, float solidBoxDensi
     }
 }
 
+Vector3 Body3D::getCenterOfMass() const{
+    Body3DComponent& body = getComponent<Body3DComponent>();
+    if (body.overrideCenterOfMass){
+        return body.centerOfMass;
+    }
+
+    JPH::Vec3 center = getJoltBody().GetShape()->GetCenterOfMass();
+    return Vector3(center.GetX(), center.GetY(), center.GetZ()) / body.loadedScale;
+}
+
+void Body3D::setCenterOfMass(Vector3 centerOfMass){
+    Body3DComponent& body = getComponent<Body3DComponent>();
+    body.centerOfMass = centerOfMass;
+    body.overrideCenterOfMass = true;
+    body.needUpdateShapes = true;
+}
+
 float Body3D::getGravityFactor() const{
     return getComponent<Body3DComponent>().gravityFactor;
 }

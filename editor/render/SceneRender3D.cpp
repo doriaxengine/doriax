@@ -1375,6 +1375,14 @@ void editor::SceneRender3D::createOrUpdateBodyLines(Entity entity, const Transfo
         }
     };
 
+    if (body.overrideCenterOfMass) {
+        const Vector3 center = bodyMatrix * (body.centerOfMass * entityScale);
+        for (const Vector3& axis : {Vector3::UNIT_X, Vector3::UNIT_Y, Vector3::UNIT_Z}) {
+            const Vector3 arm = transform.worldRotation * axis * 0.15f;
+            bo.lines->addLine(center - arm, center + arm, Vector4(1.0f, 0.75f, 0.2f, alpha));
+        }
+    }
+
     // An empty name keeps the buffer already in view; an unknown one returns null so the
     // attribute is dropped, since its offset only means anything against its own buffer.
     auto resolveNamedBuffer = [](const std::map<std::string, Buffer*>& buffers, const std::string& bufferName, Buffer* current) -> Buffer* {

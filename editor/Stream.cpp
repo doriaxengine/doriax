@@ -8484,6 +8484,10 @@ YAML::Node editor::Stream::encodeBody3DComponent(const Body3DComponent& body) {
         node["solidBoxSize"] = encodeVector3(body.solidBoxSize);
         node["solidBoxDensity"] = body.solidBoxDensity;
     }
+    if (body.overrideCenterOfMass) {
+        node["overrideCenterOfMass"] = true;
+        node["centerOfMass"] = encodeVector3(body.centerOfMass);
+    }
 
     // Six booleans instead of the bit mask, so the file stays readable.
     YAML::Node dofsNode;
@@ -8572,6 +8576,8 @@ Body3DComponent editor::Stream::decodeBody3DComponent(const YAML::Node& node, co
     body.overrideMassProperties = node["overrideMassProperties"] && node["overrideMassProperties"].as<bool>();
     if (node["solidBoxSize"]) body.solidBoxSize = decodeVector3(node["solidBoxSize"]);
     if (node["solidBoxDensity"]) body.solidBoxDensity = node["solidBoxDensity"].as<float>();
+    body.overrideCenterOfMass = node["overrideCenterOfMass"] && node["overrideCenterOfMass"].as<bool>();
+    if (node["centerOfMass"]) body.centerOfMass = decodeVector3(node["centerOfMass"]);
 
     if (node["allowedDOFs"]) {
         const YAML::Node& dofsNode = node["allowedDOFs"];

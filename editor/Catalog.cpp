@@ -1410,6 +1410,12 @@ namespace {
         if (propertyName == "solidBoxDensity") {
             return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.solidBoxDensity, (void*)&comp->solidBoxDensity};
         }
+        if (propertyName == "overrideCenterOfMass") {
+            return {PropertyType::Bool, UpdateFlags_Body3D, (void*)&defaultBody3D.overrideCenterOfMass, (void*)&comp->overrideCenterOfMass};
+        }
+        if (propertyName == "centerOfMass") {
+            return {PropertyType::Vector3, UpdateFlags_Body3D, (void*)&defaultBody3D.centerOfMass, (void*)&comp->centerOfMass};
+        }
 
         constexpr const char* shapePrefix = "shapes[";
         if (propertyName.compare(0, 7, shapePrefix) != 0) {
@@ -3324,6 +3330,8 @@ namespace {
         ps["overrideMassProperties"] = {PropertyType::Bool, UpdateFlags_Body3D, (void*)&def.overrideMassProperties, compRef ? (void*)&comp->overrideMassProperties : nullptr};
         ps["solidBoxSize"] = {PropertyType::Vector3, UpdateFlags_Body3D, (void*)&def.solidBoxSize, compRef ? (void*)&comp->solidBoxSize : nullptr};
         ps["solidBoxDensity"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.solidBoxDensity, compRef ? (void*)&comp->solidBoxDensity : nullptr};
+        ps["overrideCenterOfMass"] = {PropertyType::Bool, UpdateFlags_Body3D, (void*)&def.overrideCenterOfMass, compRef ? (void*)&comp->overrideCenterOfMass : nullptr};
+        ps["centerOfMass"] = {PropertyType::Vector3, UpdateFlags_Body3D, (void*)&def.centerOfMass, compRef ? (void*)&comp->centerOfMass : nullptr};
 
         if (compRef) reachSlots(comp->shapes, comp->numShapes);
         for (int s = 0; s < (compRef ? (int)comp->numShapes : 1); s++) {

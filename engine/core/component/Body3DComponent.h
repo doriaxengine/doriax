@@ -114,6 +114,8 @@ namespace doriax{
         bool overrideMassProperties = false;
         Vector3 solidBoxSize;
         float solidBoxDensity = 1000.0f; // kg/m3
+        bool overrideCenterOfMass = false;
+        Vector3 centerOfMass; // in the body, scaled like the shapes
         
         BodyType type = BodyType::STATIC;
         Body3DMotionQuality motionQuality = Body3DMotionQuality::DISCRETE;

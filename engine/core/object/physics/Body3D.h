@@ -110,6 +110,10 @@ namespace doriax{
 
         void setOverrideMassAndInertia(Vector3 solidBoxSize, float solidBoxDensity);
 
+        // in the body, scaled like the shapes
+        Vector3 getCenterOfMass() const;
+        void setCenterOfMass(Vector3 centerOfMass);
+
         float getGravityFactor() const;
         void setGravityFactor(float gravityFactor);
 

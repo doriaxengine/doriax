@@ -12660,6 +12660,9 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
     RowSettings settingsSurface;
     settingsSurface.stepSize = 0.01f;
 
+    RowSettings settingsCenter;
+    settingsCenter.help = "Balances the body around a point of its own instead of the middle of its shapes. Lower is harder to tip over.";
+
     beginTable(cpType, getLabelSize("Motion Quality"));
     propertyRow(RowPropertyType::Enum, cpType, "type", "Body Type", sceneProject, entities, settingsBodyType);
     propertyRow(RowPropertyType::Enum, cpType, "motionQuality", "Motion Quality", sceneProject, entities, settingsMotionQuality);
@@ -12672,6 +12675,10 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
     if (body.overrideMassProperties) {
         propertyRow(RowPropertyType::Vector3, cpType, "solidBoxSize", "Solid Box Size", sceneProject, entities, settingsBodyValue);
         propertyRow(RowPropertyType::Float, cpType, "solidBoxDensity", "Solid Box Density", sceneProject, entities, settingsBodyValue);
+    }
+    propertyRow(RowPropertyType::Bool, cpType, "overrideCenterOfMass", "Override Center", sceneProject, entities, settingsCenter);
+    if (body.overrideCenterOfMass) {
+        propertyRow(RowPropertyType::Vector3, cpType, "centerOfMass", "Center of Mass", sceneProject, entities, settingsSurface);
     }
     endTable();
 

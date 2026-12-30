@@ -1922,6 +1922,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("setAllowedDOFs", &Body3D::setAllowedDOFs)
         .addProperty("mass", &Body3D::getMass, &Body3D::setMass)
         .addFunction("setOverrideMassAndInertia", &Body3D::setOverrideMassAndInertia)
+        .addProperty("centerOfMass", &Body3D::getCenterOfMass, &Body3D::setCenterOfMass)
         .addProperty("gravityFactor", &Body3D::getGravityFactor, &Body3D::setGravityFactor)
         .addProperty("buoyancy", &Body3D::getBuoyancy, &Body3D::setBuoyancy)
         .addProperty("waterDrag", &Body3D::getWaterDrag, &Body3D::setWaterDrag)

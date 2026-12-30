@@ -2463,7 +2463,12 @@ bool PhysicsSystem::syncBody3DShapes(Entity entity, Body3DComponent& body){
 static_assert((uint8_t)JPH::EAllowedDOFs::Plane2D == (Body3DAllowedDOF_TranslationX | Body3DAllowedDOF_TranslationY | Body3DAllowedDOF_RotationZ)
     && (uint8_t)JPH::EAllowedDOFs::All == Body3DAllowedDOF_All, "Body3DAllowedDOFFlags must keep Jolt's bits");
 
-bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, const JPH::ShapeRefC shape){
+bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, JPH::ShapeRefC shape){
+    if (body.overrideCenterOfMass && !shape->MustBeStatic()){
+        const Vector3 center = body.centerOfMass * entityWorldScale(scene, entity);
+        shape = new JPH::OffsetCenterOfMassShape(shape, JPH::Vec3(center.x, center.y, center.z) - shape->GetCenterOfMass());
+    }
+
     JPH::ObjectLayer layer = getObjectLayer3D(body.categoryBits, body.maskBits);
     JPH::EMotionType joltType = JPH::EMotionType::Static;
     JPH::EActivation activation = JPH::EActivation::DontActivate;
