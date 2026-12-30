@@ -396,10 +396,11 @@ void Body3D::setShapeDensity(size_t index, float density){
 
     if (index >= 0 && index < body.numShapes){
         body.shapes[index].density = density;
-        if (body.shapes[index].shape && body.shapes[index].shape->GetType() == JPH::EShapeType::Convex){
-            JPH::ConvexShape* convexShape = (JPH::ConvexShape*)body.shapes[index].shape.GetPtr();
+        const JPH::ShapeRefC& shape = body.shapes[index].shape;
+        if (shape && shape->GetType() == JPH::EShapeType::Convex){
+            JPH::ConvexShape* convexShape = (JPH::ConvexShape*)shape.GetPtr();
             convexShape->SetDensity(density);
-        }else{
+        }else if (shape){
             Log::warn("The shape %i does not have density", index);
         }
     }else{
