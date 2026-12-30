@@ -387,6 +387,7 @@ bool editor::GraphEditorWindow::load(Instance& instance) {
     const bool reopened = instance.history != nullptr;
     instance.history = std::make_unique<CommandHistory>();
     instance.lastEdit = nullptr;
+    instance.named.clear();
     ShaderBuilder::clearGraphSource(key);
     instance.compiled = ShaderGraphResult();
 
@@ -1745,8 +1746,9 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
                 ? editTextMultiline(id, text, ImVec2(-FLT_MIN, Theme::dpi(140.0f)), ImGuiInputTextFlags_AllowTabInput)
                 : editText(id, text, setting.name == "method" ? "addScore(float points)" : nullptr);
             const bool namesPins = GraphNodes::namesPins(setting.name);
-            if (namesPins && ImGui::IsItemActivated()) {
-                const bool first = !instance.named.count(node->id);
+            // a reload can come as it is typed
+            const bool first = !instance.named.count(node->id);
+            if (namesPins && (first || ImGui::IsItemActivated())) {
                 NamedPins& pins = instance.named[node->id];
                 pins.links = document.links;
                 pins.constants = node->inputs;
