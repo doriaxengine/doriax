@@ -882,6 +882,7 @@ bool parseEntityType(const std::string& typeName, EntityCreationType& type) {
         {"character3d", EntityCreationType::CHARACTER3D},
         {"character2d", EntityCreationType::CHARACTER2D},
         {"cloth3d", EntityCreationType::CLOTH3D},
+        {"vehicle3d", EntityCreationType::VEHICLE3D},
         {"sky", EntityCreationType::SKY},
         {"fog", EntityCreationType::FOG},
         {"sound", EntityCreationType::SOUND},
@@ -2785,6 +2786,7 @@ ActionResult EditorActionExecutor::dispatch(const std::string& name,
     if (name == "remove_component") return removeComponent(arguments);
     if (name == "add_body3d_shape") return addBody3DShape(arguments);
     if (name == "generate_ragdoll_parts") return generateRagdollParts(arguments);
+    if (name == "find_vehicle3d_wheels") return findVehicle3DWheels(arguments);
     if (name == "bind_skin_2d") return bindSkin2D(arguments);
     if (name == "add_ik3d_chain") return addIK3DChain(arguments);
     if (name == "remove_ik3d_chain") return removeIK3DChain(arguments);
@@ -3102,7 +3104,7 @@ ActionResult EditorActionExecutor::inspectComponent(const Json& arguments) {
 
 ActionResult EditorActionExecutor::listComponentTypes() {
     Json components = Json::array();
-    for (int i = static_cast<int>(ComponentType::Transform); i <= static_cast<int>(ComponentType::IK3DComponent); ++i) {
+    for (int i = static_cast<int>(ComponentType::Transform); i <= static_cast<int>(ComponentType::Vehicle3DComponent); ++i) {
         ComponentType type = static_cast<ComponentType>(i);
         std::string name = Catalog::getComponentName(type);
         if (!name.empty()) {
@@ -3540,6 +3542,32 @@ ActionResult EditorActionExecutor::generateRagdollParts(const Json& arguments) {
     }
     return okResult("Generated ragdoll parts through the command history.",
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"ragdoll_added", added}, {"parts", bones}});
+}
+
+ActionResult EditorActionExecutor::findVehicle3DWheels(const Json& arguments) {
+    uint32_t sceneId = resolveSceneId(project, arguments);
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene not found.");
+
+    Scene* scene = sceneProject->scene;
+    Entity entity = resolveEntity(sceneProject, arguments);
+    if (entity == NULL_ENTITY || !scene->findComponent<Transform>(entity)) return failResult("Entity not found, or it has no Transform.");
+
+    const bool vehicleAdded = !scene->findComponent<Vehicle3DComponent>(entity);
+    const bool bodyAdded = !scene->findComponent<Body3DComponent>(entity);
+    auto multiCmd = std::make_unique<MultiPropertyCmd>();
+    if (!ProjectUtils::addVehicle3DCmds(project, sceneId, entity, multiCmd.get())) {
+        return failResult("No wheel was found: they are the meshes under the entity with wheel, tire or tyre in the name. Name them so, or set the axles with set_component_property.");
+    }
+    CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd.release());
+
+    Json axles = Json::array();
+    for (const Vehicle3DAxle& axle : scene->getComponent<Vehicle3DComponent>(entity).axles) {
+        axles.push_back({{"left_wheel", axle.leftWheel}, {"right_wheel", axle.rightWheel}, {"wheel_radius", axle.wheelRadius},
+                         {"wheel_width", axle.wheelWidth}, {"steer_angle", axle.steerAngle}, {"driven", axle.driven}});
+    }
+    return okResult("Found the wheels of the vehicle through the command history.",
+                    Json{{"scene_id", sceneId}, {"entity_id", entity}, {"vehicle_added", vehicleAdded}, {"body_added", bodyAdded}, {"axles", axles}});
 }
 
 ActionResult EditorActionExecutor::addIK3DChain(const Json& arguments) {

@@ -4955,6 +4955,10 @@ YAML::Node editor::Stream::encodeComponents(const Entity entity, const EntityReg
         compNode[Catalog::getComponentName(ComponentType::Ragdoll3DComponent, true)] = encodeRagdoll3DComponent(registry->getComponent<Ragdoll3DComponent>(entity));
     }
 
+    if (signature.test(registry->getComponentId<Vehicle3DComponent>())) {
+        compNode[Catalog::getComponentName(ComponentType::Vehicle3DComponent, true)] = encodeVehicle3DComponent(registry->getComponent<Vehicle3DComponent>(entity));
+    }
+
     if (signature.test(registry->getComponentId<Bone2DComponent>())) {
         compNode[Catalog::getComponentName(ComponentType::Bone2DComponent, true)] = encodeBone2DComponent(registry->getComponent<Bone2DComponent>(entity));
     }
@@ -5622,6 +5626,17 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
             uint64_t flags = Catalog::getChangedUpdateFlags(ComponentType::Ragdoll3DComponent, existing, &ragdoll);
             registry->getComponent<Ragdoll3DComponent>(entity) = ragdoll;
             Catalog::updateEntity(registry, entity, flags);
+        }
+    }
+
+    compName = Catalog::getComponentName(ComponentType::Vehicle3DComponent, true);
+    if (compNode[compName]) {
+        Vehicle3DComponent* existing = registry->findComponent<Vehicle3DComponent>(entity);
+        Vehicle3DComponent vehicle = decodeVehicle3DComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<Vehicle3DComponent>())){
+            registry->addComponent<Vehicle3DComponent>(entity, vehicle);
+        }else{
+            registry->getComponent<Vehicle3DComponent>(entity) = vehicle;
         }
     }
 
@@ -9163,6 +9178,85 @@ Ragdoll3DComponent editor::Stream::decodeRagdoll3DComponent(const YAML::Node& no
     }
 
     return ragdoll;
+}
+
+// ==============================
+// Vehicle3DComponent encode/decode
+// ==============================
+
+YAML::Node editor::Stream::encodeVehicle3DComponent(const Vehicle3DComponent& vehicle) {
+    YAML::Node node;
+
+    node["topSpeed"] = vehicle.topSpeed;
+    node["acceleration"] = vehicle.acceleration;
+    node["braking"] = vehicle.braking;
+    node["gears"] = vehicle.gears;
+    node["grip"] = vehicle.grip;
+    node["steerTime"] = vehicle.steerTime;
+    node["bodyRoll"] = vehicle.bodyRoll;
+    node["assist"] = vehicle.assist;
+
+    YAML::Node axlesNode = YAML::Node(YAML::NodeType::Sequence);
+    for (const Vehicle3DAxle& axle : vehicle.axles) {
+        YAML::Node axleNode;
+        axleNode["leftWheel"] = axle.leftWheel;
+        axleNode["rightWheel"] = axle.rightWheel;
+        axleNode["wheelRadius"] = axle.wheelRadius;
+        axleNode["wheelWidth"] = axle.wheelWidth;
+        axleNode["steerAngle"] = axle.steerAngle;
+        axleNode["driven"] = axle.driven;
+        axleNode["handbrake"] = axle.handbrake;
+        axleNode["grip"] = axle.grip;
+        axleNode["suspensionTravel"] = axle.suspensionTravel;
+        axleNode["suspensionFrequency"] = axle.suspensionFrequency;
+        axleNode["suspensionDamping"] = axle.suspensionDamping;
+        axlesNode.push_back(axleNode);
+    }
+    node["axles"] = axlesNode;
+
+    return node;
+}
+
+Vehicle3DComponent editor::Stream::decodeVehicle3DComponent(const YAML::Node& node, const Vehicle3DComponent* oldVehicle) {
+    Vehicle3DComponent vehicle;
+
+    if (oldVehicle) {
+        vehicle = *oldVehicle;
+        // a restored scene has its wheels back at their rest, and nobody driving
+        vehicle.wheels.clear();
+        vehicle.throttle = vehicle.steering = vehicle.brake = vehicle.handbrake = 0.0f;
+        vehicle.speed = vehicle.steer = vehicle.rpm = vehicle.shiftTime = 0.0f;
+        vehicle.gear = 0;
+    }
+
+    if (node["topSpeed"]) vehicle.topSpeed = node["topSpeed"].as<float>();
+    if (node["acceleration"]) vehicle.acceleration = node["acceleration"].as<float>();
+    if (node["braking"]) vehicle.braking = node["braking"].as<float>();
+    if (node["gears"]) vehicle.gears = node["gears"].as<int>();
+    if (node["grip"]) vehicle.grip = node["grip"].as<float>();
+    if (node["steerTime"]) vehicle.steerTime = node["steerTime"].as<float>();
+    if (node["bodyRoll"]) vehicle.bodyRoll = node["bodyRoll"].as<float>();
+    if (node["assist"]) vehicle.assist = node["assist"].as<float>();
+    if (node["axles"]) {
+        vehicle.axles.clear();
+        for (const auto& axleNode : node["axles"]) {
+            Vehicle3DAxle axle;
+            if (axleNode["leftWheel"]) axle.leftWheel = axleNode["leftWheel"].as<Entity>();
+            if (axleNode["rightWheel"]) axle.rightWheel = axleNode["rightWheel"].as<Entity>();
+            if (axleNode["wheelRadius"]) axle.wheelRadius = axleNode["wheelRadius"].as<float>();
+            if (axleNode["wheelWidth"]) axle.wheelWidth = axleNode["wheelWidth"].as<float>();
+            if (axleNode["steerAngle"]) axle.steerAngle = axleNode["steerAngle"].as<float>();
+            if (axleNode["driven"]) axle.driven = axleNode["driven"].as<bool>();
+            if (axleNode["handbrake"]) axle.handbrake = axleNode["handbrake"].as<bool>();
+            if (axleNode["grip"]) axle.grip = axleNode["grip"].as<float>();
+            if (axleNode["suspensionTravel"]) axle.suspensionTravel = axleNode["suspensionTravel"].as<float>();
+            if (axleNode["suspensionFrequency"]) axle.suspensionFrequency = axleNode["suspensionFrequency"].as<float>();
+            if (axleNode["suspensionDamping"]) axle.suspensionDamping = axleNode["suspensionDamping"].as<float>();
+            vehicle.axles.push_back(axle);
+        }
+    }
+
+    return vehicle;
 }
 
 // ==============================

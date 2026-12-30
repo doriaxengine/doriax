@@ -164,6 +164,9 @@ public:
     static void addTextureCmds(Project* project, uint32_t sceneId, Entity entity, ComponentType component, const std::string& property,
                                const Texture& texture, MultiPropertyCmd* multiCmd, std::function<void()> onValueChanged = nullptr);
 
+    // The axles of the wheels under it, and a body when it has none. False with no wheels
+    static bool addVehicle3DCmds(Project* project, uint32_t sceneId, Entity entity, MultiPropertyCmd* multiCmd);
+
     // The 2D bones under the roots, roots included, parents first
     static std::vector<Entity> getBones2DUnder(Scene* scene, const std::vector<Entity>& roots);
     // Bones bound with no rest pose take the one they have

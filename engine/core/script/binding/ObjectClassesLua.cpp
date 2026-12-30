@@ -56,6 +56,7 @@
 #include "Body3D.h"
 #include "Character3D.h"
 #include "Ragdoll3D.h"
+#include "Vehicle3D.h"
 #include "SoftBody3D.h"
 #include "Joint3D.h"
 #include "Contact3D.h"
@@ -350,6 +351,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("removeSoftBody3D", &Object::removeSoftBody3D)
         .addFunction("getRagdoll3D", &Object::getRagdoll3D)
         .addFunction("removeRagdoll3D", &Object::removeRagdoll3D)
+        .addFunction("getVehicle3D", &Object::getVehicle3D)
+        .addFunction("removeVehicle3D", &Object::removeVehicle3D)
 #endif
         .addFunction("getRay", &Object::getRay)
         .addFunction("getTransform", &Object::getComponent<Transform>)
@@ -2071,6 +2074,49 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("motorDamping", &Ragdoll3D::getMotorDamping, &Ragdoll3D::setMotorDamping)
         .addProperty("motorMaxTorque", &Ragdoll3D::getMotorMaxTorque, &Ragdoll3D::setMotorMaxTorque)
         .addFunction("getRagdoll3DComponent", [] (Ragdoll3D* self) -> Ragdoll3DComponent& { return self->getComponent<Ragdoll3DComponent>(); })
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .deriveClass<Vehicle3D, EntityHandle>("Vehicle3D")
+        .addConstructor <void (Scene*, Entity)> ()
+        .addFunction("findWheels", &Vehicle3D::findWheels)
+        .addFunction("addAxle", &Vehicle3D::addAxle)
+        .addFunction("removeAxle", &Vehicle3D::removeAxle)
+        .addFunction("getNumAxles", &Vehicle3D::getNumAxles)
+        .addFunction("setSteerAngle", &Vehicle3D::setSteerAngle)
+        .addFunction("getSteerAngle", &Vehicle3D::getSteerAngle)
+        .addFunction("setDriven", &Vehicle3D::setDriven)
+        .addFunction("isDriven", &Vehicle3D::isDriven)
+        .addFunction("setHandbraked", &Vehicle3D::setHandbraked)
+        .addFunction("isHandbraked", &Vehicle3D::isHandbraked)
+        .addFunction("setAxleGrip", &Vehicle3D::setAxleGrip)
+        .addFunction("getAxleGrip", &Vehicle3D::getAxleGrip)
+        .addFunction("setWheelSize", &Vehicle3D::setWheelSize)
+        .addFunction("setSuspension", &Vehicle3D::setSuspension)
+        .addProperty("throttle", &Vehicle3D::getThrottle, &Vehicle3D::setThrottle)
+        .addProperty("steering", &Vehicle3D::getSteering, &Vehicle3D::setSteering)
+        .addProperty("brake", &Vehicle3D::getBrake, &Vehicle3D::setBrake)
+        .addProperty("handbrake", &Vehicle3D::getHandbrake, &Vehicle3D::setHandbrake)
+        .addProperty("topSpeed", &Vehicle3D::getTopSpeed, &Vehicle3D::setTopSpeed)
+        .addProperty("acceleration", &Vehicle3D::getAcceleration, &Vehicle3D::setAcceleration)
+        .addProperty("braking", &Vehicle3D::getBraking, &Vehicle3D::setBraking)
+        .addProperty("gears", &Vehicle3D::getGears, &Vehicle3D::setGears)
+        .addProperty("grip", &Vehicle3D::getGrip, &Vehicle3D::setGrip)
+        .addProperty("steerTime", &Vehicle3D::getSteerTime, &Vehicle3D::setSteerTime)
+        .addProperty("bodyRoll", &Vehicle3D::getBodyRoll, &Vehicle3D::setBodyRoll)
+        .addProperty("assist", &Vehicle3D::getAssist, &Vehicle3D::setAssist)
+        .addFunction("getSpeed", &Vehicle3D::getSpeed)
+        .addFunction("getGear", &Vehicle3D::getGear)
+        .addFunction("getRPM", &Vehicle3D::getRPM)
+        .addFunction("isOnGround", &Vehicle3D::isOnGround)
+        .addFunction("getNumWheels", &Vehicle3D::getNumWheels)
+        .addFunction("getWheelEntity", &Vehicle3D::getWheelEntity)
+        .addFunction("isWheelOnGround", &Vehicle3D::isWheelOnGround)
+        .addFunction("getWheelSlip", &Vehicle3D::getWheelSlip)
+        .addFunction("getWheelGroundEntity", &Vehicle3D::getWheelGroundEntity)
+        .addFunction("getWheelContactPosition", &Vehicle3D::getWheelContactPosition)
+        .addFunction("getWheelContactNormal", &Vehicle3D::getWheelContactNormal)
+        .addFunction("getVehicle3DComponent", [] (Vehicle3D* self) -> Vehicle3DComponent& { return self->getComponent<Vehicle3DComponent>(); })
         .endClass();
 
     luabridge::getGlobalNamespace(L)

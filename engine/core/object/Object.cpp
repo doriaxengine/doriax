@@ -345,6 +345,15 @@ void Object::removeSoftBody3D(){
     scene->getSystem<PhysicsSystem>()->removeSoftBody3D(entity);
 }
 
+Vehicle3D Object::getVehicle3D(){
+    scene->getSystem<PhysicsSystem>()->createVehicle3D(entity);
+    return Vehicle3D(scene, entity);
+}
+
+void Object::removeVehicle3D(){
+    scene->getSystem<PhysicsSystem>()->removeVehicle3D(entity);
+}
+
 Ragdoll3D Object::getRagdoll3D(){
     scene->getSystem<PhysicsSystem>()->createRagdoll3D(entity);
     return Ragdoll3D(scene, entity);

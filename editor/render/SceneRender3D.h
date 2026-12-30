@@ -66,6 +66,7 @@ namespace doriax::editor{
         std::map<Entity, Lines*> waterExclusionLines;
         std::map<Entity, Lines*> characterLines;
         std::map<Entity, Lines*> ragdollLines;
+        std::map<Entity, Lines*> vehicleLines;
         std::map<Entity, Lines*> ikLines;
         std::map<Entity, Lines*> softBodyLines;
 
@@ -136,6 +137,8 @@ namespace doriax::editor{
         void createOrUpdateCharacterLines(Entity entity, const Transform& transform, const Character3DComponent& character, bool visible, bool highlighted);
         bool instanciateRagdollLines(Entity entity);
         void createOrUpdateRagdollLines(Entity entity, const Transform& transform, const Ragdoll3DComponent& ragdoll, bool visible, bool highlighted);
+        bool instanciateVehicleLines(Entity entity);
+        void createOrUpdateVehicleLines(Entity entity, const Transform& transform, const Vehicle3DComponent& vehicle, bool visible, bool highlighted);
         bool instanciateIKLines(Entity entity);
         void createOrUpdateIKLines(Entity entity, const Transform& transform, const IK3DComponent& ik, bool visible);
         bool instanciateSoftBodyLines(Entity entity);

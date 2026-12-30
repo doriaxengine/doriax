@@ -28,6 +28,7 @@
 #include "component/Character3DComponent.h"
 #include "component/Ragdoll3DComponent.h"
 #include "component/SoftBody3DComponent.h"
+#include "component/Vehicle3DComponent.h"
 #include "Jolt/Jolt.h"
 #include "Jolt/Core/JobSystemThreadPool.h"
 #include "Jolt/Physics/Body/MotionQuality.h"
@@ -107,6 +108,7 @@ namespace doriax{
 		std::vector<JPH::Ref<JPH::TwoBodyConstraint>> pendingJointDestroy3D;
 		std::vector<JPH::CharacterVirtual*> pendingCharacterDestroy3D;
 		std::vector<JPH::Ragdoll*> pendingRagdollDestroy3D;
+		std::vector<JPH::Ref<JPH::VehicleConstraint>> pendingVehicleDestroy3D;
 		// around filter changes, woken before the next step
 		std::vector<JPH::AABox> pendingWake3D;
 		std::vector<JPH::Ragdoll*> ragdolls3D;
@@ -161,6 +163,10 @@ namespace doriax{
 		void updateCharacter3D(Entity entity, float stepTime);
 		// not built yet, asked again, or failed at another scale
 		bool needsCharacterLoad3D(Entity entity, const Character3DComponent& character);
+
+		void updateVehicle3D(Vehicle3DComponent& vehicle, const Body3DComponent& body, float stepTime);
+		void readVehicle3D(Vehicle3DComponent& vehicle, float stepTime);
+		void updateVehicle3DWheels(Vehicle3DComponent& vehicle, float alpha);
 
 		bool needsSoftBodyLoad3D(Entity entity, const SoftBody3DComponent& softBody);
 		void updateSoftBody3D(Entity entity, SoftBody3DComponent& softBody, float stepTime);
@@ -276,6 +282,8 @@ namespace doriax{
 		void removeCharacter3D(Entity entity);
 		void createSoftBody3D(Entity entity);
 		void removeSoftBody3D(Entity entity);
+		void createVehicle3D(Entity entity);
+		void removeVehicle3D(Entity entity);
 		void createRagdoll3D(Entity entity);
 		void removeRagdoll3D(Entity entity);
 #endif
@@ -327,6 +335,14 @@ namespace doriax{
 		bool setCharacter3DShape(Entity entity, Character3DComponent& character, float height, float radius, bool checkFit);
 		// applies maxSlopeAngle and supportAngle to a built character
 		void updateCharacter3DSupport(Character3DComponent& character);
+
+		// after its Body3D is loaded
+		bool loadVehicle3D(Entity entity);
+		void destroyVehicle3D(Vehicle3DComponent& vehicle);
+		// the entities under it named as wheels, sized by their meshes; the front ones steer
+		static std::vector<Vehicle3DAxle> findVehicle3DAxles(Scene* scene, Entity entity);
+		// a box around it over its axles, as heavy as a car of its size
+		static Shape3D fitVehicle3DBody(Scene* scene, Entity entity, const std::vector<Vehicle3DAxle>& axles);
 
 		bool loadSoftBody3D(Entity entity);
 		// gives the mesh its rest shape back

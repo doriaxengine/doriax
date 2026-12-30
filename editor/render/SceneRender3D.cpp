@@ -364,6 +364,11 @@ void editor::SceneRender3D::clearEntityOverlays(){
     }
     ragdollLines.clear();
 
+    for (auto& pair : vehicleLines) {
+        delete pair.second;
+    }
+    vehicleLines.clear();
+
     for (auto& pair : ikLines) {
         delete pair.second;
     }
@@ -739,6 +744,82 @@ void editor::SceneRender3D::createOrUpdateRagdollLines(Entity entity, const Tran
             line(top + z * r, -top + z * r);
             line(top - z * r, -top - z * r);
         }
+    }
+}
+
+bool editor::SceneRender3D::instanciateVehicleLines(Entity entity){
+    if (vehicleLines.find(entity) == vehicleLines.end()) {
+        ScopedDefaultEntityPool sys(*scene, EntityPool::System);
+        vehicleLines[entity] = new Lines(scene);
+        vehicleLines[entity]->setLayers(EDITOR_LAYER);
+        return true;
+    }
+    return false;
+}
+
+// its wheels and how far they travel, driven ones in amber, and an arrow to the front
+void editor::SceneRender3D::createOrUpdateVehicleLines(Entity entity, const Transform& transform, const Vehicle3DComponent& vehicle, bool visible, bool highlighted){
+    Lines* lines = vehicleLines[entity];
+    lines->clearLines();
+    lines->setVisible(transform.visibleInHierarchy && visible);
+    if (!transform.visibleInHierarchy || !visible) return;
+
+    const float alpha = highlighted ? 1.0f : 0.35f;
+    const Vector4 color(0.2f, 0.95f, 0.95f, alpha);
+    const Vector4 drivenColor(1.0f, 0.75f, 0.2f, alpha);
+    const Vector3 up = transform.worldRotation * Vector3::UNIT_Y;
+    const Vector3 forward = transform.worldRotation * Vector3::UNIT_Z;
+
+    Vector3 front;
+    float reach = -FLT_MAX;
+    float size = 0.0f;
+    for (const Vehicle3DAxle& axle : vehicle.axles) {
+        const float radius = axle.wheelRadius * std::fabs(transform.worldScale.y);
+        const float halfWidth = axle.wheelWidth * std::fabs(transform.worldScale.x) * 0.5f;
+        const Vector4& lineColor = axle.driven ? drivenColor : color;
+        Vector3 middle;
+        float wheels = 0.0f;
+        for (Entity entityWheel : {axle.leftWheel, axle.rightWheel}) {
+            const Transform* wheelTransform = scene->findComponent<Transform>(entityWheel);
+            if (!wheelTransform) continue;
+
+            auto running = std::find_if(vehicle.wheels.begin(), vehicle.wheels.end(), [&](const Vehicle3DWheel& wheel) { return wheel.entity == entityWheel; });
+            const bool runs = running != vehicle.wheels.end();
+            const Vector3 center = wheelTransform->worldPosition;
+            const Vector3 rest = center - up * (runs ? running->lift : 0.0f);
+            const Quaternion turned = transform.worldRotation * Quaternion(Angle::radToDefault(runs ? running->steer : 0.0f), Vector3::UNIT_Y);
+            const Vector3 side = turned * Vector3(halfWidth, 0.0f, 0.0f);
+            auto rim = [&](int i) {
+                const float angle = 2.0f * M_PI * i / 24;
+                return center + turned * Vector3(0.0f, std::sin(angle) * radius, std::cos(angle) * radius);
+            };
+            for (int i = 0; i < 24; i++) {
+                lines->addLine(rim(i) + side, rim(i + 1) + side, lineColor);
+                lines->addLine(rim(i) - side, rim(i + 1) - side, lineColor);
+                if (i % 6 == 0) lines->addLine(rim(i) + side, rim(i) - side, lineColor);
+            }
+            const Vector3 travel = up * axle.suspensionTravel;
+            const Vector3 tick = forward * (radius * 0.15f);
+            lines->addLine(rest - travel, rest + travel, lineColor);
+            lines->addLine(rest + travel - tick, rest + travel + tick, lineColor);
+            lines->addLine(rest - travel - tick, rest - travel + tick, lineColor);
+
+            middle += rest;
+            wheels += 1.0f;
+        }
+        if (wheels > 0.0f && (middle / wheels).dotProduct(forward) > reach) {
+            front = middle / wheels;
+            reach = front.dotProduct(forward);
+            size = radius;
+        }
+    }
+
+    if (size > 0.0f) {
+        const Vector3 tip = front + forward * (size * 4.0f);
+        const Vector3 side = transform.worldRotation * Vector3(size * 0.4f, 0.0f, 0.0f);
+        lines->addLine(front + forward * (size * 1.5f), tip, color);
+        lines->addLine(tip, tip - forward * (size * 0.6f) + side, color);
+        lines->addLine(tip, tip - forward * (size * 0.6f) - side, color);
     }
 }
 
@@ -2280,6 +2361,9 @@ void editor::SceneRender3D::hideAllGizmos(){
     for (auto& pair : ragdollLines) {
         pair.second->setVisible(false);
     }
+    for (auto& pair : vehicleLines) {
+        pair.second->setVisible(false);
+    }
     for (auto& pair : ikLines) {
         pair.second->setVisible(false);
     }
@@ -2421,6 +2505,7 @@ void editor::SceneRender3D::update(std::vector<Entity> selEntities, std::vector<
     std::set<Entity> currentWaterExclusions;
     std::set<Entity> currentCharacters;
     std::set<Entity> currentRagdolls;
+    std::set<Entity> currentVehicles;
     std::set<Entity> currentIKs;
     std::set<Entity> currentSoftBodies;
 
@@ -2511,6 +2596,16 @@ void editor::SceneRender3D::update(std::vector<Entity> selEntities, std::vector<
 
             bool highlighted = isDescendantSelected(entity);
             createOrUpdateRagdollLines(entity, transform, ragdoll, displaySettings.showAllBodies || highlighted, highlighted);
+        }
+
+        if (signature.test(scene->getComponentId<Vehicle3DComponent>()) && signature.test(scene->getComponentId<Transform>())) {
+            currentVehicles.insert(entity);
+            instanciateVehicleLines(entity);
+            Transform& transform = scene->getComponent<Transform>(entity);
+            Vehicle3DComponent& vehicle = scene->getComponent<Vehicle3DComponent>(entity);
+
+            bool highlighted = isDescendantSelected(entity);
+            createOrUpdateVehicleLines(entity, transform, vehicle, displaySettings.showAllBodies || highlighted, highlighted);
         }
 
         if (signature.test(scene->getComponentId<IK3DComponent>()) && signature.test(scene->getComponentId<Transform>())) {
@@ -2749,6 +2844,16 @@ void editor::SceneRender3D::update(std::vector<Entity> selEntities, std::vector<
             itRagdollLines = ragdollLines.erase(itRagdollLines);
         } else {
             ++itRagdollLines;
+        }
+    }
+
+    auto itVehicleLines = vehicleLines.begin();
+    while (itVehicleLines != vehicleLines.end()) {
+        if (currentVehicles.find(itVehicleLines->first) == currentVehicles.end()) {
+            delete itVehicleLines->second;
+            itVehicleLines = vehicleLines.erase(itVehicleLines);
+        } else {
+            ++itVehicleLines;
         }
     }
 

@@ -14463,6 +14463,192 @@ void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProje
     }
 }
 
+void editor::Properties::drawVehicle3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    Scene* scene = sceneProject->scene;
+    Vehicle3DComponent& vehicle = scene->getComponent<Vehicle3DComponent>(entities[0]);
+
+    if (vehicle.vehicle && sceneProject->playState != ScenePlayState::STOPPED){
+        ImGui::Text("%.0f km/h, gear %d, %.0f rpm", vehicle.speed * 3.6f, vehicle.gear, vehicle.rpm);
+    }
+
+    RowSettings settingsSpeed;
+    settingsSpeed.help = "In m/s, 10 is 36 km/h.";
+
+    RowSettings settingsAcceleration;
+    settingsAcceleration.help = "In m/s2, in the first gear. As much as its tires hold.";
+
+    RowSettings settingsBraking;
+    settingsBraking.help = "In m/s2, as much as its tires hold.";
+
+    RowSettings settingsGears;
+    settingsGears.intMin = 1;
+    settingsGears.intMax = 12;
+    settingsGears.help = "It pulls less in each one. With 1 it pulls the same at any speed, as an electric kart.";
+
+    RowSettings settingsGrip;
+    settingsGrip.stepSize = 0.01f;
+    settingsGrip.help = "Friction of its tires on a ground with a friction of 0.2 or more, less slides on it as on ice.";
+
+    RowSettings settingsSteerTime;
+    settingsSteerTime.stepSize = 0.01f;
+    settingsSteerTime.help = "Seconds the wheels take from straight to all the way.";
+
+    RowSettings settingsRoll;
+    settingsRoll.stepSize = 0.01f;
+    settingsRoll.help = "1 leans in the turns as a real one and, without the assist, tips over. 0 stays level.";
+
+    RowSettings settingsAssist;
+    settingsAssist.stepSize = 0.01f;
+    settingsAssist.help = "1 brakes, pulls and turns only as much as the tires hold and doesn't tip over, 0 leaves it all to the driver.";
+
+    beginTable(cpType, getLabelSize("Acceleration"));
+    propertyRow(RowPropertyType::FloatPositive, cpType, "topSpeed", "Top Speed", sceneProject, entities, settingsSpeed);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "acceleration", "Acceleration", sceneProject, entities, settingsAcceleration);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "braking", "Braking", sceneProject, entities, settingsBraking);
+    propertyRow(RowPropertyType::Int, cpType, "gears", "Gears", sceneProject, entities, settingsGears);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "grip", "Grip", sceneProject, entities, settingsGrip);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "steerTime", "Steer Time", sceneProject, entities, settingsSteerTime);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "bodyRoll", "Body Roll", sceneProject, entities, settingsRoll);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "assist", "Assist", sceneProject, entities, settingsAssist);
+    endTable();
+
+    ImGui::SeparatorText("Axles");
+    ImGui::Text("Axles: %zu", vehicle.axles.size());
+
+    const Body3DComponent* body = scene->findComponent<Body3DComponent>(entities[0]);
+    if (!body || body->type == BodyType::STATIC){
+        ImGui::TextDisabled("Needs a dynamic 3D Physics Body on this entity");
+    }
+
+    if (ImGui::Button(ICON_FA_WAND_MAGIC_SPARKLES " Find Wheels")){
+        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        bool found = false;
+        for (Entity entity : entities){
+            found = ProjectUtils::addVehicle3DCmds(project, sceneProject->id, entity, multiCmd) || found;
+        }
+        if (found){
+            editor::Command::seal(multiCmd);
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        }else{
+            delete multiCmd;
+            Backend::getApp().registerAlert("Find Wheels", "No wheel was found: they are the meshes under this entity with wheel, tire or tyre in the name.");
+        }
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Axles for the entities under it with wheel in the name, and a body when it has none");
+    ImGui::SameLine();
+    if (ImGui::Button(ICON_FA_PLUS " Add Axle")){
+        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        for (Entity entity : entities){
+            std::vector<Vehicle3DAxle> axles = scene->getComponent<Vehicle3DComponent>(entity).axles;
+            axles.push_back(Vehicle3DAxle());
+            multiCmd->addPropertyCmd<std::vector<Vehicle3DAxle>>(project, sceneProject->id, entity, cpType, "axles", axles);
+        }
+        editor::Command::seal(multiCmd);
+        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+    }
+
+    size_t numAxles = vehicle.axles.size();
+    for (Entity entity : entities){
+        numAxles = std::min(numAxles, scene->getComponent<Vehicle3DComponent>(entity).axles.size());
+    }
+
+    RowSettings settingsWheel;
+    settingsWheel.help = "An entity under this one, where it rests on flat ground.";
+
+    RowSettings settingsSize;
+    settingsSize.stepSize = 0.01f;
+
+    RowSettings settingsSteer;
+    settingsSteer.stepSize = 1.0f;
+    settingsSteer.format = "%.1f";
+    settingsSteer.help = "In degrees. Below 0 turns the other way, as the back wheels of a forklift.";
+
+    RowSettings settingsHandbrake;
+    settingsHandbrake.help = "Held by the handbrake.";
+
+    RowSettings settingsAxleGrip;
+    settingsAxleGrip.stepSize = 0.01f;
+    settingsAxleGrip.help = "Of the vehicle's. Less at the back drifts.";
+
+    RowSettings settingsTravel;
+    settingsTravel.stepSize = 0.01f;
+    settingsTravel.help = "In m, up and down from where the wheels rest.";
+
+    RowSettings settingsFrequency;
+    settingsFrequency.stepSize = 0.05f;
+    settingsFrequency.help = "In Hz. A soft car is 1.2, a sports car 2.5 and a kart 4.";
+
+    RowSettings settingsDamping;
+    settingsDamping.stepSize = 0.01f;
+    settingsDamping.help = "1 stops the bouncing at once.";
+
+    for (size_t a = 0; a < numAxles; a++){
+        const Vehicle3DAxle& axle = vehicle.axles[a];
+        const std::string key = "axles[" + std::to_string(a) + "]";
+
+        ImGui::PushID((int)a);
+        // AllowOverlap so the trailing trash button can receive clicks
+        const bool open = ImGui::TreeNodeEx("##vehicle_axle",
+            ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_AllowOverlap,
+            "Axle %zu%s%s", a + 1, axle.steerAngle != 0.0f ? ", steers" : "", axle.driven ? ", driven" : "");
+
+        const ImVec2 headerMin = ImGui::GetItemRectMin();
+        const ImVec2 headerMax = ImGui::GetItemRectMax();
+
+        // as tall as the header, so the next row starts below both
+        const float framePadX = ImGui::GetStyle().FramePadding.x / 4.0f;
+        const ImVec2 deleteButtonSize(ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x + framePadX * 2.0f, 0.0f);
+        ImGui::SetCursorScreenPos(ImVec2(
+            headerMax.x - deleteButtonSize.x,
+            headerMin.y + (headerMax.y - headerMin.y - ImGui::GetFrameHeight()) * 0.5f));
+
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(framePadX, ImGui::GetStyle().FramePadding.y));
+        const bool removeClicked = ImGui::Button(ICON_FA_TRASH_CAN "##remove_axle", deleteButtonSize);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove axle");
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(2);
+
+        if (removeClicked){
+            MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+            for (Entity entity : entities){
+                std::vector<Vehicle3DAxle> axles = scene->getComponent<Vehicle3DComponent>(entity).axles;
+                axles.erase(axles.begin() + a);
+                multiCmd->addPropertyCmd<std::vector<Vehicle3DAxle>>(project, sceneProject->id, entity, cpType, "axles", axles);
+            }
+            editor::Command::seal(multiCmd);
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+            if (open) ImGui::TreePop();
+            ImGui::PopID();
+            break;
+        }
+
+        if (open){
+            beginTable(cpType, getLabelSize("Wheel Radius"), "vehicle3d_axle");
+            propertyRow(RowPropertyType::LocalEntity, cpType, key + ".leftWheel", "Left Wheel", sceneProject, entities, settingsWheel);
+            propertyRow(RowPropertyType::LocalEntity, cpType, key + ".rightWheel", "Right Wheel", sceneProject, entities, settingsWheel);
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".wheelRadius", "Wheel Radius", sceneProject, entities, settingsSize);
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".wheelWidth", "Wheel Width", sceneProject, entities, settingsSize);
+            propertyRow(RowPropertyType::Float, cpType, key + ".steerAngle", "Steer Angle", sceneProject, entities, settingsSteer);
+            propertyRow(RowPropertyType::Bool, cpType, key + ".driven", "Driven", sceneProject, entities);
+            propertyRow(RowPropertyType::Bool, cpType, key + ".handbrake", "Handbrake", sceneProject, entities, settingsHandbrake);
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".grip", "Grip", sceneProject, entities, settingsAxleGrip);
+            endTable();
+
+            ImGui::SeparatorText("Suspension");
+            beginTable(cpType, getLabelSize("Wheel Radius"), "vehicle3d_suspension");
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".suspensionTravel", "Travel", sceneProject, entities, settingsTravel);
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".suspensionFrequency", "Frequency", sceneProject, entities, settingsFrequency);
+            propertyRow(RowPropertyType::Float_0_1, cpType, key + ".suspensionDamping", "Damping", sceneProject, entities, settingsDamping);
+            endTable();
+
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+}
+
 void editor::Properties::drawJoint3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     Joint3DComponent& joint = sceneProject->scene->getComponent<Joint3DComponent>(entities[0]);
 
@@ -16695,6 +16881,13 @@ void editor::Properties::show(){
                 [this, sceneProject, entities](ComponentType cpType) {
                     // Add component to all selected entities
                     for (const Entity& entity : entities) {
+                        if (cpType == ComponentType::Vehicle3DComponent) {
+                            MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+                            ProjectUtils::addVehicle3DCmds(project, sceneProject->id, entity, multiCmd);
+                            cmd = multiCmd;
+                            CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                            continue;
+                        }
                         cmd = new AddComponentCmd(project, sceneProject->id, entity, cpType);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                     }
@@ -16953,6 +17146,8 @@ void editor::Properties::show(){
                     drawSoftBody3DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::Ragdoll3DComponent){
                     drawRagdoll3DComponent(cpType, sceneProject, entities);
+                }else if (cpType == ComponentType::Vehicle3DComponent){
+                    drawVehicle3DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::Bone2DComponent){
                     drawBone2DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::IK2DComponent){

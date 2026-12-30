@@ -50,6 +50,10 @@
 #include "Jolt/Physics/Body/BodyActivationListener.h"
 #include "Jolt/Physics/Collision/GroupFilterTable.h"
 
+#include "Jolt/Physics/Vehicle/VehicleCollisionTester.h"
+#include "Jolt/Physics/Vehicle/VehicleConstraint.h"
+#include "Jolt/Physics/Vehicle/WheeledVehicleController.h"
+
 #include "Jolt/Physics/Constraints/FixedConstraint.h"
 #include "Jolt/Physics/Constraints/DistanceConstraint.h"
 #include "Jolt/Physics/Constraints/PointConstraint.h"
@@ -561,6 +565,75 @@ namespace doriax{
 					physicsSystem->onContactPersisted3D(Collider3D(scene, event.character), Collider3D(scene, entity), contact);
 				}
 			}
+		}
+	};
+
+	// what the callbacks of a step need, they run in its threads
+	struct JoltWheelSettings : public JPH::WheelSettingsWV{
+		JPH::Vec3 rest = JPH::Vec3::sZero(); // center in the body
+		float share = 0.0f; // of the vehicle's mass
+		float grip = 1.0f;
+		float driveTorque = 0.0f; // Nm
+	};
+
+	// the ground under a wheel, not the walls and vehicles at its side, higher than its center at rest
+	class JoltWheelCollector : public JPH::CastShapeCollector{
+	public:
+		const JPH::BodyLockInterface& locks;
+		const JPH::Vec3 down;
+		const float center;
+
+		JPH::Body* body = nullptr;
+		JPH::ShapeCastResult hit;
+		bool ground = false;
+
+		JoltWheelCollector(const JPH::BodyLockInterface& locks, JPH::Vec3Arg down, float center): locks(locks), down(down), center(center) { }
+
+		virtual void AddHit(const ResultType& result) override{
+			JPH::Body* other = locks.TryGetBody(result.mBodyID2);
+			if (!other || other->IsSensor() || other->IsSoftBody() || result.mPenetrationAxis.Normalized().Dot(down) < 0.5f){
+				return;
+			}
+			const bool under = result.mContactPointOn2.Dot(down) > center;
+			if (body && (ground != under ? ground : result.GetEarlyOutFraction() >= hit.GetEarlyOutFraction())){
+				return;
+			}
+			body = other;
+			hit = result;
+			ground = under;
+			if (ground){
+				UpdateEarlyOutFraction(result.GetEarlyOutFraction());
+			}
+		}
+	};
+
+	class JoltWheelTester : public JPH::VehicleCollisionTesterCastCylinder{
+	public:
+		using JPH::VehicleCollisionTesterCastCylinder::VehicleCollisionTesterCastCylinder;
+
+		virtual bool Collide(JPH::PhysicsSystem& inPhysicsSystem, const JPH::VehicleConstraint& inVehicleConstraint, JPH::uint inWheelIndex, JPH::RVec3Arg inOrigin, JPH::Vec3Arg inDirection, const JPH::BodyID& inVehicleBodyID, JPH::Body*& outBody, JPH::SubShapeID& outSubShapeID, JPH::RVec3& outContactPosition, JPH::Vec3& outContactNormal, float& outSuspensionLength) const override{
+			const JoltWheelSettings& wheel = *static_cast<const JoltWheelSettings*>(inVehicleConstraint.GetWheel(inWheelIndex)->GetSettings());
+			const float halfWidth = 0.5f * wheel.mWidth;
+			JPH::CylinderShape cylinder(halfWidth, wheel.mRadius, 0.5f * std::min(halfWidth, wheel.mRadius));
+			cylinder.SetEmbedded();
+			JPH::RMat44 start = inVehicleConstraint.GetWheelWorldTransform(inWheelIndex, JPH::Vec3::sAxisY(), JPH::Vec3::sAxisX());
+			start.SetTranslation(inOrigin);
+
+			JPH::ShapeCastSettings settings;
+			settings.mUseShrunkenShapeAndConvexRadius = true;
+			settings.mReturnDeepestPoint = true;
+			JoltWheelCollector collector(inPhysicsSystem.GetBodyLockInterfaceNoLock(), inDirection, wheel.mPosition.GetY() - wheel.rest.GetY());
+			inPhysicsSystem.GetNarrowPhaseQueryNoLock().CastShape(JPH::RShapeCast(&cylinder, JPH::Vec3::sOne(), start, inDirection * wheel.mSuspensionMaxLength), settings, inOrigin, collector,
+				inPhysicsSystem.GetDefaultBroadPhaseLayerFilter(GetObjectLayer()), inPhysicsSystem.GetDefaultLayerFilter(GetObjectLayer()), JPH::IgnoreSingleBodyFilter(inVehicleBodyID));
+			if (!collector.body){
+				return false;
+			}
+			outBody = collector.body;
+			outSubShapeID = collector.hit.mSubShapeID2;
+			outContactPosition = inOrigin + collector.hit.mContactPointOn2;
+			outContactNormal = -collector.hit.mPenetrationAxis.Normalized();
+			outSuspensionLength = wheel.mSuspensionMaxLength * collector.hit.mFraction;
+			return true;
 		}
 	};
 

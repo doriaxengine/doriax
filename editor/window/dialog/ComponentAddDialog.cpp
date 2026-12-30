@@ -70,7 +70,8 @@ void ComponentAddDialog::initializeCategories() {
             {ComponentType::Character3DComponent, ICON_FA_PERSON_WALKING, "3D Character", "Walks on ground, ramps and steps", ImVec4(0.9f, 0.55f, 0.35f, 1.0f)},
             {ComponentType::SoftBody3DComponent, ICON_FA_SHIRT, "3D Soft Body", "Cloth or squishy body from the mesh", ImVec4(0.85f, 0.45f, 0.6f, 1.0f)},
             {ComponentType::Ragdoll3DComponent, ICON_FA_PERSON_FALLING, "3D Ragdoll", "Bodies on the bones of a model", ImVec4(0.9f, 0.5f, 0.3f, 1.0f)},
-            {ComponentType::Ragdoll2DComponent, ICON_FA_PERSON_FALLING, "2D Ragdoll", "Bodies on the 2D bones under it", ImVec4(0.85f, 0.45f, 0.3f, 1.0f)}
+            {ComponentType::Ragdoll2DComponent, ICON_FA_PERSON_FALLING, "2D Ragdoll", "Bodies on the 2D bones under it", ImVec4(0.85f, 0.45f, 0.3f, 1.0f)},
+            {ComponentType::Vehicle3DComponent, ICON_FA_CAR_SIDE, "3D Vehicle", "Drives a body on the wheels under it", ImVec4(0.9f, 0.45f, 0.3f, 1.0f)}
         }},
         {"2D Skeleton", ICON_FA_BONE, ImVec4(0.85f, 0.8f, 0.6f, 1.0f), {
             {ComponentType::Bone2DComponent, ICON_FA_BONE, "2D Bone", "A bone of a 2D skeleton", ImVec4(0.85f, 0.8f, 0.6f, 1.0f)},

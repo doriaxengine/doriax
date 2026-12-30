@@ -868,6 +868,18 @@ namespace {
         makeFastProperty<Ragdoll3DComponent, std::vector<Ragdoll3DPart>, &Ragdoll3DComponent::parts>("parts", PropertyType::Custom, UpdateFlags_Ragdoll3D),
     };
 
+    static const FastPropertyDescriptor kVehicle3DProperties[] = {
+        makeFastProperty<Vehicle3DComponent, std::vector<Vehicle3DAxle>, &Vehicle3DComponent::axles>("axles", PropertyType::Custom, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::topSpeed>("topSpeed", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::acceleration>("acceleration", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::braking>("braking", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, int, &Vehicle3DComponent::gears>("gears", PropertyType::Int, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::grip>("grip", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::steerTime>("steerTime", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::bodyRoll>("bodyRoll", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::assist>("assist", PropertyType::Float, UpdateFlags_None)
+    };
+
     static const FastPropertyDescriptor kBone2DProperties[] = {
         makeFastProperty<Bone2DComponent, float, &Bone2DComponent::length>("length", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<Bone2DComponent, Vector3, &Bone2DComponent::restPosition>("restPosition", PropertyType::Vector3, UpdateFlags_Skin2D),
@@ -2525,6 +2537,48 @@ namespace {
         return resolveRagdoll3DPartProperty(comp->parts[partIndex], propertyName.substr(pos + 1));
     }
 
+    // a field of one axle, as "axles[0].grip"
+    PropertyData resolveVehicle3DAxleProperty(Vehicle3DAxle& axle, const std::string& field) {
+        static Vehicle3DAxle def;
+        if (field == "leftWheel") return {PropertyType::Entity, UpdateFlags_None, (void*)&def.leftWheel, (void*)&axle.leftWheel};
+        if (field == "rightWheel") return {PropertyType::Entity, UpdateFlags_None, (void*)&def.rightWheel, (void*)&axle.rightWheel};
+        if (field == "wheelRadius") return {PropertyType::Float, UpdateFlags_None, (void*)&def.wheelRadius, (void*)&axle.wheelRadius};
+        if (field == "wheelWidth") return {PropertyType::Float, UpdateFlags_None, (void*)&def.wheelWidth, (void*)&axle.wheelWidth};
+        if (field == "steerAngle") return {PropertyType::Float, UpdateFlags_None, (void*)&def.steerAngle, (void*)&axle.steerAngle};
+        if (field == "driven") return {PropertyType::Bool, UpdateFlags_None, (void*)&def.driven, (void*)&axle.driven};
+        if (field == "handbrake") return {PropertyType::Bool, UpdateFlags_None, (void*)&def.handbrake, (void*)&axle.handbrake};
+        if (field == "grip") return {PropertyType::Float, UpdateFlags_None, (void*)&def.grip, (void*)&axle.grip};
+        if (field == "suspensionTravel") return {PropertyType::Float, UpdateFlags_None, (void*)&def.suspensionTravel, (void*)&axle.suspensionTravel};
+        if (field == "suspensionFrequency") return {PropertyType::Float, UpdateFlags_None, (void*)&def.suspensionFrequency, (void*)&axle.suspensionFrequency};
+        if (field == "suspensionDamping") return {PropertyType::Float, UpdateFlags_None, (void*)&def.suspensionDamping, (void*)&axle.suspensionDamping};
+        return PropertyData();
+    }
+
+    PropertyData resolveVehicle3DPropertyFast(void* compRef, const std::string& propertyName) {
+        Vehicle3DComponent* comp = static_cast<Vehicle3DComponent*>(compRef);
+        if (!comp) {
+            return PropertyData();
+        }
+
+        constexpr const char* axlePrefix = "axles[";
+        if (propertyName.compare(0, 6, axlePrefix) != 0) {
+            return resolveDirectProperties(comp, propertyName, kVehicle3DProperties);
+        }
+
+        size_t pos = 6;
+        size_t axleIndex = 0;
+        if (!parseIndex(propertyName, pos, axleIndex) || pos >= propertyName.size() || propertyName[pos] != ']' || axleIndex >= comp->axles.size()) {
+            return PropertyData();
+        }
+
+        pos++;
+        if (pos >= propertyName.size() || propertyName[pos] != '.') {
+            return PropertyData();
+        }
+
+        return resolveVehicle3DAxleProperty(comp->axles[axleIndex], propertyName.substr(pos + 1));
+    }
+
     PropertyData resolveKeyframeTracksPropertyFast(void* comp, const std::string& propertyName) {
         KeyframeTracksComponent* trackComp = static_cast<KeyframeTracksComponent*>(comp);
         if (!trackComp) return PropertyData();
@@ -3246,6 +3300,26 @@ namespace {
         }
     }
 
+    void enumerateVehicle3DProperties(void* compRef, std::map<std::string, PropertyData>& ps) {
+        enumerateFromDescriptors(compRef, ps, kVehicle3DProperties);
+
+        Vehicle3DComponent* comp = static_cast<Vehicle3DComponent*>(compRef);
+        static Vehicle3DAxle def;
+        const char* fields[] = {"leftWheel", "rightWheel", "wheelRadius", "wheelWidth", "steerAngle", "driven", "handbrake",
+            "grip", "suspensionTravel", "suspensionFrequency", "suspensionDamping"};
+        for (size_t a = 0; a < (comp ? comp->axles.size() : 1); a++) {
+            const std::string prefix = "axles[" + (comp ? std::to_string(a) : std::string()) + "]";
+            Vehicle3DAxle& axle = comp ? comp->axles[a] : def;
+            for (const char* field : fields) {
+                PropertyData data = resolveVehicle3DAxleProperty(axle, field);
+                if (!comp) {
+                    data.ref = nullptr;
+                }
+                ps[prefix + "." + field] = data;
+            }
+        }
+    }
+
     void enumerateJoint3DProperties(void* compRef, std::map<std::string, PropertyData>& ps) {
         Joint3DComponent* comp = static_cast<Joint3DComponent*>(compRef);
         Joint3DComponent& def = getDefaultComponent<Joint3DComponent>();
@@ -3944,6 +4018,7 @@ namespace {
         {ComponentType::Character2DComponent, &findComponentPtr<Character2DComponent>, &resolveCharacter2DPropertyFast, &enumerateCharacter2DProperties},
         {ComponentType::SoftBody3DComponent, &findComponentPtr<SoftBody3DComponent>, &resolveSoftBody3DPropertyFast, &enumerateSoftBody3DProperties},
         {ComponentType::Ragdoll3DComponent, &findComponentPtr<Ragdoll3DComponent>, &resolveRagdoll3DPropertyFast, &enumerateRagdoll3DProperties},
+        {ComponentType::Vehicle3DComponent, &findComponentPtr<Vehicle3DComponent>, &resolveVehicle3DPropertyFast, &enumerateVehicle3DProperties},
         {ComponentType::Bone2DComponent, &findComponentPtr<Bone2DComponent>, &resolveBone2DPropertyFast, &enumerateBone2DProperties},
         {ComponentType::IK2DComponent, &findComponentPtr<IK2DComponent>, &resolveIK2DPropertyFast, &enumerateIK2DProperties},
         {ComponentType::Ragdoll2DComponent, &findComponentPtr<Ragdoll2DComponent>, &resolveRagdoll2DPropertyFast, &enumerateRagdoll2DProperties},
@@ -4095,6 +4170,8 @@ std::string editor::Catalog::getComponentName(ComponentType component, bool remo
         name = "SoftBody3DComponent";
     }else if(component == ComponentType::Ragdoll3DComponent){
         name = "Ragdoll3DComponent";
+    }else if(component == ComponentType::Vehicle3DComponent){
+        name = "Vehicle3DComponent";
     }else if(component == ComponentType::Bone2DComponent){
         name = "Bone2DComponent";
     }else if(component == ComponentType::IK2DComponent){
@@ -4250,6 +4327,8 @@ ComponentId editor::Catalog::getComponentId(const EntityRegistry* registry, Comp
             return registry->getComponentId<SoftBody3DComponent>();
         case ComponentType::Ragdoll3DComponent:
             return registry->getComponentId<Ragdoll3DComponent>();
+        case ComponentType::Vehicle3DComponent:
+            return registry->getComponentId<Vehicle3DComponent>();
         case ComponentType::Bone2DComponent:
             return registry->getComponentId<Bone2DComponent>();
         case ComponentType::IK2DComponent:
@@ -4382,6 +4461,8 @@ editor::ComponentType editor::Catalog::getComponentType(const std::string& compo
         return ComponentType::SoftBody3DComponent;
     }else if(normalizedName == "ragdoll3d"){
         return ComponentType::Ragdoll3DComponent;
+    }else if(normalizedName == "vehicle3d"){
+        return ComponentType::Vehicle3DComponent;
     }else if(normalizedName == "bone2d"){
         return ComponentType::Bone2DComponent;
     }else if(normalizedName == "ik2d"){
@@ -4591,6 +4672,9 @@ std::vector<editor::ComponentType> editor::Catalog::findComponents(EntityRegistr
     }
     if (registry->findComponent<Ragdoll3DComponent>(entity)){
         ret.push_back(ComponentType::Ragdoll3DComponent);
+    }
+    if (registry->findComponent<Vehicle3DComponent>(entity)){
+        ret.push_back(ComponentType::Vehicle3DComponent);
     }
     if (registry->findComponent<Bone2DComponent>(entity)){
         ret.push_back(ComponentType::Bone2DComponent);
@@ -5535,6 +5619,11 @@ void editor::Catalog::copyComponent(EntityRegistry* sourceRegistry, Entity sourc
                 Stream::encodeRagdoll3DComponent(sourceRegistry->getComponent<Ragdoll3DComponent>(sourceEntity)));
             break;
 
+        case ComponentType::Vehicle3DComponent:
+            decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeVehicle3DComponent,
+                Stream::encodeVehicle3DComponent(sourceRegistry->getComponent<Vehicle3DComponent>(sourceEntity)));
+            break;
+
         case ComponentType::Bone2DComponent:
             decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeBone2DComponent,
                 Stream::encodeBone2DComponent(sourceRegistry->getComponent<Bone2DComponent>(sourceEntity)));
@@ -5880,6 +5969,10 @@ bool editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                     *target = *source;
                     for (IK3DChain& chain : *target) chain.entity = NULL_ENTITY;
                 }
+            } else if (compType == ComponentType::Vehicle3DComponent && property == "axles") {
+                auto* source = Catalog::getPropertyRef<std::vector<Vehicle3DAxle>>(sourceRegistry, sourceEntity, compType, property);
+                auto* target = Catalog::getPropertyRef<std::vector<Vehicle3DAxle>>(targetRegistry, targetEntity, compType, property);
+                if (source && target) *target = *source;
             } else if (compType == ComponentType::Ragdoll2DComponent && property == "parts") {
                 auto* source = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(targetRegistry, targetEntity, compType, property);

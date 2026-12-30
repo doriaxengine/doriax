@@ -86,6 +86,7 @@
 #include "component/SkinComponent.h"
 #include "component/SkyComponent.h"
 #include "component/SoftBody3DComponent.h"
+#include "component/Vehicle3DComponent.h"
 #include "component/WaterComponent.h"
 #include "component/WaterExclusionComponent.h"
 #include "component/NetworkComponent.h"
@@ -166,6 +167,7 @@
 #include "object/physics/Joint3D.h"
 #include "object/physics/Ragdoll3D.h"
 #include "object/physics/SoftBody3D.h"
+#include "object/physics/Vehicle3D.h"
 #endif
 #include "object/Shape.h"
 #include "object/Sprite.h"

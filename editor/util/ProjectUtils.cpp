@@ -60,12 +60,14 @@
 #include "component/Body2DComponent.h"
 #include "subsystem/UISystem.h"
 #include "subsystem/MeshSystem.h"
+#include "subsystem/PhysicsSystem.h"
 #include "component/Body3DComponent.h"
 #include "component/Joint2DComponent.h"
 #include "component/Joint3DComponent.h"
 
 #include "component/TilemapComponent.h"
 #include "component/InstancedMeshComponent.h"
+#include "command/type/AddComponentCmd.h"
 #include "command/type/MultiPropertyCmd.h"
 #include "command/type/PropertyCmd.h"
 
@@ -1861,6 +1863,13 @@ void editor::ProjectUtils::addEntityComponent(EntityRegistry* registry, Entity e
                 registry->addComponent<Ragdoll3DComponent>(entity, Stream::decodeRagdoll3DComponent(componentNode));
             }
             break;
+        case ComponentType::Vehicle3DComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<Vehicle3DComponent>(entity, {});
+            }else{
+                registry->addComponent<Vehicle3DComponent>(entity, Stream::decodeVehicle3DComponent(componentNode));
+            }
+            break;
         case ComponentType::KeyframeTracksComponent:
             if (!componentNode.IsDefined() || componentNode.IsNull()){
                 registry->addComponent<KeyframeTracksComponent>(entity, {});
@@ -2150,6 +2159,26 @@ std::vector<Entity> editor::ProjectUtils::getBones2DUnder(Scene* scene, const st
         }
     }
     return bones;
+}
+
+bool editor::ProjectUtils::addVehicle3DCmds(Project* project, uint32_t sceneId, Entity entity, MultiPropertyCmd* multiCmd) {
+    Scene* scene = project->getScene(sceneId)->scene;
+    const std::vector<Vehicle3DAxle> axles = PhysicsSystem::findVehicle3DAxles(scene, entity);
+
+    if (!scene->findComponent<Vehicle3DComponent>(entity)) {
+        multiCmd->addCommand(std::make_unique<AddComponentCmd>(project, sceneId, entity, ComponentType::Vehicle3DComponent));
+    }
+    if (!axles.empty()) {
+        multiCmd->addPropertyCmd<std::vector<Vehicle3DAxle>>(project, sceneId, entity, ComponentType::Vehicle3DComponent, "axles", axles);
+    }
+    if (!scene->findComponent<Body3DComponent>(entity)) {
+        multiCmd->addCommand(std::make_unique<AddComponentCmd>(project, sceneId, entity, ComponentType::Body3DComponent));
+        multiCmd->addPropertyCmd<BodyType>(project, sceneId, entity, ComponentType::Body3DComponent, "type", BodyType::DYNAMIC);
+        multiCmd->addPropertyCmd<Shape3D>(project, sceneId, entity, ComponentType::Body3DComponent, "shapes[0]", PhysicsSystem::fitVehicle3DBody(scene, entity, axles));
+        multiCmd->addPropertyCmd<size_t>(project, sceneId, entity, ComponentType::Body3DComponent, "numShapes", 1);
+    }
+
+    return !axles.empty();
 }
 
 void editor::ProjectUtils::addMissingBone2DRests(Project* project, uint32_t sceneId, Entity skeleton, MultiPropertyCmd* multiCmd) {
@@ -2490,6 +2519,12 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
                 oldComponent = Stream::encodeRagdoll3DComponent(registry->getComponent<Ragdoll3DComponent>(entity));
             }
             registry->removeComponent<Ragdoll3DComponent>(entity);
+            break;
+        case ComponentType::Vehicle3DComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeVehicle3DComponent(registry->getComponent<Vehicle3DComponent>(entity));
+            }
+            registry->removeComponent<Vehicle3DComponent>(entity);
             break;
         case ComponentType::KeyframeTracksComponent:
             if (encodeComponent){
@@ -3237,6 +3272,7 @@ editor::ProjectUtils::EntityClassInfo editor::ProjectUtils::getEntityClassInfo(S
     if (signature.test(scene->getComponentId<WaterExclusionComponent>())) return objectClass("WaterExclusion");
     if (signature.test(scene->getComponentId<Body2DComponent>()))      return handleClass("Body2D");
     if (signature.test(scene->getComponentId<Character2DComponent>())) return handleClass("Character2D");
+    if (signature.test(scene->getComponentId<Vehicle3DComponent>())) return handleClass("Vehicle3D");
     if (signature.test(scene->getComponentId<Body3DComponent>()))      return handleClass("Body3D");
     if (signature.test(scene->getComponentId<Character3DComponent>())) return handleClass("Character3D");
     if (signature.test(scene->getComponentId<SoftBody3DComponent>())) return handleClass("SoftBody3D");

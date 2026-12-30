@@ -66,6 +66,7 @@ private:
     ActionResult removeComponent(const Json& arguments);
     ActionResult addBody3DShape(const Json& arguments);
     ActionResult generateRagdollParts(const Json& arguments);
+    ActionResult findVehicle3DWheels(const Json& arguments);
     ActionResult bindSkin2D(const Json& arguments);
     ActionResult addIK3DChain(const Json& arguments);
     ActionResult removeIK3DChain(const Json& arguments);

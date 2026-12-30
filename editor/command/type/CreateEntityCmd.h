@@ -75,7 +75,8 @@ namespace doriax::editor{
         WATER_EXCLUSION,
         CHARACTER3D,
         CLOTH3D,
-        CHARACTER2D
+        CHARACTER2D,
+        VEHICLE3D
     };
 
     class CreateEntityCmd: public Command{

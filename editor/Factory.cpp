@@ -2595,6 +2595,41 @@ std::string editor::Factory::createRagdoll3DComponent(int indentSpaces, EntityRe
     return code.str();
 }
 
+std::string editor::Factory::createVehicle3DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
+    if (!scene->findComponent<Vehicle3DComponent>(entity)) return "";
+    Vehicle3DComponent& vehicle = scene->getComponent<Vehicle3DComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "Vehicle3DComponent vehicle3d;\n";
+    code << ind << "vehicle3d.topSpeed = " << formatFloat(vehicle.topSpeed) << ";\n";
+    code << ind << "vehicle3d.acceleration = " << formatFloat(vehicle.acceleration) << ";\n";
+    code << ind << "vehicle3d.braking = " << formatFloat(vehicle.braking) << ";\n";
+    code << ind << "vehicle3d.gears = " << formatInt(vehicle.gears) << ";\n";
+    code << ind << "vehicle3d.grip = " << formatFloat(vehicle.grip) << ";\n";
+    code << ind << "vehicle3d.steerTime = " << formatFloat(vehicle.steerTime) << ";\n";
+    code << ind << "vehicle3d.bodyRoll = " << formatFloat(vehicle.bodyRoll) << ";\n";
+    code << ind << "vehicle3d.assist = " << formatFloat(vehicle.assist) << ";\n";
+    for (const Vehicle3DAxle& axle : vehicle.axles) {
+        code << ind << "{\n";
+        code << ind << "    Vehicle3DAxle axle;\n";
+        code << ind << "    axle.leftWheel = " << formatEntity(axle.leftWheel, entityVarNames) << ";\n";
+        code << ind << "    axle.rightWheel = " << formatEntity(axle.rightWheel, entityVarNames) << ";\n";
+        code << ind << "    axle.wheelRadius = " << formatFloat(axle.wheelRadius) << ";\n";
+        code << ind << "    axle.wheelWidth = " << formatFloat(axle.wheelWidth) << ";\n";
+        code << ind << "    axle.steerAngle = " << formatFloat(axle.steerAngle) << ";\n";
+        code << ind << "    axle.driven = " << formatBool(axle.driven) << ";\n";
+        code << ind << "    axle.handbrake = " << formatBool(axle.handbrake) << ";\n";
+        code << ind << "    axle.grip = " << formatFloat(axle.grip) << ";\n";
+        code << ind << "    axle.suspensionTravel = " << formatFloat(axle.suspensionTravel) << ";\n";
+        code << ind << "    axle.suspensionFrequency = " << formatFloat(axle.suspensionFrequency) << ";\n";
+        code << ind << "    axle.suspensionDamping = " << formatFloat(axle.suspensionDamping) << ";\n";
+        code << ind << "    vehicle3d.axles.push_back(axle);\n";
+        code << ind << "}\n";
+    }
+    addComponentCode(code, ind, sceneName, entityName, entity, "Vehicle3DComponent", "vehicle3d", assignExisting);
+    return code.str();
+}
+
 std::string editor::Factory::createActionComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
     if (!scene->findComponent<ActionComponent>(entity)) return "";
     ActionComponent& action = scene->getComponent<ActionComponent>(entity);
@@ -3018,6 +3053,7 @@ std::string editor::Factory::createComponent(int indentSpaces, EntityRegistry* s
         case ComponentType::Character2DComponent: return guardPhysicsCode(createCharacter2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_2D");
         case ComponentType::SoftBody3DComponent: return guardPhysicsCode(createSoftBody3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
         case ComponentType::Ragdoll3DComponent: return guardPhysicsCode(createRagdoll3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
+        case ComponentType::Vehicle3DComponent: return guardPhysicsCode(createVehicle3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames), "DORIAX_PHYSICS_3D");
         case ComponentType::Bone2DComponent: return createBone2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting);
         case ComponentType::IK2DComponent: return createIK2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::Ragdoll2DComponent: return guardPhysicsCode(createRagdoll2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_2D");

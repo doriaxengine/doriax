@@ -76,6 +76,7 @@
 #include "component/Joint3DComponent.h"
 #include "component/Character3DComponent.h"
 #include "component/Ragdoll3DComponent.h"
+#include "component/Vehicle3DComponent.h"
 #include "component/SoftBody3DComponent.h"
 
 using namespace doriax;
@@ -1791,6 +1792,39 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("influence", &Ragdoll3DComponent::influence, &Ragdoll3DComponent::influence)
         .addProperty("needReloadRagdoll", &Ragdoll3DComponent::needReloadRagdoll, &Ragdoll3DComponent::needReloadRagdoll)
         .addProperty("needUpdateMode", &Ragdoll3DComponent::needUpdateMode, &Ragdoll3DComponent::needUpdateMode)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<Vehicle3DAxle>("Vehicle3DAxle")
+        .addConstructor <void (*) ()> ()
+        .addProperty("leftWheel", &Vehicle3DAxle::leftWheel, &Vehicle3DAxle::leftWheel)
+        .addProperty("rightWheel", &Vehicle3DAxle::rightWheel, &Vehicle3DAxle::rightWheel)
+        .addProperty("wheelRadius", &Vehicle3DAxle::wheelRadius, &Vehicle3DAxle::wheelRadius)
+        .addProperty("wheelWidth", &Vehicle3DAxle::wheelWidth, &Vehicle3DAxle::wheelWidth)
+        .addProperty("steerAngle", &Vehicle3DAxle::steerAngle, &Vehicle3DAxle::steerAngle)
+        .addProperty("driven", &Vehicle3DAxle::driven, &Vehicle3DAxle::driven)
+        .addProperty("handbrake", &Vehicle3DAxle::handbrake, &Vehicle3DAxle::handbrake)
+        .addProperty("grip", &Vehicle3DAxle::grip, &Vehicle3DAxle::grip)
+        .addProperty("suspensionTravel", &Vehicle3DAxle::suspensionTravel, &Vehicle3DAxle::suspensionTravel)
+        .addProperty("suspensionFrequency", &Vehicle3DAxle::suspensionFrequency, &Vehicle3DAxle::suspensionFrequency)
+        .addProperty("suspensionDamping", &Vehicle3DAxle::suspensionDamping, &Vehicle3DAxle::suspensionDamping)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<Vehicle3DComponent>("Vehicle3DComponent")
+        .addProperty("axles", &Vehicle3DComponent::axles, &Vehicle3DComponent::axles)
+        .addProperty("topSpeed", &Vehicle3DComponent::topSpeed, &Vehicle3DComponent::topSpeed)
+        .addProperty("acceleration", &Vehicle3DComponent::acceleration, &Vehicle3DComponent::acceleration)
+        .addProperty("braking", &Vehicle3DComponent::braking, &Vehicle3DComponent::braking)
+        .addProperty("gears", &Vehicle3DComponent::gears, &Vehicle3DComponent::gears)
+        .addProperty("grip", &Vehicle3DComponent::grip, &Vehicle3DComponent::grip)
+        .addProperty("steerTime", &Vehicle3DComponent::steerTime, &Vehicle3DComponent::steerTime)
+        .addProperty("bodyRoll", &Vehicle3DComponent::bodyRoll, &Vehicle3DComponent::bodyRoll)
+        .addProperty("assist", &Vehicle3DComponent::assist, &Vehicle3DComponent::assist)
+        .addProperty("throttle", &Vehicle3DComponent::throttle, &Vehicle3DComponent::throttle)
+        .addProperty("steering", &Vehicle3DComponent::steering, &Vehicle3DComponent::steering)
+        .addProperty("brake", &Vehicle3DComponent::brake, &Vehicle3DComponent::brake)
+        .addProperty("handbrake", &Vehicle3DComponent::handbrake, &Vehicle3DComponent::handbrake)
         .endClass();
 #endif
 

@@ -153,7 +153,8 @@ namespace doriax::editor{
         Skin2DComponent,
         IK3DComponent,
         ScrollViewComponent,
-        Character2DComponent
+        Character2DComponent,
+        Vehicle3DComponent
     };
 
     // a bit per ComponentType, as a bundle instance overrides them

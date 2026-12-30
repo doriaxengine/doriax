@@ -111,6 +111,7 @@ EntityRegistry::EntityRegistry() {
     registerMovable<Joint3DComponent>(*this);
     registerMovable<Character3DComponent>(*this);
     registerMovable<SoftBody3DComponent>(*this);
+    registerMovable<Vehicle3DComponent>(*this);
     registerMovable<Ragdoll3DComponent>(*this);
 #endif
     registerMovable<InstancedMeshComponent>(*this);

@@ -327,6 +327,43 @@ namespace {
         return false;
     }
 
+    // slip over speed where a tire holds the most, and what is left when it only slides
+    constexpr float TIRE_PEAK_SLIP = 0.12f;
+    constexpr float TIRE_SLIDING_GRIP = 0.85f;
+    constexpr float GEAR_STEP = 1.38f;
+    constexpr float GEAR_SHIFT_TIME = 0.15f; // s
+    constexpr float ENGINE_IDLE_RPM = 1000.0f;
+    constexpr float ENGINE_MAX_RPM = 6000.0f;
+    constexpr float COASTING = 0.5f; // m/s2
+    constexpr float BUMP_STOP = 8.0f; // times stiffer, a travel past the end
+    constexpr float VEHICLE_YAW_ASSIST = 4.0f; // 1/s
+    constexpr float VEHICLE_SLIDE_ASSIST = 5.0f; // 1/s
+
+    float vehicle3DWheelRadius(const Vehicle3DComponent& vehicle, const Vehicle3DWheel& wheel, const Body3DComponent& body){
+        return std::max(vehicle.axles[wheel.axle].wheelRadius * std::fabs(body.loadedScale.y), 0.01f);
+    }
+
+    // a destroyed one, or one moved out of the vehicle, is off its axle
+    bool hasVehicleWheel(Scene* scene, Entity entity, Entity wheel){
+        return wheel != NULL_ENTITY && scene->findComponent<Transform>(wheel) && scene->isParentOf(entity, wheel);
+    }
+
+    bool vehicleWheelsChanged(Scene* scene, Entity entity, const Vehicle3DComponent& vehicle){
+        size_t wheels = 0;
+        for (size_t a = 0; a < vehicle.axles.size(); a++){
+            for (Entity wheel : {vehicle.axles[a].leftWheel, vehicle.axles[a].rightWheel}){
+                if (!hasVehicleWheel(scene, entity, wheel)){
+                    continue;
+                }
+                if (wheels >= vehicle.wheels.size() || vehicle.wheels[wheels].entity != wheel || vehicle.wheels[wheels].axle != a){
+                    return true;
+                }
+                wheels++;
+            }
+        }
+        return wheels != vehicle.wheels.size();
+    }
+
     JPH::Vec3 toJoltVector(const Vector3& vector){
         return JPH::Vec3(vector.x, vector.y, vector.z);
     }
@@ -1344,6 +1381,12 @@ void PhysicsSystem::flushPendingDestroys3D(){
         world3D.RemoveConstraint(constraint);
     }
     pendingJointDestroy3D.clear();
+
+    for (const JPH::Ref<JPH::VehicleConstraint>& vehicle : pendingVehicleDestroy3D){
+        world3D.RemoveStepListener(vehicle);
+        world3D.RemoveConstraint(vehicle);
+    }
+    pendingVehicleDestroy3D.clear();
 
     JPH::BodyInterface& body_interface = getBodyInterface3D();
     for (const JPH::BodyID& bodyId : pendingBodyDestroy3D){
@@ -3164,6 +3207,19 @@ void PhysicsSystem::removeCharacter3D(Entity entity){
     }
 }
 
+void PhysicsSystem::createVehicle3D(Entity entity){
+    if (!scene->findComponent<Vehicle3DComponent>(entity)){
+        scene->addComponent<Vehicle3DComponent>(entity);
+    }
+}
+
+void PhysicsSystem::removeVehicle3D(Entity entity){
+    if (Vehicle3DComponent* vehicle = scene->findComponent<Vehicle3DComponent>(entity)){
+        destroyVehicle3D(*vehicle);
+        scene->removeComponent<Vehicle3DComponent>(entity);
+    }
+}
+
 void PhysicsSystem::createSoftBody3D(Entity entity){
     Signature signature = scene->getSignature(entity);
 
@@ -3395,6 +3451,14 @@ void PhysicsSystem::destroyBody3D(Body3DComponent& body){
                 joint.keptCenterOfMassB = getShapeCenterOfMass3D(joint.joint->GetBody2());
             }
             destroyJoint3D(joint);
+        }
+    }
+
+    auto vehicles = scene->getComponentArray<Vehicle3DComponent>();
+    for (size_t i = 0; i < vehicles->size(); i++){
+        Vehicle3DComponent& vehicle = vehicles->getComponentFromIndex(i);
+        if (vehicle.vehicle && vehicle.vehicle->GetVehicleBody()->GetID() == body.body){
+            destroyVehicle3D(vehicle);
         }
     }
 
@@ -3768,6 +3832,584 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
     if (character && character->character == jcharacter && (!transform || transform->worldPosition == placed)){
         updateTransformFromCharacter3D(entity, *character, 1.0f);
     }
+}
+
+void PhysicsSystem::destroyVehicle3D(Vehicle3DComponent& vehicle){
+    if (!vehicle.vehicle){
+        return;
+    }
+
+    // Jolt holds its lists while it steps
+    if (steppingWorld3D || insideCallback3D){
+        pendingVehicleDestroy3D.push_back(vehicle.vehicle);
+    }else{
+        world3D.RemoveStepListener(vehicle.vehicle);
+        world3D.RemoveConstraint(vehicle.vehicle);
+    }
+    // it may sleep on wheels it no longer has
+    pendingWake3D.push_back(vehicle.vehicle->GetVehicleBody()->GetWorldSpaceBounds());
+    vehicle.vehicle = nullptr;
+}
+
+bool PhysicsSystem::loadVehicle3D(Entity entity){
+    Vehicle3DComponent& vehicle = scene->getComponent<Vehicle3DComponent>(entity);
+    if (vehicle.vehicle && !vehicleWheelsChanged(scene, entity, vehicle)){
+        return true;
+    }
+    if (steppingWorld3D || insideCallback3D){
+        Log::error("Cannot load a 3D vehicle during a physics step or callback, retrying next update");
+        return false;
+    }
+    destroyVehicle3D(vehicle);
+
+    Body3DComponent* body = scene->findComponent<Body3DComponent>(entity);
+    if (!body || body->type == BodyType::STATIC){
+        logRetry(vehicle.loggedWait, entity, "a 3D Vehicle needs a dynamic 3D Body");
+        return false;
+    }
+    JPH::Body* jbody = getBodyLockInterface3D().TryGetBody(body->body);
+    if (!jbody){
+        return false;
+    }
+
+    // the ones it had were moved since, their rest is kept
+    std::vector<Vehicle3DWheel> wheels;
+    for (size_t a = 0; a < vehicle.axles.size(); a++){
+        for (Entity wheelEntity : {vehicle.axles[a].leftWheel, vehicle.axles[a].rightWheel}){
+            if (!hasVehicleWheel(scene, entity, wheelEntity)){
+                continue;
+            }
+            auto same = [&](const Vehicle3DWheel& wheel){ return wheel.entity == wheelEntity; };
+            if (std::any_of(wheels.begin(), wheels.end(), same)){
+                logRetry(vehicle.loggedWait, entity, "wheel " + std::to_string(wheelEntity) + " is twice in the 3D Vehicle");
+                return false;
+            }
+            Vehicle3DWheel wheel;
+            auto kept = std::find_if(vehicle.wheels.begin(), vehicle.wheels.end(), same);
+            if (kept != vehicle.wheels.end()){
+                wheel = *kept;
+            }else{
+                const Transform& transform = scene->getComponent<Transform>(wheelEntity);
+                wheel.entity = wheelEntity;
+                wheel.restPosition = transform.position;
+                wheel.restRotation = transform.rotation;
+            }
+            wheel.axle = a;
+            wheels.push_back(wheel);
+        }
+    }
+    vehicle.wheels = wheels;
+    if (wheels.empty()){
+        logRetry(vehicle.loggedWait, entity, "the 3D Vehicle has no wheels under it");
+        return false;
+    }
+
+    // seen from the body
+    resolveWorldPose(scene, entity);
+    const Transform& transform = scene->getComponent<Transform>(entity);
+    const Quaternion toBody = transform.worldRotation.inverse();
+    std::vector<JPH::Vec3> rests;
+    JPH::Vec3 middle = JPH::Vec3::sZero();
+    for (Vehicle3DWheel& wheel : vehicle.wheels){
+        const Entity parent = scene->getComponent<Transform>(wheel.entity).parent;
+        resolveWorldPose(scene, parent);
+        const Transform& parentTransform = scene->getComponent<Transform>(parent);
+        wheel.parentRotation = toBody * parentTransform.worldRotation;
+        wheel.parentUp = wheel.parentRotation.inverse() * Vector3::UNIT_Y / parentTransform.worldScale;
+        if (!std::isfinite(wheel.parentUp.length())){
+            wheel.parentUp = Vector3::ZERO;
+        }
+        rests.push_back(toJoltVector(toBody * (parentTransform.modelMatrix * wheel.restPosition - transform.worldPosition)));
+        middle += rests.back() / (float)vehicle.wheels.size();
+    }
+
+    // the weight on each, by where the center of mass is
+    const JPH::Vec3 center = jbody->GetShape()->GetCenterOfMass() - middle;
+    JPH::Vec3 spread = JPH::Vec3::sReplicate(1.0e-6f);
+    for (const JPH::Vec3& rest : rests){
+        spread += (rest - middle) * (rest - middle);
+    }
+    JPH::VehicleConstraintSettings settings;
+    for (const JPH::Vec3& rest : rests){
+        const JPH::Vec3 lever = (rest - middle) * center / spread;
+        JoltWheelSettings* wheel = new JoltWheelSettings();
+        wheel->rest = rest;
+        wheel->share = std::max(1.0f / rests.size() + lever.GetX() + lever.GetZ(), 0.1f / rests.size());
+        wheel->mEnableSuspensionForcePoint = true;
+        wheel->mAngularDamping = 0.0f;
+        settings.mWheels.push_back(wheel);
+    }
+    JPH::WheeledVehicleControllerSettings* controller = new JPH::WheeledVehicleControllerSettings();
+    // in neutral, Jolt asserts that there is one
+    controller->mDifferentials.resize(1);
+    controller->mDifferentials[0].mLeftWheel = 0;
+    settings.mController = controller;
+
+    JPH::VehicleConstraint* constraint = new JPH::VehicleConstraint(*jbody, settings);
+    vehicle.vehicle = constraint;
+    constraint->SetVehicleCollisionTester(new JoltWheelTester(jbody->GetObjectLayer()));
+
+    // the friction of a body counts up to its default, more holds a tire no better
+    constraint->SetCombineFriction([constraint, most = Body3DComponent().friction](JPH::uint index, float& longitudinal, float& lateral, const JPH::Body& ground, const JPH::SubShapeID&){
+        const JoltWheelSettings* wheel = static_cast<const JoltWheelSettings*>(constraint->GetWheel(index)->GetSettings());
+        longitudinal = lateral = wheel->grip * std::min(ground.GetFriction() / most, 1.0f);
+    });
+    // both ways share one grip, and a tire past its peak drags against the way it slides
+    static_cast<JPH::WheeledVehicleController*>(constraint->GetController())->SetTireMaxImpulseCallback([constraint](JPH::uint index, float& longitudinal, float& lateral,
+            float load, float grip, float, float longitudinalSlip, float lateralSlip, float){
+        const float along = std::min(longitudinalSlip, 100.0f) / TIRE_PEAK_SLIP;
+        const float across = std::min(std::tan(std::min(lateralSlip, 1.57f)), 100.0f) / TIRE_PEAK_SLIP;
+        const float slip = std::max(std::hypot(along, across), 1.0f);
+        const float sliding = std::min(slip - 1.0f, 1.0f);
+        const float most = grip * load * std::max(1.0f - 0.05f * (slip - 1.0f), TIRE_SLIDING_GRIP);
+        const float used = constraint->GetWheel(index)->GetLongitudinalLambda();
+        longitudinal = most * (1.0f - sliding + sliding * along / slip);
+        lateral = std::min(most * across / slip, std::sqrt(std::max(most * most - used * used, 0.0f)));
+    });
+    constraint->SetPostStepCallback([](JPH::VehicleConstraint& constraint, const JPH::PhysicsStepListenerContext& context){
+        for (JPH::Wheel* wheel : constraint.GetWheels()){
+            static_cast<JPH::WheelWV*>(wheel)->ApplyTorque(static_cast<const JoltWheelSettings*>(wheel->GetSettings())->driveTorque, context.mDeltaTime);
+        }
+    });
+
+    // already rolling when it is made again on the move
+    const float speed = jbody->GetLinearVelocity().Dot(jbody->GetRotation().RotateAxisZ());
+    for (size_t w = 0; w < vehicle.wheels.size(); w++){
+        constraint->GetWheel((JPH::uint)w)->SetAngularVelocity(speed / vehicle3DWheelRadius(vehicle, vehicle.wheels[w], *body));
+    }
+
+    world3D.AddConstraint(constraint);
+    world3D.AddStepListener(constraint);
+    vehicle.loggedWait = false;
+
+    return true;
+}
+
+// turns the driver's wishes into what Jolt is told for the next step
+void PhysicsSystem::updateVehicle3D(Vehicle3DComponent& vehicle, const Body3DComponent& body, float stepTime){
+    JPH::VehicleConstraint* constraint = vehicle.vehicle;
+    JPH::Body& jbody = *constraint->GetVehicleBody();
+    const float throttle = std::clamp(vehicle.throttle, -1.0f, 1.0f);
+    const float steering = std::clamp(vehicle.steering, -1.0f, 1.0f);
+    const float handbrake = std::clamp(vehicle.handbrake, 0.0f, 1.0f);
+    const float assist = std::clamp(vehicle.assist, 0.0f, 1.0f);
+    const bool simulated = jbody.IsDynamic() && jbody.GetMotionProperties()->GetInverseMass() > 0.0f;
+
+    if (!jbody.IsActive() && (throttle != 0.0f || std::fabs(steering - vehicle.steer) > 0.01f)){
+        getBodyInterface3D().ActivateBody(jbody.GetID());
+    }
+    if (!jbody.IsActive()){
+        vehicle.speed = 0.0f;
+        vehicle.gear = 0;
+        vehicle.rpm = ENGINE_IDLE_RPM;
+        for (JPH::Wheel* wheel : constraint->GetWheels()){
+            wheel->SetAngularVelocity(0.0f);
+        }
+        return;
+    }
+    if (constraint->GetVehicleCollisionTester()->GetObjectLayer() != jbody.GetObjectLayer()){
+        constraint->SetVehicleCollisionTester(new JoltWheelTester(jbody.GetObjectLayer()));
+    }
+
+    const JPH::Vec3 up = jbody.GetRotation().RotateAxisY();
+    const JPH::Vec3 forward = jbody.GetRotation().RotateAxisZ();
+    const JPH::Vec3 center = jbody.GetShape()->GetCenterOfMass();
+    const float mass = simulated ? 1.0f / jbody.GetMotionProperties()->GetInverseMass() : 1.0f;
+    const float gravity = std::max(world3D.GetGravity().Length() * std::fabs(body.gravityFactor), 1.0e-3f);
+    const float grip = std::max(vehicle.grip, 0.01f);
+
+    struct Wheel{
+        JPH::WheelWV* wheel;
+        JoltWheelSettings* settings;
+        const Vehicle3DAxle* axle;
+        float load; // N
+        float lock; // radians, all the way to the right
+    };
+    std::vector<Wheel> wheels;
+    wheels.reserve(vehicle.wheels.size());
+    JPH::Vec3 groundVelocity = JPH::Vec3::sZero();
+    float onGround = 0.0f;
+    float totalLoad = 0.0f;
+    float drivenLoad = 0.0f;
+    float drivenSpeed = 0.0f;
+    float drivenCount = 0.0f;
+    float inertia = 0.0f; // as mass at the road
+    // of the wheel that steers the most
+    float lock = 0.0f;
+    float reach = 0.0f;
+    float sumZ = 0.0f, sumZZ = 0.0f, sumTurn = 0.0f, sumZTurn = 0.0f;
+    for (size_t w = 0; w < vehicle.wheels.size(); w++){
+        Wheel wheel;
+        wheel.wheel = static_cast<JPH::WheelWV*>(constraint->GetWheel((JPH::uint)w));
+        wheel.settings = const_cast<JoltWheelSettings*>(static_cast<const JoltWheelSettings*>(wheel.wheel->GetSettings()));
+        wheel.axle = &vehicle.axles[vehicle.wheels[w].axle];
+        const bool contact = wheel.wheel->HasContact();
+        wheel.load = contact ? wheel.wheel->GetSuspensionLambda() / stepTime : 0.0f;
+
+        // it rests where it was placed, the spring already pressed by its weight
+        JoltWheelSettings& settings = *wheel.settings;
+        const float share = mass * settings.share;
+        const float radius = vehicle3DWheelRadius(vehicle, vehicle.wheels[w], body);
+        const float travel = std::max(wheel.axle->suspensionTravel, 0.01f);
+        const float omega = 2.0f * JPH::JPH_PI * std::max(wheel.axle->suspensionFrequency, 0.1f);
+        const float sag = gravity / (omega * omega);
+        settings.mRadius = radius;
+        settings.mWidth = std::max(wheel.axle->wheelWidth * std::fabs(body.loadedScale.x), 0.01f);
+        settings.mPosition = settings.rest + JPH::Vec3(0.0f, travel + radius, 0.0f);
+        settings.mSuspensionMinLength = 0.3f * radius;
+        settings.mSuspensionMaxLength = radius + travel + std::min(travel, sag);
+        settings.mSuspensionPreloadLength = std::max(sag - travel, 0.0f);
+        // past its travel it gets stiffer, and gives none of that back
+        const float bump = 1.0f + BUMP_STOP * std::max(radius - wheel.wheel->GetSuspensionLength(), 0.0f) / travel;
+        const float stiffness = share * omega * omega * (vehicle.wheels[w].lift > vehicle.wheels[w].previousLift ? bump : 1.0f);
+        settings.mSuspensionSpring = JPH::SpringSettings(JPH::ESpringMode::StiffnessAndDamping, stiffness, 2.0f * bump * share * omega * std::max(wheel.axle->suspensionDamping, 0.0f));
+        // pushed closer to the center of mass it leans less, and the assist keeps it from tipping over
+        const float side = std::fabs(settings.rest.GetX() - center.GetX());
+        const float arm = (center.GetY() - settings.rest.GetY() + radius) * std::clamp(vehicle.bodyRoll, 0.0f, 1.0f);
+        const float steady = side > 0.01f ? std::min(arm, 0.8f * side / grip) : arm;
+        settings.mSuspensionForcePoint = JPH::Vec3(settings.rest.GetX(), center.GetY() - arm - (steady - arm) * assist, settings.rest.GetZ());
+        settings.mInertia = share * radius * radius * (wheel.axle->driven ? 0.2f : 0.04f);
+        settings.grip = std::max(vehicle.grip * wheel.axle->grip, 0.0f);
+        settings.driveTorque = 0.0f;
+
+        inertia += settings.mInertia / (radius * radius);
+        totalLoad += wheel.load;
+        if (contact){
+            groundVelocity += wheel.wheel->GetContactPointVelocity();
+            onGround += 1.0f;
+        }
+        if (wheel.axle->driven){
+            drivenLoad += wheel.load;
+            drivenSpeed += wheel.wheel->GetAngularVelocity() * radius;
+            drivenCount += 1.0f;
+        }
+
+        wheel.lock = Angle::degToRad(std::clamp(wheel.axle->steerAngle, -80.0f, 80.0f));
+        const float z = settings.rest.GetZ() - center.GetZ();
+        if (std::fabs(wheel.lock) > std::fabs(lock)){
+            lock = wheel.lock;
+            reach = z;
+        }
+        sumZ += z;
+        sumZZ += z * z;
+        sumTurn += std::tan(wheel.lock);
+        sumZTurn += z * std::tan(wheel.lock);
+        wheels.push_back(wheel);
+    }
+    const float count = (float)wheels.size();
+    drivenSpeed = drivenCount > 0.0f ? drivenSpeed / drivenCount : 0.0f;
+
+    // a line through the wheels: how tight it turns at full lock, in 1/m, and what it turns around
+    const float spread = count * sumZZ - sumZ * sumZ;
+    const float bend = spread > 0.01f ? (count * sumZTurn - sumZ * sumTurn) / spread : 0.0f;
+    const bool turns = std::fabs(bend) > 1.0e-4f;
+    const float pivot = turns ? (sumZ - sumTurn / bend) / count : 0.0f;
+
+    const JPH::Vec3 velocity = jbody.GetLinearVelocity() - (onGround > 0.0f ? groundVelocity / onGround : JPH::Vec3::sZero());
+    const float speed = velocity.Dot(forward);
+    const float fast = std::fabs(speed);
+    const float turning = -jbody.GetAngularVelocity().Dot(up); // to the right
+    vehicle.speed = speed;
+
+    // against the way it goes the throttle brakes, near a stop it holds the vehicle
+    const bool reversing = throttle * speed < 0.0f && fast > 1.0f;
+    const float drive = reversing ? 0.0f : throttle * (1.0f - handbrake);
+    const bool holding = throttle == 0.0f && fast < 0.5f;
+    const float brake = std::max(std::clamp(vehicle.brake, 0.0f, 1.0f), reversing ? std::fabs(throttle) : 0.0f);
+    const float braking = std::max(vehicle.braking, 0.0f);
+
+    // as much as the steered tires can use, less while they brake, and wherever they are sliding to
+    const float turn = 1.0f - 0.3f * std::min(brake * braking / (grip * gravity), 1.0f);
+    const float peak = turn * TIRE_PEAK_SLIP;
+    const float across = speed > 3.0f ? -velocity.Dot(jbody.GetRotation().RotateAxisX()) : 0.0f;
+    const float sliding = speed > 3.0f ? (lock < 0.0f ? -1.0f : 1.0f) * std::atan2(across + turning * reach, speed) : 0.0f;
+    const float hold = std::atan2(std::fabs(std::tan(lock)) * turn * grip * gravity, std::fabs(bend) * speed * speed) + 0.5f * peak;
+    const float full = std::fabs(lock);
+    const float most = full + (std::min(full, std::max(hold, sliding + peak)) - full) * assist;
+    const float least = full + (std::min(full, std::max(hold, -sliding + peak)) - full) * assist;
+    float target = full > 0.0f ? steering * (steering > 0.0f ? most : least) / full : steering;
+    if (!simulated && steering == 0.0f && fast > 1.0f && turns){
+        target = std::clamp(std::atan(turning / speed * std::tan(lock) / bend) / lock, -1.0f, 1.0f);
+    }
+    const float steerStep = stepTime / std::max(vehicle.steerTime, 1.0e-3f);
+    vehicle.steer += std::clamp(target - vehicle.steer, -steerStep, steerStep);
+    const float curvature = turns ? bend * std::tan(lock * vehicle.steer) / std::tan(lock) : 0.0f;
+
+    // each gear is a step faster and pulls that much less
+    const int gears = std::max(vehicle.gears, 1);
+    const float topSpeed = std::max(vehicle.topSpeed, 0.1f);
+    const float firstSpeed = topSpeed / std::pow(GEAR_STEP, (float)(gears - 1));
+    auto gearSpeed = [&](int gear){
+        return gear < 0 ? std::min(firstSpeed, 0.3f * topSpeed) : firstSpeed * std::pow(GEAR_STEP, (float)(std::max(gear, 1) - 1));
+    };
+    const int oldGear = vehicle.gear;
+    vehicle.shiftTime = std::max(vehicle.shiftTime - stepTime, 0.0f);
+    if (drive < 0.0f){
+        vehicle.gear = -1;
+    }else if (drive == 0.0f && fast < 0.5f){
+        vehicle.gear = 0;
+    }else if (vehicle.gear < 1){
+        vehicle.gear = drive > 0.0f || speed > 0.0f ? 1 : -1;
+    }else if (vehicle.shiftTime == 0.0f && onGround > 0.0f){
+        const float revs = fast / gearSpeed(vehicle.gear);
+        if (revs > 0.6f + 0.32f * drive && vehicle.gear < gears){
+            vehicle.gear++;
+        }else if (vehicle.gear > gears || (revs < 0.35f + 0.25f * drive && vehicle.gear > 1)){
+            vehicle.gear--;
+        }
+    }
+    if (vehicle.gear != oldGear && vehicle.gear > 0 && oldGear > 0){
+        vehicle.shiftTime = GEAR_SHIFT_TIME;
+    }
+
+    const float limit = gearSpeed(vehicle.gear);
+    const float revs = std::min(std::fabs(drivenCount > 0.0f ? drivenSpeed : speed) / limit, 1.0f);
+    const float rpm = ENGINE_IDLE_RPM + (ENGINE_MAX_RPM - ENGINE_IDLE_RPM) * revs;
+    vehicle.rpm = vehicle.rpm > 0.0f ? vehicle.rpm + (rpm - vehicle.rpm) * std::min(12.0f * stepTime, 1.0f) : rpm;
+
+    // the damping of the body is overcome, or it would never reach its top speed
+    float pull = 0.0f;
+    if (vehicle.shiftTime == 0.0f && drive != 0.0f && simulated){
+        const float fading = std::clamp((1.0f - std::fabs(drivenSpeed) / limit) * 20.0f, 0.0f, 1.0f);
+        pull = drive * (mass + inertia) * std::max(vehicle.acceleration, 0.0f) * std::min(firstSpeed / limit, 1.0f) * fading;
+        pull += std::fabs(drive) * mass * jbody.GetMotionProperties()->GetLinearDamping() * speed;
+    }
+    // past the top speed, downhill or after a boost, the air holds it back
+    const float overspeed = std::max(speed * speed / (topSpeed * topSpeed) - 1.0f, 0.0f) * std::max(vehicle.acceleration, 0.0f) * firstSpeed / topSpeed;
+    const float slowing = (mass + inertia) * (holding ? std::max(braking, gravity) : brake * braking + overspeed + (drive == 0.0f ? COASTING : 0.0f));
+
+    for (Wheel& wheel : wheels){
+        JoltWheelSettings& settings = *wheel.settings;
+
+        // the wheels inside the turn steer more
+        const float inside = std::max(1.0f + settings.rest.GetX() * curvature, 0.2f);
+        settings.mMaxSteerAngle = std::atan(std::tan(wheel.lock * vehicle.steer) / inside);
+
+        if (!simulated){
+            settings.mMaxBrakeTorque = 0.0f;
+            wheel.wheel->SetAngularVelocity(speed / settings.mRadius);
+            continue;
+        }
+
+        // the assist asks no more of a tire than it holds, the turn first
+        const float turned = std::min(std::tan(std::min(wheel.wheel->mLateralSlip, 1.0f)) / TIRE_PEAK_SLIP, 1.0f);
+        const float left = std::sqrt(1.0f - turned * turned);
+        const float holds = wheel.wheel->HasContact() ? 0.97f * wheel.wheel->mCombinedLongitudinalFriction * wheel.load : FLT_MAX;
+        if (wheel.axle->driven){
+            const float force = pull * (drivenLoad > 0.0f ? wheel.load / drivenLoad : 1.0f / drivenCount);
+            const float limited = std::clamp(force, -holds * std::max(left, 0.2f), holds * std::max(left, 0.2f));
+            settings.driveTorque = (force + (limited - force) * assist) * settings.mRadius;
+        }
+        const float force = slowing * (totalLoad > 0.0f ? wheel.load / totalLoad : settings.share);
+        const float limited = holding ? force : std::min(force, holds * std::max(left, 0.7f));
+        const float held = wheel.axle->handbrake ? 2.0f * handbrake * settings.grip * mass * gravity / count : 0.0f;
+        const float brakes = force + (limited - force) * assist + held;
+        settings.mMaxBrakeTorque = brakes * settings.mRadius;
+        // any brake keeps a stopped wheel locked in Jolt, one the tire overcomes rolls again
+        const float slowed = brakes * settings.mRadius * settings.mRadius / settings.mInertia * stepTime;
+        if (wheel.wheel->GetAngularVelocity() == 0.0f && brakes < holds && fast > slowed){
+            wheel.wheel->SetAngularVelocity(speed / settings.mRadius);
+        }
+    }
+    static_cast<JPH::WheeledVehicleController*>(constraint->GetController())->SetDriverInput(0.0f, 1.0f, 1.0f, 0.0f);
+
+    // turns as its wheels say, not as it slides
+    if (simulated && onGround > 0.5f * count){
+        // and no further than the back tires follow
+        const float behind = speed > 3.0f && turns ? std::atan2(across + turning * pivot, speed) : 0.0f;
+        const float lost = behind - std::clamp(behind, -0.7f * TIRE_PEAK_SLIP, 0.7f * TIRE_PEAK_SLIP);
+        const float wanted = speed * curvature + VEHICLE_SLIDE_ASSIST * lost;
+        const float highest = grip * gravity / std::max(fast, 1.0f);
+        const float correction = (std::clamp(wanted, -highest, highest) - turning) * VEHICLE_YAW_ASSIST * assist * (1.0f - handbrake);
+        const JPH::Vec3 local = jbody.GetRotation().Conjugated() * up;
+        const float yawInertia = 1.0f / std::max(local.Dot(jbody.GetMotionProperties()->GetLocalSpaceInverseInertia().Multiply3x3(local)), 1.0e-9f);
+        jbody.AddTorque(up * (-correction * yawInertia));
+    }
+}
+
+void PhysicsSystem::readVehicle3D(Vehicle3DComponent& vehicle, float stepTime){
+    for (size_t w = 0; w < vehicle.wheels.size(); w++){
+        Vehicle3DWheel& wheel = vehicle.wheels[w];
+        const JPH::WheelWV* jwheel = static_cast<const JPH::WheelWV*>(vehicle.vehicle->GetWheel((JPH::uint)w));
+        const JPH::WheelSettings* settings = jwheel->GetSettings();
+
+        const float turned = jwheel->GetAngularVelocity() * stepTime;
+        wheel.previousLift = wheel.lift;
+        wheel.previousSteer = wheel.steer;
+        wheel.previousSpin = std::fmod(wheel.spin, 2.0f * JPH::JPH_PI);
+        wheel.lift = settings->mPosition.GetY() - static_cast<const JoltWheelSettings*>(settings)->rest.GetY() - std::max(jwheel->GetSuspensionLength(), settings->mSuspensionMinLength);
+        wheel.steer = jwheel->GetSteerAngle();
+        wheel.spin = wheel.previousSpin + turned;
+
+        wheel.ground = NULL_ENTITY;
+        wheel.slip = 0.0f;
+        if (jwheel->HasContact()){
+            wheel.ground = static_cast<Entity>(getBodyInterface3D().GetUserData(jwheel->GetContactBodyID()));
+            wheel.contactPosition = Vector3(jwheel->GetContactPosition().GetX(), jwheel->GetContactPosition().GetY(), jwheel->GetContactPosition().GetZ());
+            wheel.contactNormal = Vector3(jwheel->GetContactNormal().GetX(), jwheel->GetContactNormal().GetY(), jwheel->GetContactNormal().GetZ());
+
+            const JPH::Vec3 velocity = vehicle.vehicle->GetVehicleBody()->GetPointVelocity(jwheel->GetContactPosition()) - jwheel->GetContactPointVelocity();
+            const float along = velocity.Dot(jwheel->GetContactLongitudinal());
+            const float across = velocity.Dot(jwheel->GetContactLateral());
+            wheel.slip = std::hypot(jwheel->GetAngularVelocity() * settings->mRadius - along, across) / (std::max(std::fabs(along), 3.0f) * TIRE_PEAK_SLIP);
+        }
+    }
+}
+
+void PhysicsSystem::updateVehicle3DWheels(Vehicle3DComponent& vehicle, float alpha){
+    if (!vehicle.vehicle){
+        return;
+    }
+
+    for (Vehicle3DWheel& wheel : vehicle.wheels){
+        Transform* transform = scene->findComponent<Transform>(wheel.entity);
+        if (!transform){
+            continue;
+        }
+        const float lift = wheel.previousLift + (wheel.lift - wheel.previousLift) * alpha;
+        const float steer = wheel.previousSteer + (wheel.steer - wheel.previousSteer) * alpha;
+        const float spin = wheel.previousSpin + (wheel.spin - wheel.previousSpin) * alpha;
+
+        const Quaternion toParent = wheel.parentRotation.inverse();
+        const Quaternion turned = Quaternion(Angle::radToDefault(steer), Vector3::UNIT_Y) * Quaternion(Angle::radToDefault(spin), Vector3::UNIT_X);
+        const Vector3 position = wheel.restPosition + wheel.parentUp * lift;
+        const Quaternion rotation = toParent * turned * wheel.parentRotation * wheel.restRotation;
+        if (transform->position != position || transform->rotation != rotation){
+            transform->position = position;
+            transform->rotation = rotation;
+            transform->needUpdate = true;
+        }
+    }
+}
+
+std::vector<Vehicle3DAxle> PhysicsSystem::findVehicle3DAxles(Scene* scene, Entity entity){
+    std::vector<Vehicle3DAxle> axles;
+
+    struct Found{
+        Entity entity;
+        Vector3 position; // in the vehicle
+        float radius;
+        float width;
+    };
+    std::vector<Found> found;
+    resolveWorldPose(scene, entity);
+    const Matrix4 toVehicle = scene->getComponent<Transform>(entity).modelMatrix.inverse();
+    auto transforms = scene->getComponentArray<Transform>();
+    for (size_t i = 0; i < transforms->size(); i++){
+        const Entity candidate = transforms->getEntity(i);
+        std::string name = scene->getEntityName(candidate);
+        std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c){ return (char)std::tolower(c); });
+        const bool named = name.find("wheel") != std::string::npos || name.find("tire") != std::string::npos || name.find("tyre") != std::string::npos;
+        // parents come first, a tire in a wheel is part of it
+        if (!named || name.find("steer") != std::string::npos || !scene->isParentOf(entity, candidate) ||
+                std::any_of(found.begin(), found.end(), [&](const Found& wheel){ return scene->isParentOf(wheel.entity, candidate); })){
+            continue;
+        }
+
+        resolveWorldPose(scene, candidate);
+        const Matrix4 matrix = toVehicle * scene->getComponent<Transform>(candidate).modelMatrix;
+        std::vector<Vector3> corners;
+        getMeshTriangles(scene, candidate, matrix, corners);
+        const bool group = corners.empty();
+        for (size_t p = i + 1; p < transforms->size(); p++){
+            const Entity part = transforms->getEntity(p);
+            if (scene->isParentOf(candidate, part)){
+                resolveWorldPose(scene, part);
+                getMeshTriangles(scene, part, toVehicle * scene->getComponent<Transform>(part).modelMatrix, corners);
+            }
+        }
+        if (corners.empty()){
+            continue;
+        }
+        AABB bounds;
+        for (const Vector3& corner : corners){
+            bounds.merge(corner);
+        }
+        const Vector3 size = bounds.getSize();
+        // a group of wheels, not of the parts of one
+        if (group && (size.x > size.y || size.z > 1.5f * size.y)){
+            continue;
+        }
+        found.push_back({candidate, matrix * Vector3::ZERO, 0.5f * std::max(size.y, size.z), size.x});
+    }
+
+    // front to back, then from the outside
+    std::sort(found.begin(), found.end(), [](const Found& a, const Found& b){ return a.position.z > b.position.z; });
+    for (size_t first = 0; first < found.size();){
+        size_t last = first;
+        std::vector<Found> sides[2];
+        while (last < found.size() && found[first].position.z - found[last].position.z < found[first].radius){
+            sides[found[last].position.x > 0.0f ? 0 : 1].push_back(found[last]);
+            last++;
+        }
+        for (std::vector<Found>& side : sides){
+            std::sort(side.begin(), side.end(), [](const Found& a, const Found& b){ return std::fabs(a.position.x) > std::fabs(b.position.x); });
+        }
+        for (size_t pair = 0; pair < std::max(sides[0].size(), sides[1].size()); pair++){
+            const Found& wheel = pair < sides[0].size() ? sides[0][pair] : sides[1][pair];
+            Vehicle3DAxle axle;
+            axle.leftWheel = pair < sides[0].size() ? sides[0][pair].entity : NULL_ENTITY;
+            axle.rightWheel = pair < sides[1].size() ? sides[1][pair].entity : NULL_ENTITY;
+            axle.wheelRadius = wheel.radius;
+            axle.wheelWidth = wheel.width;
+            axle.steerAngle = first == 0 ? 35.0f : 0.0f;
+            axle.driven = axle.handbrake = first > 0;
+            axles.push_back(axle);
+        }
+        first = last;
+    }
+
+    return axles;
+}
+
+Shape3D PhysicsSystem::fitVehicle3DBody(Scene* scene, Entity entity, const std::vector<Vehicle3DAxle>& axles){
+    resolveWorldPose(scene, entity);
+    const Matrix4 toVehicle = scene->getComponent<Transform>(entity).modelMatrix.inverse();
+
+    AABB bounds;
+    std::vector<Entity> wheels;
+    for (const Vehicle3DAxle& axle : axles){
+        for (Entity wheel : {axle.leftWheel, axle.rightWheel}){
+            if (hasVehicleWheel(scene, entity, wheel)){
+                resolveWorldPose(scene, wheel);
+                const Vector3 center = toVehicle * scene->getComponent<Transform>(wheel).modelMatrix * Vector3::ZERO;
+                bounds.merge(center - Vector3(axle.wheelWidth * 0.5f, 0, 0));
+                bounds.merge(center + Vector3(axle.wheelWidth * 0.5f, 0, 0));
+                wheels.push_back(wheel);
+            }
+        }
+    }
+    // lower than that it hits the curbs its wheels climb
+    const float bottom = wheels.empty() ? -FLT_MAX : bounds.getMinimum().y;
+
+    auto transforms = scene->getComponentArray<Transform>();
+    for (size_t i = 0; i < transforms->size(); i++){
+        const Entity part = transforms->getEntity(i);
+        if ((part != entity && !scene->isParentOf(entity, part)) ||
+                std::any_of(wheels.begin(), wheels.end(), [&](Entity wheel){ return wheel == part || scene->isParentOf(wheel, part); })){
+            continue;
+        }
+        resolveWorldPose(scene, part);
+        std::vector<Vector3> corners;
+        getMeshTriangles(scene, part, toVehicle * scene->getComponent<Transform>(part).modelMatrix, corners);
+        for (const Vector3& corner : corners){
+            bounds.merge(corner);
+        }
+    }
+
+    Shape3D shape;
+    shape.type = Shape3DType::BOX;
+    shape.density = 150.0f;
+    if (!bounds.isNull()){
+        const Vector3 low(bounds.getMinimum().x, std::max(bounds.getMinimum().y, bottom), bounds.getMinimum().z);
+        const Vector3 size = bounds.getMaximum() - low;
+        shape.width = std::max(size.x, 0.1f);
+        shape.height = std::max(size.y, 0.1f);
+        shape.depth = std::max(size.z, 0.1f);
+        shape.position = low + Vector3(size.x, shape.height, size.z) * 0.5f;
+    }
+
+    return shape;
 }
 
 bool PhysicsSystem::needsSoftBodyLoad3D(Entity entity, const SoftBody3DComponent& softBody){
@@ -7483,6 +8125,11 @@ void PhysicsSystem::load(){
         }
     }
 
+    auto vehicles3d = scene->getComponentArray<Vehicle3DComponent>();
+    for (size_t i = 0; i < vehicles3d->size(); i++){
+        vehicles3d->getComponentFromIndex(i).loggedWait = false;
+    }
+
     auto characters3d = scene->getComponentArray<Character3DComponent>();
     for (size_t i = 0; i < characters3d->size(); i++){
         Entity entity = characters3d->getEntity(i);
@@ -7781,17 +8428,40 @@ void PhysicsSystem::fixedUpdate(double dt){
         }
     }
 
+    auto vehicles3d = scene->getComponentArray<Vehicle3DComponent>();
     if (!pendingWake3D.empty()){
         std::vector<JPH::AABox> wake;
         wake.swap(pendingWake3D);
         // any layer, what rested there may have left it out
         for (const JPH::AABox& bounds : wake){
             getBodyInterface3D().ActivateBodiesInAABox(bounds, JPH::BroadPhaseLayerFilter(), JPH::ObjectLayerFilter());
+            // the body of a vehicle is above what its wheels rest on
+            for (int i = 0; i < vehicles3d->size(); i++){
+                const Vehicle3DComponent& vehicle = vehicles3d->getComponentFromIndex(i);
+                auto rests = [&](const Vehicle3DWheel& wheel){ return wheel.ground != NULL_ENTITY && bounds.Contains(toJoltVector(wheel.contactPosition)); };
+                if (vehicle.vehicle && std::any_of(vehicle.wheels.begin(), vehicle.wheels.end(), rests)){
+                    getBodyInterface3D().ActivateBody(vehicle.vehicle->GetVehicleBody()->GetID());
+                }
+            }
         }
     }
 
     if (world3DReady && (bodies3d->size() > 0 || softBodies3d->size() > 0 || ragdolls3d->size() > 0)){
 		applyBuoyancy3D(fixedStep);
+		for (int i = 0; i < vehicles3d->size(); i++){
+			const Entity entity = vehicles3d->getEntity(i);
+			Vehicle3DComponent& vehicle = vehicles3d->getComponentFromIndex(i);
+			if (loadVehicle3D(entity)){
+				updateVehicle3D(vehicle, scene->getComponent<Body3DComponent>(entity), fixedStep);
+			}else{
+				vehicle.speed = 0.0f;
+				vehicle.gear = 0;
+				vehicle.rpm = 0.0f;
+				for (Vehicle3DWheel& wheel : vehicle.wheels){
+					wheel.ground = NULL_ENTITY;
+				}
+			}
+		}
 
 		const int cCollisionSteps = 1;
 
@@ -7835,6 +8505,16 @@ void PhysicsSystem::fixedUpdate(double dt){
         // one made before the step has been stepped
         if (!body.body.IsInvalid()){
             body.newBody = false;
+        }
+    }
+
+    for (int i = 0; i < vehicles3d->size(); i++){
+        Vehicle3DComponent& vehicle = vehicles3d->getComponentFromIndex(i);
+        if (vehicle.vehicle){
+            readVehicle3D(vehicle, fixedStep);
+            if (!interpolation){
+                updateVehicle3DWheels(vehicle, 1.0f);
+            }
         }
     }
 
@@ -7944,6 +8624,11 @@ void PhysicsSystem::interpolate(double alpha){
         }
     }
 
+    auto vehicles3d = scene->getComponentArray<Vehicle3DComponent>();
+    for (size_t i = 0; i < vehicles3d->size(); i++){
+        updateVehicle3DWheels(vehicles3d->getComponentFromIndex(i), (float)alpha);
+    }
+
     // ragdolls draw their bones after the animation
     interpolationAlpha3D = (float)alpha;
 
@@ -8014,6 +8699,8 @@ void PhysicsSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
 	} else if (componentId == scene->getComponentId<Ragdoll3DComponent>()) {
 		Ragdoll3DComponent& ragdoll3d = scene->getComponent<Ragdoll3DComponent>(entity);
 		destroyRagdoll3D(ragdoll3d);
+	} else if (componentId == scene->getComponentId<Vehicle3DComponent>()) {
+		destroyVehicle3D(scene->getComponent<Vehicle3DComponent>(entity));
 	}
 #endif
 }
