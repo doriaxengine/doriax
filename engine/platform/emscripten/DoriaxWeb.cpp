@@ -836,6 +836,8 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
             pasteKey = code;
             return 0;
         }
+        // held on past Control, or its release never came, as on a Mac
+        if (code == pasteKey) pasteKey = 0;
 
         // the browser would select or copy the page as well
         if (doriax::Engine::systemKeyDown(code, e->repeat, modifiers) && (e->ctrlKey || e->metaKey)) return 1;
