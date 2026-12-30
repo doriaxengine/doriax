@@ -1076,14 +1076,16 @@ int CommandLine::runLogicNodesCommand(int argc, char** argv, const char* executa
                     if (setting.type == "parameter")
                         added.settings[setting.name] = GraphValue((float)variableId);
                     else if (setting.name == "method")
-                        added.settings[setting.name] = GraphValue("update");
+                        added.settings[setting.name] = GraphValue(type.flow == LogicFlow::EVENT ? "update" : "getEntity");
                     else if (setting.name == "body")
                         added.settings[setting.name] = GraphValue(cpp ? "return a;" : "return a");
                 }
+                if (type.id == "call/EntityRegistry.findScript")
+                    added.inputs["name"] = GraphValue("ScriptBase");
                 // an object the script has none of comes from somewhere
                 if (const NodePin* target = type.findInput("self"); target && !LogicNodes::isEntityClass(target->type)) {
                     const int source = graph.addNode("utility/expression", Vector2(0.0f, 100.0f));
-                    const std::string object = "static_cast<" + target->type + "*>(nullptr)";
+                    const std::string object = "static_cast<" + (target->type == "any" ? "ScriptBase" : target->type) + "*>(nullptr)";
                     graph.findNode(source)->settings["code"] = GraphValue(!cpp ? "self" : (LogicNodes::isPointerClass(target->type) ? object : "*" + object));
                     graph.connect(source, "value", node, "self");
                 }
