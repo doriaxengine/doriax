@@ -2267,8 +2267,11 @@ void Engine::systemKeyUp(int key, bool repeat, int mods){
 }
 
 void Engine::systemFocusLost(){
+    // all are up before the first event tells it
+    std::map<int, bool> keys;
+    keys.swap(Input::keyPressed);
+    Input::setModifiers(0);
     Input::releaseActionInputs({Input::InputSource::KEY}, 0);
-    const std::map<int, bool> keys = Input::keyPressed;
     for (const auto& [key, pressed] : keys){
         if (!pressed)
             continue;
