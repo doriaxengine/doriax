@@ -367,7 +367,8 @@ void Input::setActionInput(InputSource source, int gamepad, int code, float valu
     if (value != 0.0f){
         auto [held, pressed] = actionInputs.try_emplace(input);
         held->second.value = value;
-        if (pressed)
+        // an axis moves on while it is held
+        if (pressed || source != InputSource::GAMEPAD_AXIS)
             held->second.press = ++actionPresses;
     }else if (actionInputs.erase(input) == 0)
         return;
@@ -478,7 +479,6 @@ std::vector<std::string> Input::getActions(){
 
 void Input::clearActions(){
     actions.clear();
-    actionInputs.clear();
     missingActions.clear();
 }
 
