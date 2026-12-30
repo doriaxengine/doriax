@@ -77,6 +77,11 @@ namespace doriax{
         // surface over the world point (x, z), of a terrain that is not tilted
         float getHeight(float x, float z) const;
         Vector3 getNormal(float x, float z) const;
+
+        // the solid instance a ray, a contact or a character touched at a world point
+        FoliageInstance findFoliage(const Vector3& worldPoint) const;
+        // the nearest one of a layer within reach, solid or not
+        FoliageInstance findFoliage(const Vector3& worldPoint, float reach, int layer) const;
     };
 
 }

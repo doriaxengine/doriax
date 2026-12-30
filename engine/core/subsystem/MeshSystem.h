@@ -256,6 +256,8 @@ namespace doriax{
         bool loadFoliageDensity(TerrainFoliageLayer& layer);
         // Instances in terrain-local space, drawn or not, of the cells within reach of a place
         void getFoliageInstances(TerrainComponent& terrain, TerrainFoliageLayer& layer, const Vector3& center, float reach, std::vector<InstanceData>& instances);
+        // Nearest instance within reach of a world point. Layer -1 looks at the solid ones
+        FoliageInstance findFoliage(Entity terrainEntity, const Vector3& worldPoint, float reach, int layer);
         // Reloads the foliage chunks drawn from a model file that changed on disk
         void reloadFoliageMesh(const std::string& filename);
         // Retries the failed loads of a file that appeared or changed on disk

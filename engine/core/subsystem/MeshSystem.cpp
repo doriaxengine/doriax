@@ -4361,19 +4361,23 @@ void MeshSystem::sampleTerrainSurface(TerrainComponent& terrain, float localX, f
     normal = Vector3(height - sampleHeight(localX + delta, localZ), delta, height - sampleHeight(localX, localZ + delta)).normalized();
 }
 
+// init() of a script runs before the update that loads the map
+static void waitForTerrainMap(Texture& map){
+    map.setReleaseDataAfterLoad(false);
+    ResourceLoadingBudget::AtOnce atOnce(true);
+    while (map.load().state == ResourceLoadState::Loading){
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
 void MeshSystem::getTerrainSurface(Entity entity, float x, float z, float& height, Vector3& normal){
     TerrainComponent& terrain = scene->getComponent<TerrainComponent>(entity);
     const Transform& transform = scene->getComponent<Transform>(entity);
     scene->getSystem<RenderSystem>()->updateTransformChain(entity);
 
-    // init() of a script runs before the update that loads the map
     if (!terrain.heightMap.hasData() && !terrain.heightMap.empty()){
         terrain.heightMap.setHeightMapMode(true);
-        terrain.heightMap.setReleaseDataAfterLoad(false);
-        ResourceLoadingBudget::AtOnce atOnce(true);
-        while (terrain.heightMap.load().state == ResourceLoadState::Loading){
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        }
+        waitForTerrainMap(terrain.heightMap);
     }
 
     const Vector3 local = transform.modelMatrix.inverse() * Vector3(x, transform.worldPosition.y, z);
@@ -4480,17 +4484,78 @@ bool MeshSystem::loadFoliageDensity(TerrainFoliageLayer& layer){
     return layer.densityMap.load().state != ResourceLoadState::Loading;
 }
 
-void MeshSystem::getFoliageInstances(TerrainComponent& terrain, TerrainFoliageLayer& layer, const Vector3& center, float reach, std::vector<InstanceData>& instances){
-    const float side = std::max(1.0f, std::ceil(terrain.terrainSize * 0.5f / TERRAIN_FOLIAGE_CELL_SIZE));
+// Calls fn(cellX, cellZ, number) for the cells within reach of a place, numbered over the terrain
+template<typename Function>
+static void forEachFoliageCell(const TerrainComponent& terrain, const Vector3& center, float reach, Function fn){
+    const int side = std::max(1, static_cast<int>(std::ceil(terrain.terrainSize * 0.5f / TERRAIN_FOLIAGE_CELL_SIZE)));
     auto cell = [side](float position){
-        return static_cast<int>(std::floor(std::clamp(position / TERRAIN_FOLIAGE_CELL_SIZE, -side - 1.0f, side)));
+        return static_cast<int>(std::floor(std::clamp(position / TERRAIN_FOLIAGE_CELL_SIZE, -side - 1.0f, static_cast<float>(side))));
     };
 
     for (int cellZ = cell(center.z - reach); cellZ <= cell(center.z + reach); cellZ++){
         for (int cellX = cell(center.x - reach); cellX <= cell(center.x + reach); cellX++){
-            appendFoliageCell(terrain, layer, cellX, cellZ, instances);
+            fn(cellX, cellZ, static_cast<uint64_t>(cellZ + side + 1) * (2 * side + 2) + cellX + side + 1);
         }
     }
+}
+
+void MeshSystem::getFoliageInstances(TerrainComponent& terrain, TerrainFoliageLayer& layer, const Vector3& center, float reach, std::vector<InstanceData>& instances){
+    forEachFoliageCell(terrain, center, reach, [&](int cellX, int cellZ, uint64_t){
+        appendFoliageCell(terrain, layer, cellX, cellZ, instances);
+    });
+}
+
+FoliageInstance MeshSystem::findFoliage(Entity terrainEntity, const Vector3& worldPoint, float reach, int layerIndex){
+    float height;
+    Vector3 normal;
+    getTerrainSurface(terrainEntity, worldPoint.x, worldPoint.z, height, normal); // loads the map the placement reads
+
+    TerrainComponent& terrain = scene->getComponent<TerrainComponent>(terrainEntity);
+    const Transform& transform = scene->getComponent<Transform>(terrainEntity);
+    const Vector3 scale = transform.worldScale;
+    const float smallest = std::min(std::fabs(scale.x), std::fabs(scale.z));
+    const float largest = std::max(std::fabs(scale.x), std::fabs(scale.z));
+    // as the collision has it: turned back, not scaled back
+    const Vector3 point = transform.worldRotation.inverse() * (worldPoint - transform.worldPosition);
+
+    FoliageInstance found;
+    if (smallest <= 0.0f){
+        return found;
+    }
+    float nearest = reach;
+    std::vector<InstanceData> instances;
+    for (int i = 0; i < static_cast<int>(terrain.foliageLayers.size()); i++){
+        TerrainFoliageLayer& layer = terrain.foliageLayers[i];
+        const bool wanted = (layerIndex < 0) ? layer.collisionRadius > 0.0f : i == layerIndex;
+        if (!wanted || layer.meshPath.empty()){
+            continue;
+        }
+        waitForTerrainMap(layer.densityMap);
+
+        const float lean = (layer.alignToNormal > 0.0f) ? layer.collisionHeight : 0.0f;
+        const float width = (layer.collisionRadius + lean) * std::max(layer.minScale, layer.maxScale) * largest;
+        forEachFoliageCell(terrain, Vector3(point.x / scale.x, 0.0f, point.z / scale.z), (reach + width) / smallest, [&](int cellX, int cellZ, uint64_t number){
+            instances.clear();
+            appendFoliageCell(terrain, layer, cellX, cellZ, instances);
+            for (size_t k = 0; k < instances.size(); k++){
+                Vector3 foot, top;
+                const float radius = getFoliageCapsule(layer, instances[k], scale, foot, top);
+                const Vector3 axis = (radius > 0.0f) ? top - foot : Vector3::ZERO;
+                const float along = std::clamp((point - foot).dotProduct(axis) / std::max(axis.squaredLength(), std::numeric_limits<float>::min()), 0.0f, 1.0f);
+                const float distance = point.distance(foot + axis * along) - radius;
+                if (distance <= nearest){
+                    nearest = distance;
+                    found.layer = i;
+                    found.index = number * TERRAIN_FOLIAGE_MAX_CHUNK_INSTANCES + k;
+                    const Matrix4 placed = transform.modelMatrix * Matrix4::translateMatrix(instances[k].position) *
+                        instances[k].rotation.getRotationMatrix() * Matrix4::scaleMatrix(instances[k].scale);
+                    placed.decompose(found.position, found.scale, found.rotation);
+                }
+            }
+        });
+    }
+
+    return found;
 }
 
 void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLayer& layer, TerrainFoliageInstances& instances, const Vector3& viewLocal, bool preview){

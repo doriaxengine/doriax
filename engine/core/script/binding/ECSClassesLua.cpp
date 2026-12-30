@@ -1275,6 +1275,15 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .endClass();
 
     luabridge::getGlobalNamespace(L)
+        .beginClass<FoliageInstance>("FoliageInstance")
+        .addProperty("layer", &FoliageInstance::layer)
+        .addProperty("index", &FoliageInstance::index)
+        .addProperty("position", &FoliageInstance::position)
+        .addProperty("rotation", &FoliageInstance::rotation)
+        .addProperty("scale", &FoliageInstance::scale)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
         .beginClass<TerrainComponent>("TerrainComponent")
         .addProperty("heightMap", &TerrainComponent::heightMap, &TerrainComponent::heightMap)
         .addProperty("blendMaps", &TerrainComponent::blendMaps, &TerrainComponent::blendMaps)

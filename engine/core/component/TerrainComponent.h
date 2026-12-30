@@ -231,6 +231,15 @@ namespace doriax{
         return (layer.shader.empty() && layer.windSway > 0.0f) ? std::string("shaders/wind.glsl") : layer.shader;
     }
 
+    // One of the instances scattered by a foliage layer, in world space
+    struct DORIAX_API FoliageInstance{
+        int layer = -1; // -1 when there is none
+        uint64_t index = 0; // its number in the layer, the same in every run
+        Vector3 position;
+        Quaternion rotation;
+        Vector3 scale;
+    };
+
     // Centers of the ends of a solid instance's capsule, on a terrain of that scale. Returns its radius
     inline float getFoliageCapsule(const TerrainFoliageLayer& layer, const InstanceData& instance, const Vector3& scale, Vector3& foot, Vector3& top){
         const float height = std::max(layer.collisionHeight - layer.collisionRadius, 0.0f) * instance.scale.y;

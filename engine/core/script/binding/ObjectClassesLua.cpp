@@ -857,6 +857,9 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("levels", &Terrain::getLevels, &Terrain::setLevels)
         .addFunction("getHeight", &Terrain::getHeight)
         .addFunction("getNormal", &Terrain::getNormal)
+        .addFunction("findFoliage",
+            luabridge::overload<const Vector3&>(&Terrain::findFoliage),
+            luabridge::overload<const Vector3&, float, int>(&Terrain::findFoliage))
         .addFunction("getTerrainComponent", &Terrain::getComponent<TerrainComponent>)
         .endClass();
 

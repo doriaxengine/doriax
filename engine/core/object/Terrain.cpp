@@ -339,3 +339,11 @@ Vector3 Terrain::getNormal(float x, float z) const{
 
     return normal;
 }
+
+FoliageInstance Terrain::findFoliage(const Vector3& worldPoint) const{
+    return findFoliage(worldPoint, 0.05f, -1);
+}
+
+FoliageInstance Terrain::findFoliage(const Vector3& worldPoint, float reach, int layer) const{
+    return scene->getSystem<MeshSystem>()->findFoliage(entity, worldPoint, reach, layer);
+}
