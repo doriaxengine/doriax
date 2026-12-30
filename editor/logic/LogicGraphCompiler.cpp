@@ -891,12 +891,12 @@ namespace {
             return from && (type->runs() || from->type == "variable/get" || heldByReference(*from, *type, depth + 1));
         }
 
-        // the variable a link reads, straight or through Get Variable
+        // the variable a link reads, straight or through its node
         const GraphParameter* linkedVariable(const GraphLink& link) const {
             if (link.fromPin.empty())
                 return graph.findParameter(link.fromNode);
             const GraphNode* node = graph.findNode(link.fromNode);
-            return node && node->type == "variable/get" ? namedVariable(*node) : nullptr;
+            return node && (node->type == "variable/get" || node->type == "variable/set") ? namedVariable(*node) : nullptr;
         }
 
         const GraphParameter* namedVariable(const GraphNode& node) const {
