@@ -1011,10 +1011,9 @@ namespace {
                     error(node.id, "This graph has no On Call " + method.name + "; link Target to call another script");
                 return;
             }
-            auto type = [](const std::string& name) { return LogicNodes::getMethodPinType(name); };
             const bool takes = std::equal(method.params.begin(), method.params.end(), own.params.begin(), own.params.end(),
-                                          [&](const auto& a, const auto& b) { return type(a.first) == type(b.first); });
-            const bool gives = method.result.empty() ? !own.result.empty() || !valueRead.count(node.id) : type(method.result) == type(own.result);
+                                          [](const auto& a, const auto& b) { return a.first == b.first; });
+            const bool gives = method.result.empty() ? !own.result.empty() || !valueRead.count(node.id) : method.result == own.result;
             if (untyped || !takes || !gives)
                 error(node.id, "The On Call of this graph is " + settingText(event->settings.at("method")) + "; write it the same way here");
         }
