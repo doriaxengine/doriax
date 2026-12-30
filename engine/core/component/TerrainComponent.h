@@ -38,6 +38,7 @@
 #include "Engine.h"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -233,7 +234,7 @@ namespace doriax{
         const float height = std::max(layer.collisionHeight - layer.collisionRadius, 0.0f) * instance.scale.y;
         foot = instance.position * scale;
         top = (instance.position + instance.rotation * Vector3(0.0f, height, 0.0f)) * scale;
-        return layer.collisionRadius * instance.scale.x * std::max(scale.x, scale.z);
+        return layer.collisionRadius * instance.scale.x * std::max(std::fabs(scale.x), std::fabs(scale.z));
     }
 
     // Terrain maps tile, as water ripples do, so one left at Linear is drawn mipmapped and anisotropic

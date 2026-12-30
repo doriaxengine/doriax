@@ -1714,10 +1714,10 @@ void editor::SceneRender3D::createOrUpdateBodyLines(Entity entity, const Transfo
             if (terrain) {
                 Vector3 minPt(-terrain->terrainSize * 0.5f, 0.0f, -terrain->terrainSize * 0.5f);
                 Vector3 maxPt(terrain->terrainSize * 0.5f, terrain->maxHeight, terrain->terrainSize * 0.5f);
-                addBox(shapeMatrix, minPt * absScale, maxPt * absScale);
+                addBox(shapeMatrix, minPt * entityScale, maxPt * entityScale);
 
                 // solid foliage, only around the camera
-                const Vector3 eye = (bodyMatrix * shapeMatrix).inverse() * camera->getWorldPosition() / absScale;
+                const Vector3 eye = (bodyMatrix * shapeMatrix).inverse() * camera->getWorldPosition() / entityScale;
                 for (TerrainFoliageLayer& layer : terrain->foliageLayers) {
                     if (layer.collisionRadius <= 0.0f) {
                         continue;
@@ -1728,7 +1728,7 @@ void editor::SceneRender3D::createOrUpdateBodyLines(Entity entity, const Transfo
                     scene->getSystem<MeshSystem>()->getFoliageInstances(*terrain, layer, eye, reach, instances);
                     for (const InstanceData& instance : instances) {
                         Vector3 foot, top;
-                        const float radius = getFoliageCapsule(layer, instance, absScale, foot, top);
+                        const float radius = getFoliageCapsule(layer, instance, entityScale, foot, top);
                         addCapsuleOutline(shapeMatrix, foot, top, radius);
                     }
                 }

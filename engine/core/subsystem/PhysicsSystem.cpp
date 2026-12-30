@@ -2249,7 +2249,9 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
 
         // samples span the terrain edge to edge, like the rendered surface
         const float sampleSpacing = terrain->terrainSize / static_cast<float>(samplesSize - 1);
-        JPH::Vec3 terrainOffset = JPH::Vec3(-terrain->terrainSize / 2.0, 0.0f, -terrain->terrainSize / 2.0) * toJoltVector(absEntityScale);
+        // Jolt takes no negative scale here, the samples are mirrored instead
+        const Vector3 mirror(entityScale.x < 0.0f, entityScale.y < 0.0f, entityScale.z < 0.0f);
+        JPH::Vec3 terrainOffset = JPH::Vec3(-terrain->terrainSize / 2.0, -terrain->maxHeight * mirror.y, -terrain->terrainSize / 2.0) * toJoltVector(absEntityScale);
         JPH::Vec3 terrainScale = JPH::Vec3(sampleSpacing, terrain->maxHeight, sampleSpacing) * toJoltVector(absEntityScale);
 
         const unsigned char* heightPixels = static_cast<const unsigned char*>(textureData.getData());
@@ -2275,15 +2277,15 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
         for (unsigned int x = 0; x < samplesSize; x++){
             for (unsigned int y = 0; y < samplesSize; y++){
                 // same lookup as the terrain vertex shader: linear filtering, texel centres at (i + 0.5) / size
-                const float fx = (static_cast<float>(x) / (samplesSize - 1)) * texWidth - 0.5f;
-                const float fy = (static_cast<float>(y) / (samplesSize - 1)) * texHeight - 0.5f;
+                const float fx = std::fabs(mirror.x - static_cast<float>(x) / (samplesSize - 1)) * texWidth - 0.5f;
+                const float fy = std::fabs(mirror.z - static_cast<float>(y) / (samplesSize - 1)) * texHeight - 0.5f;
                 const int x0 = static_cast<int>(std::floor(fx));
                 const int y0 = static_cast<int>(std::floor(fy));
                 const float ax = fx - x0;
                 const float ay = fy - y0;
                 const float top = texel(x0, y0) * (1.0f - ax) + texel(x0 + 1, y0) * ax;
                 const float bottom = texel(x0, y0 + 1) * (1.0f - ax) + texel(x0 + 1, y0 + 1) * ax;
-                samples[x + (y * samplesSize)] = top * (1.0f - ay) + bottom * ay;
+                samples[x + (y * samplesSize)] = std::fabs(mirror.y - (top * (1.0f - ay) + bottom * ay));
             }
         }
 
@@ -2303,7 +2305,7 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
             scene->getSystem<MeshSystem>()->getFoliageInstances(*terrain, layer, Vector3::ZERO, terrain->terrainSize * 0.5f, instances);
             for (const InstanceData& instance : instances){
                 Vector3 foot, top;
-                const float radius = getFoliageCapsule(layer, instance, absEntityScale, foot, top);
+                const float radius = getFoliageCapsule(layer, instance, entityScale, foot, top);
                 const JPH::ShapeSettings::ShapeResult solid = JPH::CapsuleShapeSettings(foot.distance(top) * 0.5f, radius).Create();
                 if (solid.IsValid()){
                     solid.Get()->SetUserData(index);
