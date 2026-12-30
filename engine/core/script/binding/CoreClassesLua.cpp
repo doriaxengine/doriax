@@ -876,6 +876,8 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("onGamepadButtonDown", [] () { return &Engine::onGamepadButtonDown; }, [] (lua_State* L) { Engine::onGamepadButtonDown = L; })
         .addStaticProperty("onGamepadButtonUp", [] () { return &Engine::onGamepadButtonUp; }, [] (lua_State* L) { Engine::onGamepadButtonUp = L; })
         .addStaticProperty("onGamepadAxisMove", [] () { return &Engine::onGamepadAxisMove; }, [] (lua_State* L) { Engine::onGamepadAxisMove = L; })
+        .addStaticProperty("onActionDown", [] () { return &Engine::onActionDown; }, [] (lua_State* L) { Engine::onActionDown = L; })
+        .addStaticProperty("onActionUp", [] () { return &Engine::onActionUp; }, [] (lua_State* L) { Engine::onActionUp = L; })
 
         .endClass();
 
@@ -1739,6 +1741,17 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticFunction("numGamepads", &Input::numGamepads)
         .addStaticFunction("getGamepadId", &Input::getGamepadId)
         .addStaticFunction("getModifiers", &Input::getModifiers)
+        .addStaticFunction("setActionBindings", &Input::setActionBindings)
+        .addStaticFunction("getActionBindings", &Input::getActionBindings)
+        .addStaticFunction("getActions", &Input::getActions)
+        .addStaticFunction("clearActions", &Input::clearActions)
+        .addStaticFunction("isActionPressed", &Input::isActionPressed)
+        .addStaticFunction("getActionValue", &Input::getActionValue)
+        .addStaticFunction("setActionValue", &Input::setActionValue)
+        .addStaticFunction("getKeyName", &Input::getKeyName)
+        .addStaticFunction("getMouseButtonName", &Input::getMouseButtonName)
+        .addStaticFunction("getGamepadButtonName", &Input::getGamepadButtonName)
+        .addStaticFunction("getGamepadAxisName", &Input::getGamepadAxisName)
         .addStaticFunction("findTouchIndex", &Input::findTouchIndex)
         .endClass();
 

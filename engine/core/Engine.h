@@ -360,6 +360,7 @@ namespace doriax {
         static bool holdNavigation(NavigationDirection direction);
         static bool isNavigationHeld(NavigationDirection direction);
         static bool updateStickNavigation(int gamepad);
+        static void sendGamepadAxis(int gamepad, int axis, float value);
         static void releaseStick(int gamepad);
         static void repeatNavigation(double dt);
         static bool pressSubmit(int gamepad, int button, bool repeat);
@@ -596,6 +597,9 @@ namespace doriax {
         static FunctionSubscribe<void(int,int)> onGamepadButtonDown;
         static FunctionSubscribe<void(int,int)> onGamepadButtonUp;
         static FunctionSubscribe<void(int,int,float)> onGamepadAxisMove;
+        // with the name of an input action, see Input::setActionBindings
+        static FunctionSubscribe<void(std::string)> onActionDown;
+        static FunctionSubscribe<void(std::string)> onActionUp;
 
     };
     

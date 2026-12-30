@@ -92,6 +92,8 @@ const std::vector<ScriptEvent>& eventList() {
         {S::Input, "onGamepadButtonDown", "Gamepad", "A gamepad button is pressed", gamepadButton},
         {S::Input, "onGamepadButtonUp", "Gamepad", "A gamepad button is released", gamepadButton},
         {S::Input, "onGamepadAxisMove", "Gamepad", "A gamepad axis moves, from -1 to 1", {{"int", "gamepad"}, {"int", "axis"}, {"float", "value"}}},
+        {S::Input, "onActionDown", "Actions", "An input action is pressed, by any of its inputs", {{"std::string", "action"}}},
+        {S::Input, "onActionUp", "Actions", "An input action is released", {{"std::string", "action"}}},
 
         {S::UI, "onClick", "Pointer", "The element is clicked", pointer},
         {S::UI, "onDoubleClick", "Pointer", "The element is double-clicked", pointer},

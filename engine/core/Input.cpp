@@ -3,9 +3,20 @@
 
 
 #include "Input.h"
+#include "Engine.h"
+#include "Log.h"
 #include "manager/SceneManager.h"
 
+#include <algorithm>
+#include <cmath>
+#include <set>
+
 using namespace doriax;
+
+#define ACTION_DEAD_ZONE 0.2f
+// apart, so an axis held between them doesn't flicker
+#define ACTION_PRESS 0.5f
+#define ACTION_RELEASE 0.4f
 
 std::map<int,bool> Input::keyPressed;
 std::map<int,bool> Input::mousePressed;
@@ -15,6 +26,15 @@ std::vector<Touch> Input::touches;
 std::vector<Gamepad> Input::gamepads;
 bool Input::mousedEntered;
 int Input::modifiers;
+std::map<std::string, Input::InputAction> Input::actions;
+std::map<std::tuple<Input::InputSource, int, int>, float> Input::actionInputs;
+
+// asked for with no action of the name, told once
+static std::set<std::string> missingActions;
+
+static float restingAxis(int axis){
+    return (axis == D_GAMEPAD_AXIS_LEFT_TRIGGER || axis == D_GAMEPAD_AXIS_RIGHT_TRIGGER) ? -1.0f : 0.0f;
+}
 
 void Input::addKeyPressed(int key){
     keyPressed[key] = true;
@@ -22,6 +42,7 @@ void Input::addKeyPressed(int key){
 
 void Input::releaseKeyPressed(int key){
     keyPressed[key] = false;
+    setActionInput(InputSource::KEY, 0, key, 0.0f);
 }
 
 void Input::addMousePressed(int button){
@@ -30,6 +51,7 @@ void Input::addMousePressed(int button){
 
 void Input::releaseMousePressed(int button){
     mousePressed[button] = false;
+    setActionInput(InputSource::MOUSE_BUTTON, 0, button, 0.0f);
 }
 
 void Input::setMousePosition(float x, float y){
@@ -84,6 +106,13 @@ void Input::removeGamepad(int id){
     size_t index = findGamepadIndex(id);
     if (index != -1)
         gamepads.erase(gamepads.begin()+index);
+
+    for (auto it = actionInputs.begin(); it != actionInputs.end();){
+        const auto& [source, gamepad, code] = it->first;
+        const bool lost = gamepad == id && (source == InputSource::GAMEPAD_BUTTON || source == InputSource::GAMEPAD_AXIS);
+        it = lost ? actionInputs.erase(it) : std::next(it);
+    }
+    updateActions();
 }
 
 void Input::clearGamepads(){
@@ -100,6 +129,7 @@ void Input::releaseGamepadButtonPressed(int id, int button){
     size_t index = findGamepadIndex(id);
     if (index != -1)
         gamepads[index].buttonPressed[button] = false;
+    setActionInput(InputSource::GAMEPAD_BUTTON, id, button, 0.0f);
 }
 
 void Input::setGamepadAxisValue(int id, int axis, float value){
@@ -191,10 +221,6 @@ bool Input::isGamepadButtonPressed(int id, int button){
     return false;
 }
 
-static float restingAxis(int axis){
-    return (axis == D_GAMEPAD_AXIS_LEFT_TRIGGER || axis == D_GAMEPAD_AXIS_RIGHT_TRIGGER) ? -1.0f : 0.0f;
-}
-
 float Input::getGamepadAxis(int id, int axis){
     if (SceneManager::hasSplashScreen()) return restingAxis(axis);
     size_t index = findGamepadIndex(id);
@@ -254,4 +280,220 @@ size_t Input::findGamepadIndex(int id){
     }
 
     return index;
+}
+
+const std::vector<Input::InputName>& Input::getNames(){
+    #define KEY_NAME(name) {"KEY_" #name, InputSource::KEY, D_KEY_##name}
+    #define MOUSE_NAME(name) {"MOUSE_BUTTON_" #name, InputSource::MOUSE_BUTTON, D_MOUSE_BUTTON_##name}
+    #define BUTTON_NAME(name) {"GAMEPAD_BUTTON_" #name, InputSource::GAMEPAD_BUTTON, D_GAMEPAD_BUTTON_##name}
+    #define AXIS_NAME(name) {"GAMEPAD_AXIS_" #name, InputSource::GAMEPAD_AXIS, D_GAMEPAD_AXIS_##name}
+
+    static const std::vector<InputName> names = {
+        KEY_NAME(SPACE), KEY_NAME(ENTER), KEY_NAME(ESCAPE), KEY_NAME(TAB), KEY_NAME(BACKSPACE),
+        KEY_NAME(UP), KEY_NAME(DOWN), KEY_NAME(LEFT), KEY_NAME(RIGHT),
+        KEY_NAME(LEFT_SHIFT), KEY_NAME(LEFT_CONTROL), KEY_NAME(LEFT_ALT), KEY_NAME(LEFT_SUPER),
+        KEY_NAME(RIGHT_SHIFT), KEY_NAME(RIGHT_CONTROL), KEY_NAME(RIGHT_ALT), KEY_NAME(RIGHT_SUPER),
+        KEY_NAME(A), KEY_NAME(B), KEY_NAME(C), KEY_NAME(D), KEY_NAME(E), KEY_NAME(F), KEY_NAME(G),
+        KEY_NAME(H), KEY_NAME(I), KEY_NAME(J), KEY_NAME(K), KEY_NAME(L), KEY_NAME(M), KEY_NAME(N),
+        KEY_NAME(O), KEY_NAME(P), KEY_NAME(Q), KEY_NAME(R), KEY_NAME(S), KEY_NAME(T), KEY_NAME(U),
+        KEY_NAME(V), KEY_NAME(W), KEY_NAME(X), KEY_NAME(Y), KEY_NAME(Z),
+        KEY_NAME(0), KEY_NAME(1), KEY_NAME(2), KEY_NAME(3), KEY_NAME(4),
+        KEY_NAME(5), KEY_NAME(6), KEY_NAME(7), KEY_NAME(8), KEY_NAME(9),
+        KEY_NAME(APOSTROPHE), KEY_NAME(COMMA), KEY_NAME(MINUS), KEY_NAME(PERIOD), KEY_NAME(SLASH),
+        KEY_NAME(SEMICOLON), KEY_NAME(EQUAL), KEY_NAME(LEFT_BRACKET), KEY_NAME(BACKSLASH),
+        KEY_NAME(RIGHT_BRACKET), KEY_NAME(GRAVE_ACCENT), KEY_NAME(WORLD_1), KEY_NAME(WORLD_2),
+        KEY_NAME(INSERT), KEY_NAME(DELETE), KEY_NAME(PAGE_UP), KEY_NAME(PAGE_DOWN), KEY_NAME(HOME), KEY_NAME(END),
+        KEY_NAME(CAPS_LOCK), KEY_NAME(SCROLL_LOCK), KEY_NAME(NUM_LOCK), KEY_NAME(PRINT_SCREEN), KEY_NAME(PAUSE), KEY_NAME(MENU),
+        KEY_NAME(F1), KEY_NAME(F2), KEY_NAME(F3), KEY_NAME(F4), KEY_NAME(F5), KEY_NAME(F6), KEY_NAME(F7),
+        KEY_NAME(F8), KEY_NAME(F9), KEY_NAME(F10), KEY_NAME(F11), KEY_NAME(F12), KEY_NAME(F13),
+        KEY_NAME(F14), KEY_NAME(F15), KEY_NAME(F16), KEY_NAME(F17), KEY_NAME(F18), KEY_NAME(F19),
+        KEY_NAME(F20), KEY_NAME(F21), KEY_NAME(F22), KEY_NAME(F23), KEY_NAME(F24), KEY_NAME(F25),
+        KEY_NAME(KP_0), KEY_NAME(KP_1), KEY_NAME(KP_2), KEY_NAME(KP_3), KEY_NAME(KP_4),
+        KEY_NAME(KP_5), KEY_NAME(KP_6), KEY_NAME(KP_7), KEY_NAME(KP_8), KEY_NAME(KP_9),
+        KEY_NAME(KP_DECIMAL), KEY_NAME(KP_DIVIDE), KEY_NAME(KP_MULTIPLY), KEY_NAME(KP_SUBTRACT),
+        KEY_NAME(KP_ADD), KEY_NAME(KP_ENTER), KEY_NAME(KP_EQUAL),
+
+        MOUSE_NAME(LEFT), MOUSE_NAME(RIGHT), MOUSE_NAME(MIDDLE),
+        MOUSE_NAME(4), MOUSE_NAME(5), MOUSE_NAME(6), MOUSE_NAME(7), MOUSE_NAME(8),
+
+        BUTTON_NAME(A), BUTTON_NAME(B), BUTTON_NAME(X), BUTTON_NAME(Y),
+        BUTTON_NAME(LEFT_BUMPER), BUTTON_NAME(RIGHT_BUMPER), BUTTON_NAME(BACK), BUTTON_NAME(START),
+        BUTTON_NAME(GUIDE), BUTTON_NAME(LEFT_THUMB), BUTTON_NAME(RIGHT_THUMB),
+        BUTTON_NAME(DPAD_UP), BUTTON_NAME(DPAD_RIGHT), BUTTON_NAME(DPAD_DOWN), BUTTON_NAME(DPAD_LEFT),
+
+        AXIS_NAME(LEFT_X), AXIS_NAME(LEFT_Y), AXIS_NAME(RIGHT_X), AXIS_NAME(RIGHT_Y),
+        AXIS_NAME(LEFT_TRIGGER), AXIS_NAME(RIGHT_TRIGGER),
+
+        // other names of the ones above
+        MOUSE_NAME(1), MOUSE_NAME(2), MOUSE_NAME(3),
+        BUTTON_NAME(CROSS), BUTTON_NAME(CIRCLE), BUTTON_NAME(SQUARE), BUTTON_NAME(TRIANGLE)
+    };
+
+    #undef KEY_NAME
+    #undef MOUSE_NAME
+    #undef BUTTON_NAME
+    #undef AXIS_NAME
+
+    return names;
+}
+
+std::string Input::getName(InputSource source, int code){
+    for (const InputName& input : getNames()){
+        if (input.source == source && input.code == code)
+            return input.name;
+    }
+
+    return "";
+}
+
+const Input::InputAction* Input::findAction(const std::string& action){
+    auto it = actions.find(action);
+    if (it != actions.end())
+        return &it->second;
+
+    if (missingActions.insert(action).second)
+        Log::warn("There is no input action %s", action.c_str());
+
+    return nullptr;
+}
+
+void Input::setActionInput(InputSource source, int gamepad, int code, float value){
+    if (source == InputSource::GAMEPAD_AXIS){
+        // a trigger goes from 0 to 1
+        if (restingAxis(code) != 0.0f)
+            value = (value + 1.0f) * 0.5f;
+        const float amount = std::max(std::abs(value) - ACTION_DEAD_ZONE, 0.0f) / (1.0f - ACTION_DEAD_ZONE);
+        value = std::copysign(amount, value);
+    }
+
+    const auto input = std::make_tuple(source, gamepad, code);
+    if (value != 0.0f)
+        actionInputs[input] = value;
+    else if (actionInputs.erase(input) == 0)
+        return;
+
+    updateActions();
+}
+
+void Input::updateActions(){
+    // told after, a handler can change the actions
+    std::vector<std::pair<std::string, bool>> changed;
+
+    for (auto& [name, action] : actions){
+        float value = action.scriptValue;
+        for (ActionBinding& binding : action.bindings){
+            // of several gamepads, the one that gives the most
+            float strongest = 0.0f;
+            for (const auto& [input, given] : actionInputs){
+                if (std::get<0>(input) == binding.source && std::get<2>(input) == binding.code && std::abs(given) > std::abs(strongest))
+                    strongest = given;
+            }
+            binding.waiting = binding.waiting && strongest != 0.0f;
+            if (!binding.waiting)
+                value += strongest * binding.scale;
+        }
+        action.value = std::clamp(value, -1.0f, 1.0f);
+
+        const bool pressed = action.value > (action.pressed ? ACTION_RELEASE : ACTION_PRESS);
+        if (pressed != action.pressed){
+            action.pressed = pressed;
+            changed.push_back({name, pressed});
+        }
+    }
+
+    for (const auto& [name, pressed] : changed){
+        // the handler of another one can have changed it again
+        auto it = actions.find(name);
+        if (it == actions.end() || it->second.pressed != pressed)
+            continue;
+
+        if (pressed)
+            Engine::onActionDown.call(name);
+        else
+            Engine::onActionUp.call(name);
+    }
+}
+
+void Input::setActionBindings(const std::string& action, const std::vector<std::string>& inputs){
+    InputAction& bound = actions[action];
+    bound.bindings.clear();
+
+    for (const std::string& input : inputs){
+        const bool opposite = !input.empty() && input[0] == '-';
+        const std::string name = input.substr(opposite ? 1 : 0);
+        const std::vector<InputName>& names = getNames();
+        auto it = std::find_if(names.begin(), names.end(), [&](const InputName& item){ return name == item.name; });
+        if (it != names.end())
+            bound.bindings.push_back({it->source, it->code, opposite ? -1.0f : 1.0f, true});
+        else
+            Log::error("Input action %s: there is no input %s", action.c_str(), input.c_str());
+    }
+
+    updateActions();
+}
+
+std::vector<std::string> Input::getActionBindings(const std::string& action){
+    std::vector<std::string> inputs;
+    if (const InputAction* bound = findAction(action)){
+        for (const ActionBinding& binding : bound->bindings)
+            inputs.push_back((binding.scale < 0.0f ? "-" : "") + getName(binding.source, binding.code));
+    }
+
+    return inputs;
+}
+
+std::vector<std::string> Input::getActions(){
+    std::vector<std::string> names;
+    for (const auto& [name, action] : actions)
+        names.push_back(name);
+
+    return names;
+}
+
+void Input::clearActions(){
+    actions.clear();
+    actionInputs.clear();
+    missingActions.clear();
+}
+
+bool Input::isActionPressed(const std::string& action){
+    const InputAction* found = findAction(action);
+    return found && found->pressed;
+}
+
+float Input::getActionValue(const std::string& action){
+    const InputAction* found = findAction(action);
+    return found ? found->value : 0.0f;
+}
+
+void Input::setActionValue(const std::string& action, float value){
+    if (!findAction(action))
+        return;
+
+    actions[action].scriptValue = value;
+    updateActions();
+}
+
+std::string Input::getKeyName(int key){
+    return getName(InputSource::KEY, key);
+}
+
+std::string Input::getMouseButtonName(int button){
+    return getName(InputSource::MOUSE_BUTTON, button);
+}
+
+std::string Input::getGamepadButtonName(int button){
+    return getName(InputSource::GAMEPAD_BUTTON, button);
+}
+
+std::string Input::getGamepadAxisName(int axis){
+    return getName(InputSource::GAMEPAD_AXIS, axis);
+}
+
+std::vector<std::string> Input::getInputNames(){
+    std::vector<std::string> names;
+    for (const InputName& input : getNames())
+        names.push_back(input.name);
+
+    return names;
 }

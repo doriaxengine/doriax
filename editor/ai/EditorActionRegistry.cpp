@@ -1377,6 +1377,18 @@ std::vector<ToolDefinition> listTools() {
                         {"tags", stringSchema("BBCode tags, as [b][color=gold]")}
                     }, {"name", "tags"})}
                 }},
+                {"input_actions", {
+                    {"type", "array"},
+                    {"description", "The input actions, the whole list: names scripts ask for whatever the device, as Input.isActionPressed(\"Jump\"). The value of one is the sum of its inputs, from -1 to 1"},
+                    {"items", objectSchema({
+                        {"name", stringSchema("Name of the action, as Jump or MoveX")},
+                        {"inputs", {
+                            {"type", "array"},
+                            {"description", "Names of Input's constants, as KEY_SPACE, MOUSE_BUTTON_LEFT, GAMEPAD_BUTTON_A or GAMEPAD_AXIS_LEFT_X. A - in front counts one the opposite way: MoveX takes -KEY_A and KEY_D"},
+                            {"items", {{"type", "string"}}}
+                        }}
+                    }, {"name", "inputs"})}
+                }},
                 {"window_width", integerSchema("Desktop window width in pixels")},
                 {"window_height", integerSchema("Desktop window height in pixels")},
                 {"vsync", boolSchema("Synchronize Play mode and supported desktop builds to the display refresh rate")},
@@ -2273,6 +2285,15 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
             const Json& styles = arguments["text_styles"];
             if (!styles.is_array() || !std::all_of(styles.begin(), styles.end(), [](const Json& style) { return hasString(style, "name") && hasString(style, "tags"); })) {
                 return fail("set_project_settings text_styles must be a list of name and tags.");
+            }
+        }
+        if (arguments.contains("input_actions")) {
+            const Json& actions = arguments["input_actions"];
+            if (!actions.is_array() || !std::all_of(actions.begin(), actions.end(), [](const Json& action) {
+                    return hasString(action, "name") && action.contains("inputs") && action["inputs"].is_array() &&
+                           std::all_of(action["inputs"].begin(), action["inputs"].end(), [](const Json& input) { return input.is_string(); });
+                })) {
+                return fail("set_project_settings input_actions must be a list of name and inputs, a list of strings.");
             }
         }
         return ok();

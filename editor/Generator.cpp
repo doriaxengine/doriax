@@ -697,6 +697,10 @@ void editor::Generator::setTextStyles(const std::map<std::string, std::string>& 
     this->textStyles = textStyles;
 }
 
+void editor::Generator::setInputActions(const std::map<std::string, std::vector<std::string>>& inputActions) {
+    this->inputActions = inputActions;
+}
+
 void editor::Generator::setPlugins(const std::vector<NativePluginInfo>& plugins) {
     cppPlugins.clear();
     luaPluginDirs.clear();
@@ -2505,9 +2509,16 @@ void editor::Generator::configure(const std::vector<editor::SceneBuildInfo>& sce
     // Plugins come before main.lua and init(), which may look for them
     mainContent += "// Before main.lua and init(), which may look for plugins\n";
     mainContent += "static void addPlugins() {\n";
-    // Apply the export setting before main.lua, which may override it.
+    // Apply these export settings before main.lua, which may override them.
     mainContent += "#ifndef DORIAX_EDITOR_PLUGIN\n";
     mainContent += "    Engine::setVulkanUploadBudgetMiB(" + std::to_string(vulkanUploadBudgetMiB) + ");\n";
+    for (const auto& [name, inputs] : inputActions) {
+        std::string list;
+        for (const std::string& input : inputs) {
+            list += (list.empty() ? "" : ", ") + cppStringLiteral(input);
+        }
+        mainContent += "    Input::setActionBindings(" + cppStringLiteral(name) + ", {" + list + "});\n";
+    }
     mainContent += "#endif\n";
     mainContent += "    initPlugins();\n";
     // exports copy lua parts into the Lua folder; the editor sets its own

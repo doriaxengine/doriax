@@ -1169,7 +1169,7 @@ std::string doriaxLuaScriptGuide(const std::string& className) {
            "use local shape = Shape(self.scene, self.entity); shape:setColor(1.0, 0.0, 0.0, 1.0). "
            "There is no Transform (or other component) global in Lua: to read or move an entity, wrap it with local obj = Object(self.scene, self.entity) "
            "then use obj.position / obj:setPosition(...) and similar (check the Object binding via read_engine_source for exact members). "
-           "For keyboard/mouse input use the Input class (Input.isKeyPressed(Input.KEY_LEFT), etc.). Scale continuous direct non-physics movement by Engine.deltatime, but never multiply physics forces or torques by delta time; "
+           "For keyboard/mouse input use the Input class (Input.isKeyPressed(Input.KEY_LEFT), etc.). For what the player does from more than one device, as jumping or walking, set input_actions with set_project_settings and ask by name: Input.isActionPressed(\"Jump\"), Input.getActionValue(\"MoveX\") from -1 to 1, or the events onActionDown(action) and onActionUp(action). Scale continuous direct non-physics movement by Engine.deltatime, but never multiply physics forces or torques by delta time; "
            "gamepads use Input.isGamepadButtonPressed(gamepad, Input.GAMEPAD_BUTTON_A) and Input.getGamepadAxis(gamepad, Input.GAMEPAD_AXIS_LEFT_X); gamepad ids are sparse, so iterate connected pads by dense index with local id = Input.getGamepadId(i) for i in 0..Input.numGamepads()-1 rather than assuming ids are 0..n-1. "
            "Choose the update callback by timing domain. Variable-frame UI and direct non-physics movement use RegisterEngineEvent(self, \"onUpdate\") and " + className + ":onUpdate(); a camera that follows something uses RegisterEngineEvent(self, \"onPostUpdate\") and " + className + ":onPostUpdate(), which runs after the animations and before drawing. Continuously applied body forces or torques MUST use RegisterEngineEvent(self, \"onFixedUpdate\") and " + className + ":onFixedUpdate(), because each physics world accumulates force calls until its next fixed step, so putting them in onUpdate or onPostUpdate makes effective force depend on render FPS; velocity control and physics-driving input polling belong there too. "
            "Inside onFixedUpdate a physics body must be moved through the body itself, never by writing the entity transform: the body is synced from the transform before the step and written back after it, so such a write is silently discarded. The bindings expose these as properties, not methods: body.position and body.rotation on Body3D, body.position and body.angle on Body2D. Entities with no body have no such restriction. "
@@ -1177,7 +1177,7 @@ std::string doriaxLuaScriptGuide(const std::string& className) {
            "The force calls differ by body type and are not interchangeable: Body3D uses body:applyForce(force) for a centre force, body:applyForce(force, point), and body:applyTorque(torque), and has NO applyForceToCenter; Body2D uses body:applyForceToCenter(force, wake), body:applyForce(force, point, wake) with no single-argument form, and body:applyTorque(torque, wake). "
            "A dynamic body's mass comes from its shape and density, not from an authored number, and 3D and 2D differ: 3D mass is volume * density with default density 1000 (kg/m3), so a radius-1 sphere is about 4189 kg and needs roughly 4189 N per 1 m/s2, while 2D mass is area * density with default density 1 (2D sizes are points scaled by pointsToMeterScale2D, 64 by default). Compute forces as mass * desired acceleration instead of guessing a magnitude, reading the mass as the Lua PROPERTY body.mass on Body3D (Body2D uses the method body:getMass() instead), and if the motion needs an implausible force, lower the shape density or shrink the shape rather than inflating the force. "
            "valid event names: onUpdate, onFixedUpdate, onPostUpdate, onDraw, onMouseDown, onMouseUp, onMouseMove, onKeyDown, onKeyUp, onTouchStart, onTouchMove, onTouchEnd, "
-           "onGamepadConnect, onGamepadDisconnect, onGamepadButtonDown, onGamepadButtonUp, onGamepadAxisMove. "
+           "onGamepadConnect, onGamepadDisconnect, onGamepadButtonDown, onGamepadButtonUp, onGamepadAxisMove, onActionDown, onActionUp. "
            "For component/UI events use the global RegisterEvent(self, eventObject, \"method\"), getting the event object from a wrapper, e.g. local b = Button(self.scene, self.entity); RegisterEvent(self, b:getButtonComponent().onPress, \"onPress\"). "
            "Engine state uses Lua properties, e.g. local dt = Engine.deltatime (not getDeltatime). No manual unregister is needed; the engine cleans up events when the script is destroyed. "
            "Angles passed to engine APIs (Quaternion(angle, axis), rotateView, ...) are in the engine's default unit, DEGREES unless Engine.setUseDegrees(false) was called, so do not pass radians; math.sin/math.cos still need radians, so wrap with math.rad. "
@@ -2833,6 +2833,7 @@ ActionResult EditorActionExecutor::getProjectSummary() {
     data["logic_language"] = LogicGraphCompiler::getLanguageName(project->getLogicLanguage());
     data["canvas"] = {{"width", project->getCanvasWidth()}, {"height", project->getCanvasHeight()}};
     data["scaling_mode"] = Stream::scalingModeToString(project->getScalingMode());
+    data["input_actions"] = project->getInputActions();
     data["window"] = {{"width", project->getWindowWidth()}, {"height", project->getWindowHeight()}};
     data["loading"] = loadingSettingsJson(project->getLoadingSettings());
     data["standalone_bundles"] = Json::array();
@@ -8321,6 +8322,20 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         return failResult("Unknown texture_strategy: " + strategy + ". Use none or resize.");
     }
 
+    std::map<std::string, std::vector<std::string>> inputActions;
+    if (arguments.contains("input_actions")) {
+        const std::vector<std::string> names = Input::getInputNames();
+        for (const Json& action : arguments["input_actions"]) {
+            std::vector<std::string>& inputs = inputActions[action["name"].get<std::string>()];
+            inputs = action["inputs"].get<std::vector<std::string>>();
+            for (const std::string& input : inputs) {
+                if (std::find(names.begin(), names.end(), input.substr(input.rfind('-', 0) == 0 ? 1 : 0)) == names.end()) {
+                    return failResult("Unknown input: " + input + ". Use the names of Input's constants, as KEY_SPACE or GAMEPAD_BUTTON_A.");
+                }
+            }
+        }
+    }
+
     if (hasScaling) project->setScalingMode(scaling);
     if (hasStrategy) project->setTextureStrategy(textureStrategy);
     if (arguments.contains("vulkan_upload_budget_mib")) project->setVulkanUploadBudgetMiB(arguments["vulkan_upload_budget_mib"].get<int>());
@@ -8332,6 +8347,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         }
         project->setTextStyles(textStyles);
     }
+    if (arguments.contains("input_actions")) project->setInputActions(inputActions);
     if (arguments.contains("canvas_width") || arguments.contains("canvas_height")) {
         project->setCanvasSize(arguments.value("canvas_width", project->getCanvasWidth()),
                                arguments.value("canvas_height", project->getCanvasHeight()));
@@ -8367,6 +8383,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         {"vulkan_upload_budget_mib", project->getVulkanUploadBudgetMiB()},
         {"max_anisotropy", project->getMaxAnisotropy()},
         {"text_styles", project->getTextStyles()},
+        {"input_actions", project->getInputActions()},
         {"window", {{"width", project->getWindowWidth()}, {"height", project->getWindowHeight()}}},
         {"vsync", project->isVSyncEnabled()},
         {"loading", loadingSettingsJson(project->getLoadingSettings())},

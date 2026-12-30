@@ -2094,6 +2094,10 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     for (const auto& [name, tags] : project->getTextStyles()) {
         root["textStyles"][name] = tags;
     }
+    for (const auto& [name, inputs] : project->getInputActions()) {
+        root["inputActions"][name] = inputs;
+        root["inputActions"][name].SetStyle(YAML::EmitterStyle::Flow);
+    }
     root["vsync"] = project->isVSyncEnabled();
 
     root["windowMode"] = windowModeToString(project->getWindowMode());
@@ -2445,6 +2449,10 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
 
     if (node["textStyles"]) {
         project->setTextStyles(node["textStyles"].as<std::map<std::string, std::string>>());
+    }
+
+    if (node["inputActions"]) {
+        project->setInputActions(node["inputActions"].as<std::map<std::string, std::vector<std::string>>>());
     }
 
     if (node["vsync"].IsDefined()) {

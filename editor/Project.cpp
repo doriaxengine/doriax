@@ -5248,6 +5248,26 @@ const std::map<std::string, std::string>& editor::Project::getTextStyles() const
     return textStyles;
 }
 
+static void applyInputActions(const std::map<std::string, std::vector<std::string>>& inputActions){
+    Input::clearActions();
+    for (const auto& [name, inputs] : inputActions){
+        Input::setActionBindings(name, inputs);
+    }
+}
+
+void editor::Project::setInputActions(const std::map<std::string, std::vector<std::string>>& inputActions){
+    this->inputActions = inputActions;
+
+    // a running project keeps those it has until Stop
+    if (!isAnyScenePlaying()){
+        applyInputActions(inputActions);
+    }
+}
+
+const std::map<std::string, std::vector<std::string>>& editor::Project::getInputActions() const{
+    return inputActions;
+}
+
 void editor::Project::setVSyncEnabled(bool enabled){
     this->vsyncEnabled = enabled;
 }
@@ -8996,6 +9016,7 @@ void editor::Project::resetEngineConfigs(bool executeViewChanged) {
     // a scene being edited loads faster than a playing one
     Engine::setResourceLoadingBudget(100.0f);
     applyTextStyles(textStyles);
+    applyInputActions(inputActions);
 
     if (executeViewChanged) {
         Engine::systemViewChanged();
@@ -9039,6 +9060,7 @@ void editor::Project::resetConfigs() {
     vulkanUploadBudgetMiB = Engine::defaultVulkanUploadBudgetMiB;
     appliedMaxAnisotropy = defaultMaxAnisotropy;
     textStyles.clear();
+    inputActions.clear();
     vsyncEnabled = defaultVSyncEnabled;
     windowMode = defaultWindowMode;
     windowWidth = defaultWindowWidth;
@@ -10807,6 +10829,7 @@ void editor::Project::configureGenerator() {
     std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
     generator.setPlugins(collectEnabledPlugins(false));
     generator.setTextStyles(textStyles);
+    generator.setInputActions(inputActions);
     generator.configure(scenesToConfig, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getBuildScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts(), vulkanUploadBudgetMiB);
 }
 
@@ -15041,6 +15064,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         std::vector<NativePluginInfo> playPlugins = collectEnabledPlugins(true);
         generator.setPlugins(playPlugins);
         generator.setTextStyles(textStyles);
+        generator.setInputActions(inputActions);
         generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getBuildScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts(), vulkanUploadBudgetMiB);
         if (hasMissingSceneSources()) {
             generatedSourcesDirty.store(true);

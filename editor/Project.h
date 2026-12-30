@@ -405,6 +405,7 @@ namespace doriax::editor{
         int vulkanUploadBudgetMiB = Engine::defaultVulkanUploadBudgetMiB;
         unsigned int appliedMaxAnisotropy; // used until the project is reopened
         std::map<std::string, std::string> textStyles;
+        std::map<std::string, std::vector<std::string>> inputActions;
         bool vsyncEnabled;
         WindowMode windowMode;
         unsigned int windowWidth;
@@ -866,6 +867,10 @@ namespace doriax::editor{
         // name and tags of the [style] tag, see TextStyles
         void setTextStyles(const std::map<std::string, std::string>& textStyles);
         const std::map<std::string, std::string>& getTextStyles() const;
+
+        // name and inputs of each, see Input::setActionBindings
+        void setInputActions(const std::map<std::string, std::vector<std::string>>& inputActions);
+        const std::map<std::string, std::vector<std::string>>& getInputActions() const;
 
         void setVSyncEnabled(bool enabled);
         bool isVSyncEnabled() const;

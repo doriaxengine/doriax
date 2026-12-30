@@ -164,6 +164,8 @@ FunctionSubscribe<void(int)> Engine::onGamepadDisconnect;
 FunctionSubscribe<void(int,int)> Engine::onGamepadButtonDown;
 FunctionSubscribe<void(int,int)> Engine::onGamepadButtonUp;
 FunctionSubscribe<void(int,int,float)> Engine::onGamepadAxisMove;
+FunctionSubscribe<void(std::string)> Engine::onActionDown;
+FunctionSubscribe<void(std::string)> Engine::onActionUp;
 
 FunctionSubscribe<void()>& Engine::getOnInit() {
     // This static variable is guaranteed to be created the first time this function is called
@@ -412,6 +414,8 @@ void Engine::pauseGameEvents(bool pause) {
     onGamepadButtonDown.setEnabled(!pause);
     onGamepadButtonUp.setEnabled(!pause);
     onGamepadAxisMove.setEnabled(!pause);
+    onActionDown.setEnabled(!pause);
+    onActionUp.setEnabled(!pause);
 }
 
 void Engine::includeScene(size_t index, Scene* scene){
@@ -919,6 +923,9 @@ void Engine::removeSubscriptionsByTag(const std::string& substring) {
     onGamepadButtonUp.removeByTagSubstring(substring);
     onGamepadAxisMove.removeByTagSubstring(substring);
 
+    onActionDown.removeByTagSubstring(substring);
+    onActionUp.removeByTagSubstring(substring);
+
     onViewLoaded.removeByTagSubstring(substring);
     onViewChanged.removeByTagSubstring(substring);
     onViewDestroyed.removeByTagSubstring(substring);
@@ -963,6 +970,9 @@ void Engine::clearAllSubscriptions(bool includeLifecycle) {
     onGamepadButtonDown.clear();
     onGamepadButtonUp.clear();
     onGamepadAxisMove.clear();
+
+    onActionDown.clear();
+    onActionUp.clear();
 
     AdMob::clearSubscriptions();
     InAppPurchase::clearSubscriptions();
@@ -1700,6 +1710,7 @@ void Engine::systemTouchStart(int pointer, float x, float y){
                 //-----------------
                 Input::addMousePressed(D_MOUSE_BUTTON_1);
                 Input::setMousePosition(x, y);
+                Input::setActionInput(Input::InputSource::MOUSE_BUTTON, 0, D_MOUSE_BUTTON_1, 1.0f);
                 Engine::onMouseDown.call(D_MOUSE_BUTTON_1, x, y, 0);
                 //-----------------
             }
@@ -1741,8 +1752,8 @@ void Engine::systemTouchEnd(int pointer, float x, float y){
             //-----------------
             if (Engine::isCallMouseInTouchEvent()){
                 //-----------------
-                Input::releaseMousePressed(D_MOUSE_BUTTON_1);
                 Input::setMousePosition(x, y);
+                Input::releaseMousePressed(D_MOUSE_BUTTON_1);
                 Engine::onMouseUp.call(D_MOUSE_BUTTON_1, x, y, 0);
                 //-----------------
             }
@@ -1846,6 +1857,7 @@ void Engine::systemMouseDown(int button, float x, float y, int mods){
         }
 
         if (!ignoreEventsHandledByUI || !uiEventReceived){
+            Input::setActionInput(Input::InputSource::MOUSE_BUTTON, 0, button, 1.0f);
             Engine::onMouseDown.call(button, x, y, mods);
             //-----------------
             if (Engine::isCallTouchInMouseEvent()){
@@ -1862,10 +1874,10 @@ void Engine::systemMouseUp(int button, float x, float y, int mods){
     // one held since inside the canvas is let go anywhere
     if (transformCoordPos(x, y) || Input::mousePressed[button]){
         //-----------------
-        Input::releaseMousePressed(button);
         Input::setMousePosition(x, y);
         if (mods != 0)
             Input::setModifiers(mods);
+        Input::releaseMousePressed(button);
         if (SceneManager::hasSplashScreen()){
             if (callTouchInMouseEvent) Input::removeTouch(0);
             return;
@@ -2095,8 +2107,8 @@ bool Engine::updateStickNavigation(int gamepad){
 
     if (captured && !stick.captured && ignoreEventsHandledByUI){
         // gameplay sees it let go while the UI has it
-        Engine::onGamepadAxisMove.call(gamepad, D_GAMEPAD_AXIS_LEFT_X, 0.0f);
-        Engine::onGamepadAxisMove.call(gamepad, D_GAMEPAD_AXIS_LEFT_Y, 0.0f);
+        sendGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_X, 0.0f);
+        sendGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_Y, 0.0f);
     }else if (!captured && stick.captured && direction != NavigationDirection::NONE){
         // no menu takes it anymore
         releaseStick(gamepad);
@@ -2111,9 +2123,14 @@ void Engine::releaseStick(int gamepad){
     stickNavigation[gamepad].captured = false;
 
     if (ignoreEventsHandledByUI){
-        Engine::onGamepadAxisMove.call(gamepad, D_GAMEPAD_AXIS_LEFT_X, Input::getGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_X));
-        Engine::onGamepadAxisMove.call(gamepad, D_GAMEPAD_AXIS_LEFT_Y, Input::getGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_Y));
+        sendGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_X, Input::getGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_X));
+        sendGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_Y, Input::getGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_Y));
     }
+}
+
+void Engine::sendGamepadAxis(int gamepad, int axis, float value){
+    Input::setActionInput(Input::InputSource::GAMEPAD_AXIS, gamepad, axis, value);
+    Engine::onGamepadAxisMove.call(gamepad, axis, value);
 }
 
 void Engine::repeatNavigation(double dt){
@@ -2220,8 +2237,11 @@ bool Engine::systemKeyDown(int key, bool repeat, int mods){
     if (taken || navigationSources.count({UI_KEYBOARD, key}) > 0)
         uiEventReceived = true;
 
-    if (!ignoreEventsHandledByUI || !uiEventReceived)
+    if (!ignoreEventsHandledByUI || !uiEventReceived){
+        if (!repeat)
+            Input::setActionInput(Input::InputSource::KEY, 0, key, 1.0f);
         Engine::onKeyDown.call(key, repeat, mods);
+    }
     uiEventReceived = false;
     //-----------------
     return taken;
@@ -2229,8 +2249,8 @@ bool Engine::systemKeyDown(int key, bool repeat, int mods){
 
 void Engine::systemKeyUp(int key, bool repeat, int mods){
     //-----------------
-    Input::releaseKeyPressed(key);
     Input::setModifiers(mods); // Now it can be 0
+    Input::releaseKeyPressed(key);
     if (SceneManager::hasSplashScreen()) return;
 
     uiEventReceived = navigationSources.erase({UI_KEYBOARD, key}) > 0;
@@ -2346,8 +2366,10 @@ void Engine::systemGamepadButtonDown(int gamepad, int button){
             navigationSources.insert({gamepad, button});
     }
 
-    if (!ignoreEventsHandledByUI || !uiEventReceived)
+    if (!ignoreEventsHandledByUI || !uiEventReceived){
+        Input::setActionInput(Input::InputSource::GAMEPAD_BUTTON, gamepad, button, 1.0f);
         Engine::onGamepadButtonDown.call(gamepad, button);
+    }
     uiEventReceived = false;
     //-----------------
 }
@@ -2375,7 +2397,7 @@ void Engine::systemGamepadAxisMove(int gamepad, int axis, float value){
 
     uiEventReceived = (axis == D_GAMEPAD_AXIS_LEFT_X || axis == D_GAMEPAD_AXIS_LEFT_Y) && updateStickNavigation(gamepad);
     if (!ignoreEventsHandledByUI || !uiEventReceived)
-        Engine::onGamepadAxisMove.call(gamepad, axis, value);
+        sendGamepadAxis(gamepad, axis, value);
     uiEventReceived = false;
     //-----------------
 }

@@ -13,6 +13,8 @@
 #include "Theme.h"
 #include "external/IconsFontAwesome6.h"
 
+#include "imgui_internal.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -871,6 +873,7 @@ void ProjectSettingsWindow::open(Project* project) {
     m_anisotropyIndex = findAnisotropyIndex(project->getMaxAnisotropy());
     m_vulkanUploadBudgetMiB = project->getVulkanUploadBudgetMiB();
     m_textStyles.assign(project->getTextStyles().begin(), project->getTextStyles().end());
+    m_inputActions.assign(project->getInputActions().begin(), project->getInputActions().end());
     m_vsyncEnabled = project->isVSyncEnabled();
     m_windowModeIndex = findWindowModeIndex(project->getWindowMode());
     m_windowWidth = (int)project->getWindowWidth();
@@ -1058,6 +1061,11 @@ void ProjectSettingsWindow::drawSettings() {
 
         if (ImGui::BeginTabItem("Text Styles")) {
             drawTextStylesSettings();
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Input")) {
+            drawInputSettings();
             ImGui::EndTabItem();
         }
 
@@ -1448,6 +1456,114 @@ void ProjectSettingsWindow::drawTextStylesSettings() {
 
     if (ImGui::Button("Add Style")) {
         m_textStyles.emplace_back();
+    }
+
+    endSettingsPanel();
+}
+
+// an input by its constant's name, from a list with a search
+static bool drawInputCombo(const char* preview, std::string& input) {
+    static const std::vector<std::string> names = Input::getInputNames();
+    static char search[64] = {0};
+
+    bool chosen = false;
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##Input", preview, ImGuiComboFlags_HeightLargest)) {
+        const bool opened = ImGui::IsWindowAppearing();
+        if (opened) search[0] = '\0';
+        UIUtils::searchInput("##Search", "Search inputs...", search, sizeof(search), opened);
+
+        ImGui::BeginChild("##Inputs", ImVec2(0, Theme::dpi(220.0f)));
+        for (const std::string& name : names) {
+            if (!ImStristr(name.c_str(), nullptr, search, nullptr)) continue;
+            if (ImGui::Selectable(name.c_str(), name == input)) {
+                input = name;
+                chosen = true;
+            }
+        }
+        ImGui::EndChild();
+        if (chosen) ImGui::CloseCurrentPopup();
+        ImGui::EndCombo();
+    }
+    return chosen;
+}
+
+void ProjectSettingsWindow::drawInputSettings() {
+    if (!beginSettingsPanel("##InputSettingsPanel")) {
+        endSettingsPanel();
+        return;
+    }
+
+    drawSectionNote("Names that scripts and logic graphs ask for, as Input.isActionPressed(\"Jump\"), whatever the device. "
+        "The value of an action is the sum of its inputs, from -1 to 1. Opposite counts an input the other way, as the key that goes left.");
+
+    const float removeWidth = ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    if (ImGui::BeginTable("##InputActions", 4)) {
+        ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+        ImGui::TableSetupColumn("Inputs", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+        ImGui::TableSetupColumn("Opposite", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("##Remove", ImGuiTableColumnFlags_WidthFixed, removeWidth);
+        ImGui::TableHeadersRow();
+
+        size_t removed = m_inputActions.size();
+        for (size_t i = 0; i < m_inputActions.size(); i++) {
+            auto& [name, inputs] = m_inputActions[i];
+            ImGui::PushID(static_cast<int>(i));
+
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            char buffer[128];
+            snprintf(buffer, sizeof(buffer), "%s", name.c_str());
+            ImGui::SetNextItemWidth(-(removeWidth + ImGui::GetStyle().ItemInnerSpacing.x));
+            if (ImGui::InputTextWithHint("##Name", "Jump", buffer, sizeof(buffer))) {
+                name = buffer;
+            }
+            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+            if (ImGui::Button(ICON_FA_TRASH_CAN, ImVec2(removeWidth, 0))) {
+                removed = i;
+            }
+            ImGui::SetItemTooltip("Remove this action");
+
+            size_t removedInput = inputs.size();
+            for (size_t j = 0; j < inputs.size(); j++) {
+                ImGui::PushID(static_cast<int>(j));
+                ImGui::TableSetColumnIndex(1);
+                bool opposite = inputs[j][0] == '-';
+                std::string input = inputs[j].substr(opposite ? 1 : 0);
+                bool changed = drawInputCombo(input.c_str(), input);
+                ImGui::TableNextColumn();
+                changed = ImGui::Checkbox("##Opposite", &opposite) || changed;
+                if (changed) {
+                    inputs[j] = (opposite ? "-" : "") + input;
+                }
+                ImGui::TableNextColumn();
+                if (ImGui::Button(ICON_FA_XMARK, ImVec2(removeWidth, 0))) {
+                    removedInput = j;
+                }
+                ImGui::SetItemTooltip("Remove this input");
+                ImGui::TableNextRow();
+                ImGui::PopID();
+            }
+            if (removedInput < inputs.size()) {
+                inputs.erase(inputs.begin() + removedInput);
+            }
+
+            ImGui::TableSetColumnIndex(1);
+            std::string added;
+            if (drawInputCombo("Add Input", added)) {
+                inputs.push_back(added);
+            }
+            ImGui::PopID();
+        }
+        if (removed < m_inputActions.size()) {
+            m_inputActions.erase(m_inputActions.begin() + removed);
+        }
+
+        ImGui::EndTable();
+    }
+
+    if (ImGui::Button("Add Action")) {
+        m_inputActions.emplace_back();
     }
 
     endSettingsPanel();
@@ -2304,6 +2420,16 @@ bool ProjectSettingsWindow::applySettings() {
     }
     if (textStyles != m_project->getTextStyles()) {
         m_project->setTextStyles(textStyles);
+    }
+
+    std::map<std::string, std::vector<std::string>> inputActions;
+    for (const auto& [name, inputs] : m_inputActions) {
+        if (name.empty()) continue;
+        std::vector<std::string>& action = inputActions[name];
+        action.insert(action.end(), inputs.begin(), inputs.end());
+    }
+    if (inputActions != m_project->getInputActions()) {
+        m_project->setInputActions(inputActions);
     }
     m_project->setVSyncEnabled(m_vsyncEnabled);
     m_project->setWindowMode(windowModeValues[m_windowModeIndex]);

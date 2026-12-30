@@ -32,6 +32,7 @@ namespace doriax::editor {
         int m_anisotropyIndex = 0;
         int m_vulkanUploadBudgetMiB = 0;
         std::vector<std::pair<std::string, std::string>> m_textStyles;
+        std::vector<std::pair<std::string, std::vector<std::string>>> m_inputActions;
         bool m_vsyncEnabled = true;
         int m_windowModeIndex = 0;
         int m_windowWidth = 0;
@@ -134,6 +135,7 @@ namespace doriax::editor {
         void drawWindowSettings();
         Texture* findThumbnail(const std::string& path);
         void drawTextStylesSettings();
+        void drawInputSettings();
         void drawDirectoriesSettings();
         void drawBuildSettings();
 
