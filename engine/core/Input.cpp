@@ -450,10 +450,18 @@ void Input::setActionBindings(const std::string& action, const std::vector<std::
         const std::string name = input.substr(opposite ? 1 : 0);
         const std::vector<InputName>& names = getNames();
         auto it = std::find_if(names.begin(), names.end(), [&](const InputName& item){ return name == item.name; });
-        if (it != names.end())
-            bound.bindings.push_back({it->source, it->code, opposite ? -1.0f : 1.0f, actionPresses});
-        else
+        if (it == names.end()){
             Log::error("Input action %s: there is no input %s", action.c_str(), input.c_str());
+            continue;
+        }
+
+        // one given twice counts once
+        const float scale = opposite ? -1.0f : 1.0f;
+        const bool given = std::any_of(bound.bindings.begin(), bound.bindings.end(), [&](const ActionBinding& item){
+            return item.source == it->source && item.code == it->code && item.scale == scale;
+        });
+        if (!given)
+            bound.bindings.push_back({it->source, it->code, scale, actionPresses});
     }
 
     updateActions();
