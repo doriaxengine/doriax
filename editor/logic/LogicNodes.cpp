@@ -372,6 +372,13 @@ bool editor::LogicNodes::getMethod(const GraphNode& node, LogicMethod& method) {
     return true;
 }
 
+const editor::GraphNode* editor::LogicNodes::findMethod(const GraphDocument& graph, const std::string& name, LogicMethod& method) {
+    for (const GraphNode& node : graph.nodes)
+        if (node.type == "event/method" && getMethod(node, method) && method.name == name)
+            return &node;
+    return nullptr;
+}
+
 std::string editor::LogicNodes::getMethodPinType(const std::string& variableType) {
     return variableType == "entity" ? "Entity" : getVariablePinType(variableType);
 }
@@ -440,6 +447,9 @@ bool editor::LogicNodes::getPins(const GraphDocument& graph, const GraphNode& no
             inputs.resize(2);
             if (method.result.empty())
                 outputs.pop_back();
+        } else if (LogicMethod own; !event && method.result.empty() && !graph.findLinkInto(node.id, "self")) {
+            if (findMethod(graph, method.name, own) && !own.result.empty())
+                outputs.back().type = getMethodPinType(own.result);
         }
         for (const auto& [paramType, name] : method.params)
             (event ? outputs : inputs).push_back(in(name.c_str(), getTitle(name).c_str(), getMethodPinType(paramType)));

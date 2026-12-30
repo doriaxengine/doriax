@@ -79,6 +79,8 @@ namespace doriax::editor {
         static GraphValue getVariableDefault(const std::string& variableType);
         // the method On Call or Call Method names; false when it does not read as one
         static bool getMethod(const GraphNode& node, LogicMethod& method);
+        // the On Call of that name
+        static const GraphNode* findMethod(const GraphDocument& graph, const std::string& name, LogicMethod& method);
         // the pin type of what it takes or gives: an entity itself, not the object a variable holds
         static std::string getMethodPinType(const std::string& variableType);
         // numbers in a pin type, 1 for scalars

@@ -998,21 +998,20 @@ namespace {
 
         // a method of this graph takes what its On Call says
         void checkOwnCall(const GraphNode& node, const LogicMethod& method, bool untyped) {
-            auto type = [](const std::string& name) { return LogicNodes::getMethodPinType(name); };
-            for (const GraphNode& other : graph.nodes) {
-                LogicMethod own;
-                if (other.type != "event/method" || !LogicNodes::getMethod(other, own) || own.name != method.name)
-                    continue;
-                const bool takes = std::equal(method.params.begin(), method.params.end(), own.params.begin(), own.params.end(),
-                                              [&](const auto& a, const auto& b) { return type(a.first) == type(b.first); });
-                const bool gives = method.result.empty() ? !own.result.empty() || !valueRead.count(node.id) : type(method.result) == type(own.result);
-                if (untyped || !takes || !gives)
-                    error(node.id, "The On Call of this graph is " + settingText(other.settings.at("method")) + "; write it the same way here");
+            LogicMethod own;
+            const GraphNode* event = LogicNodes::findMethod(graph, method.name, own);
+            if (!event) {
+                // in Lua a Code node can have written it
+                if (cpp)
+                    error(node.id, "This graph has no On Call " + method.name + "; link Target to call another script");
                 return;
             }
-            // in Lua a Code node can have written it
-            if (cpp)
-                error(node.id, "This graph has no On Call " + method.name + "; link Target to call another script");
+            auto type = [](const std::string& name) { return LogicNodes::getMethodPinType(name); };
+            const bool takes = std::equal(method.params.begin(), method.params.end(), own.params.begin(), own.params.end(),
+                                          [&](const auto& a, const auto& b) { return type(a.first) == type(b.first); });
+            const bool gives = method.result.empty() ? !own.result.empty() || !valueRead.count(node.id) : type(method.result) == type(own.result);
+            if (untyped || !takes || !gives)
+                error(node.id, "The On Call of this graph is " + settingText(event->settings.at("method")) + "; write it the same way here");
         }
 
         // target:addScore(10), which in C++ asks first whether the script is there
