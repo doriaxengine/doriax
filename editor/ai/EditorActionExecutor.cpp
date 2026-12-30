@@ -7388,8 +7388,11 @@ Json compiledGraphJson(Project* project, const GraphDocument& graph, const std::
         compiled = ShaderGraphCompiler::compile(graph, key, graphReader(project));
         return shaderGraphJson(graph, compiled);
     }
-    compiled = ProjectUtils::compileLogicGraph(project, graph, fs::path(key).filename().string());
-    Json data = graphJson(graph, compiled);
+    compiled = ProjectUtils::compileLogicGraph(project, graph, key);
+    Json data = graphJson(graph, compiled, [&](const GraphNode& node, std::vector<NodePin>& inputs, std::vector<NodePin>& outputs) {
+        // On Call and Call Method have those of the method they name
+        return node.settings.count("method") && GraphNodes::getPins(graph, node, inputs, outputs);
+    });
     // what it is written as, and whether that is its own choice
     data["language"] = LogicGraphCompiler::getLanguageName(ProjectUtils::getLogicLanguage(project, graph));
     data["own_language"] = !graph.language.empty();

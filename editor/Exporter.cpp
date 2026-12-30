@@ -3095,6 +3095,14 @@ bool editor::Exporter::copyCppScripts() try {
         }
     }
 
+    // Included by the logic graphs that call other scripts
+    const fs::path scriptHeaders = project->getProjectInternalPath() / "scene_scripts.h";
+    const fs::path scriptHeadersDst = scriptsDst / projectRelativePath(scriptHeaders);
+    if (fs::exists(scriptHeaders)) {
+        fs::create_directories(scriptHeadersDst.parent_path());
+        fs::copy_file(scriptHeaders, scriptHeadersDst, fs::copy_options::overwrite_existing);
+    }
+
     // Preserve unregistered support headers for project-root-relative includes.
     try {
         for (auto it = fs::recursive_directory_iterator(projectRoot, fs::directory_options::skip_permission_denied);

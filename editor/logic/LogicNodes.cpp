@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cmath>
 #include <set>
+#include <sstream>
 
 using namespace doriax;
 
@@ -181,6 +182,23 @@ namespace {
         return it != symbols.end() ? &it->second : nullptr;
     }
 
+    // the event that runs a node, the first found of several
+    const editor::GraphNode* findEvent(const editor::GraphDocument& graph, const editor::GraphNode& node) {
+        std::vector<int> found = {node.id};
+        for (size_t i = 0; i < found.size(); i++) {
+            const editor::GraphNode* at = graph.findNode(found[i]);
+            const editor::LogicNodeType* type = at ? editor::LogicNodes::get().find(at->type) : nullptr;
+            if (type && type->flow == editor::LogicFlow::EVENT)
+                return at;
+            for (const editor::GraphLink& link : graph.links) {
+                const editor::NodePin* pin = type && link.toNode == at->id ? type->findInput(link.toPin) : nullptr;
+                if (pin && pin->kind == editor::PinKind::EXECUTION && std::find(found.begin(), found.end(), link.fromNode) == found.end())
+                    found.push_back(link.fromNode);
+            }
+        }
+        return nullptr;
+    }
+
 }
 
 std::string editor::LogicNodes::getTitle(const std::string& name) {
@@ -245,7 +263,7 @@ const std::string* editor::LogicNodes::findHeader(const std::string& type) {
 }
 
 bool editor::LogicNodes::isPointerClass(const std::string& type) {
-    return type == "Scene" || (type.size() > 6 && type.compare(type.size() - 6, 6, "System") == 0);
+    return type == "Scene" || type == "EntityRegistry" || (type.size() > 6 && type.compare(type.size() - 6, 6, "System") == 0);
 }
 
 bool editor::LogicNodes::isEngineType(const std::string& id) {
@@ -320,6 +338,43 @@ std::string editor::LogicNodes::getVariablePinType(const std::string& variableTy
     return "any";
 }
 
+bool editor::LogicNodes::getMethod(const GraphNode& node, LogicMethod& method) {
+    method = LogicMethod();
+    auto setting = node.settings.find("method");
+    const std::string text = setting != node.settings.end() ? setting->second.text : std::string();
+    const size_t open = text.find('(');
+    const size_t close = text.rfind(')');
+    method.listed = open != std::string::npos;
+    if (method.listed && (close == std::string::npos || close < open || !trim(text.substr(close + 1)).empty()))
+        return false;
+
+    // a name, with its type before it
+    auto read = [](const std::string& words, std::string& type, std::string& name) {
+        const std::string item = trim(words);
+        const size_t space = item.find_last_of(" \t");
+        name = item.substr(space == std::string::npos ? 0 : space + 1);
+        if (space == std::string::npos)
+            return !name.empty();
+        type = trim(item.substr(0, space));
+        const std::vector<std::string>& types = getVariableTypes();
+        return std::find(types.begin(), types.end(), type) != types.end();
+    };
+    if (!read(text.substr(0, open), method.result, method.name))
+        return false;
+    std::istringstream list(method.listed ? trim(text.substr(open + 1, close - open - 1)) : std::string());
+    for (std::string item; std::getline(list, item, ',');) {
+        std::pair<std::string, std::string> param;
+        if (!read(item, param.first, param.second) || param.first.empty())
+            return false;
+        method.params.push_back(param);
+    }
+    return true;
+}
+
+std::string editor::LogicNodes::getMethodPinType(const std::string& variableType) {
+    return variableType == "entity" ? "Entity" : getVariablePinType(variableType);
+}
+
 const std::vector<std::string>& editor::LogicNodes::getEnumMembers(const std::string& type) {
     static const std::vector<std::string> none;
     const ApiClasses& classes = apiClasses();
@@ -354,7 +409,7 @@ bool editor::LogicNodes::canLink(const std::string& fromType, const std::string&
     return derives(fromType, toType) || isEntityCast(fromType, toType);
 }
 
-void editor::LogicNodes::getPins(const GraphDocument& graph, const GraphNode& node, const LogicNodeType& type, std::vector<NodePin>& inputs, std::vector<NodePin>& outputs) {
+bool editor::LogicNodes::getPins(const GraphDocument& graph, const GraphNode& node, const LogicNodeType& type, std::vector<NodePin>& inputs, std::vector<NodePin>& outputs) {
     inputs = type.inputs;
     outputs = type.outputs;
 
@@ -372,17 +427,40 @@ void editor::LogicNodes::getPins(const GraphDocument& graph, const GraphNode& no
         auto setting = node.settings.find("class");
         if (setting != node.settings.end() && !setting->second.text.empty())
             outputs[0].type = setting->second.text;
+    } else if (LogicMethod method; node.type == "event/method" || node.type == "utility/call") {
+        // what the method takes and gives
+        if (!getMethod(node, method))
+            return false;
+        const bool event = node.type == "event/method";
+        if (!event && !method.result.empty())
+            outputs.back().type = getMethodPinType(method.result);
+        // by its name alone, A and B stay
+        if (!event && method.listed) {
+            inputs.resize(2);
+            if (method.result.empty())
+                outputs.pop_back();
+        }
+        for (const auto& [paramType, name] : method.params)
+            (event ? outputs : inputs).push_back(in(name.c_str(), getTitle(name).c_str(), getMethodPinType(paramType)));
+    } else if (type.flow == LogicFlow::RETURN) {
+        // takes any value until an event leads to it
+        const GraphNode* event = findEvent(graph, node);
+        if (!event)
+            inputs.back().type = "any";
+        else if (event->type == "event/method" && getMethod(*event, method) && !method.result.empty())
+            inputs.back() = in("value", "Result", getMethodPinType(method.result));
     } else if (type.event >= 0) {
         // A and B of its own contacts
         auto setting = node.settings.find("bodies");
         if (setting == node.settings.end() || setting->second.text != ownContacts)
-            return;
+            return true;
         for (NodePin& pin : outputs) {
             const std::string side = pin.label.size() > 2 ? pin.label.substr(pin.label.size() - 2) : std::string();
             if (side == " A" || side == " B")
                 pin.label = (side == " A" ? "Own " : "Other ") + pin.label.substr(0, pin.label.size() - 2);
         }
     }
+    return true;
 }
 
 editor::LogicNodeType& editor::LogicNodes::add(const std::string& id, const std::string& name, const std::string& category, const std::string& description,
@@ -404,6 +482,12 @@ editor::LogicNodeType& editor::LogicNodes::add(const std::string& id, const std:
 void editor::LogicNodes::addEvents() {
     LogicNodeType& start = add("event/start", "On Start", "Events", "Once, when the script starts on its entity.", {}, {execOut()}, {});
     start.flow = LogicFlow::EVENT;
+
+    LogicNodeType& call = add("event/method", "On Call", "Events",
+        "When another script calls the method, with what it takes and gives written as addScore(float points) or bool held(string what). Return gives the result.",
+        {}, {execOut()}, {});
+    call.settings = {setting("method", "Method", "text")};
+    call.flow = LogicFlow::EVENT;
 
     const std::vector<ScriptEvent>& events = ScriptEvents::getEvents();
     for (size_t i = 0; i < events.size(); i++) {
@@ -557,6 +641,11 @@ void editor::LogicNodes::addEngineApi() {
                 type.cpp = {cppCall + cppArguments + (parent == "Log" && !method ? ").c_str())" : ")")};
                 type.result = cppResult;
             }
+            // C++ knows a script by its class
+            if (type.id == "call/EntityRegistry.findScript") {
+                type.cpp = {"{self}.findScript<{name}>({entity})"};
+                type.result = CppResult::POINTER;
+            }
         } else if (kind == "Property") {
             // an event is registered for, through its event node
             static const std::unordered_set<std::string> events = getEngineEventProperties();
@@ -670,7 +759,7 @@ editor::LogicNodes::LogicNodes() {
             {execIn()}, {execOut("a", "A"), execOut("b", "B"), out("isA", "Is A", "bool")}, {});
         flip.flow = LogicFlow::FLIP_FLOP;
 
-        LogicNodeType& stop = add("flow/return", "Return", "Flow", "Ends the event here. Result answers an event that asks, as Should Collide.",
+        LogicNodeType& stop = add("flow/return", "Return", "Flow", "Ends the event here. Result answers an event that asks, as Should Collide, or is what an On Call gives.",
             {execIn(), in("value", "Result", "bool", 1.0f)}, {}, {});
         stop.flow = LogicFlow::RETURN;
     }
@@ -826,9 +915,10 @@ editor::LogicNodes::LogicNodes() {
             {execIn(), in("a", "A", "any"), in("b", "B", "any"), in("c", "C", "any"), in("d", "D", "any")}, {execOut(), out("value", "", "any")}, {});
         statement.settings = {setting("body", "Code", "text")};
 
-        add("utility/call", "Call Method", "Utility", "Calls a method of a Lua script by name, one written in a Code node or by another script.",
+        add("utility/call", "Call Method", "Utility",
+            "Calls a method of the script Find Script gives, or of this one: what an On Call names, or one written in code. Written as addScore(float points), it has those inputs; by its name alone, A and B.",
             {execIn(), in("self", "Target", "any"), in("a", "A", "any"), in("b", "B", "any")}, {execOut(), out("result", "", "any")},
-            {"{self}:{method}({a}, {b})"}).settings = {setting("method", "Method", "text")};
+            {}).settings = {setting("method", "Method", "text")};
     }
 
     // physics
@@ -883,7 +973,6 @@ editor::LogicNodes::LogicNodes() {
         {"text/length", {"nodes::length({a})"}},
         {"text/format", {"nodes::format({format}, {a}, {b}, {c})"}},
         {"utility/print", {"Log::print(\"%s\", nodes::text({text}).c_str())"}},
-        {"utility/call", {}},
         {"physics/raycast", {"{self}.intersects(scene, RayFilter::{filter}, {onlyStatic}, {categoryBits}, {maskBits}, Entity({ignore}))"}}};
     for (const auto& type : types) {
         if (isEngineType(type->id) || !type->cpp.empty())

@@ -307,7 +307,7 @@ namespace {
                 }
                 ImGui::EndCombo();
             }
-        } else if (pin.type == "string" || pin.type == "any") {
+        } else if (pin.type == "string" || (pin.type == "any" && pin.name != "self")) {
             // a number typed into an any input stays a number
             std::string text = current.text.empty() && !current.numbers.empty() ? formatNumber(current.number()) : current.text;
             if (editText(id, text)) {
@@ -322,7 +322,8 @@ namespace {
         } else {
             // an engine object comes through a link
             const bool self = pin.name == "self" && LogicNodes::isEntityClass(pin.type);
-            const std::string text = self ? "the script's entity" : (pin.type == "Scene" ? "the script's scene" : "not linked");
+            const bool scene = pin.type == "Scene" || pin.type == "EntityRegistry";
+            const std::string text = self ? "the script's entity" : scene ? "the script's scene" : pin.type == "any" ? "this script" : "not linked";
             ImGui::TextDisabled("%s", constant != node.inputs.end() ? describeValue(current).c_str() : text.c_str());
         }
         if (!changed && constant != node.inputs.end()) {
@@ -409,7 +410,7 @@ const std::string& editor::GraphEditorWindow::getBuiltCode(const Instance& insta
 void editor::GraphEditorWindow::compile(Instance& instance) {
     if (GraphNodes::isLogic(instance.document)) {
         instance.language = ProjectUtils::getLogicLanguage(project, instance.document);
-        static_cast<GraphResult&>(instance.compiled) = ProjectUtils::compileLogicGraph(project, instance.document, instance.filepath.filename().string());
+        static_cast<GraphResult&>(instance.compiled) = ProjectUtils::compileLogicGraph(project, instance.document, instance.filepath);
         return;
     }
     Project* owner = project;

@@ -457,7 +457,7 @@ namespace {
 
     // the graph text and compiler version, as a stamp; raise it when the written code changes
     std::string logicStamp(const std::string& graphText) {
-        constexpr int compilerVersion = 9;
+        constexpr int compilerVersion = 10;
         uint64_t hash = 1469598103934665603ull;
         for (unsigned char c : graphText) {
             hash ^= c;
@@ -524,8 +524,10 @@ editor::LogicLanguage editor::ProjectUtils::getLogicLanguage(const Project* proj
     return logicLanguage(project, known.language);
 }
 
-editor::GraphResult editor::ProjectUtils::compileLogicGraph(const Project* project, const GraphDocument& graph, const std::string& fileName) {
-    return LogicGraphCompiler::compile(graph, fileName, LogicGraphCompiler::getModuleName(fileName), getLogicLanguage(project, graph));
+editor::GraphResult editor::ProjectUtils::compileLogicGraph(const Project* project, const GraphDocument& graph, const std::filesystem::path& path) {
+    // the errors of its script name it as Output finds it
+    const std::string name = FileUtils::pathToGenericUtf8(project->normalizeToProjectRelative(path));
+    return LogicGraphCompiler::compile(graph, name, LogicGraphCompiler::getModuleName(name), getLogicLanguage(project, graph));
 }
 
 std::filesystem::path editor::ProjectUtils::getLogicScriptPath(const Project* project, const std::filesystem::path& graph, LogicLanguage language) {
@@ -652,8 +654,7 @@ std::filesystem::path editor::ProjectUtils::buildLogicScript(const Project* proj
     if (language == LogicLanguage::CPP)
         current = current && std::filesystem::exists(std::filesystem::path(script).replace_extension(".h"), ec);
     if (read && !current) {
-        const std::string name = fullPath.filename().string();
-        const GraphResult compiled = LogicGraphCompiler::compile(document, name, LogicGraphCompiler::getModuleName(name), language);
+        const GraphResult compiled = compileLogicGraph(project, document, fullPath);
         if (compiled.success)
             writeLogicScript(project, fullPath, text.str(), compiled, language, problem);
         else
