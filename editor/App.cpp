@@ -841,6 +841,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
                 "W / E / R    Move / Rotate / Scale\n"
                 "T    Toggle local / global transforms\n"
                 "F / Home    Frame selection / all objects (3D)\n"
+                "1 / 3 / 7 / 9    Front / Right / Top / Bottom view, Ctrl for the opposite (3D)\n"
                 "Ctrl+Shift+Click    Precise selection (3D)\n\n"
                 "F1    Documentation" + pluginShortcuts,
                 "While a running scene has the keyboard, only the playback keys stay with the editor. "

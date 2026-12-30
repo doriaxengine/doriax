@@ -2257,10 +2257,10 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 // Numpad preset views (3D only)
                 if (sceneProject->sceneType == SceneType::SCENE_3D) {
                     Camera* cam = sceneProject->sceneRender->getCamera();
-                    // with Alt or Shift the number row is left to plugins
-                    const bool numberRow = AppSettings::getEmulateNumpad() && !altHeld && !ImGui::IsKeyDown(ImGuiMod_Shift);
+                    // the number row goes alone or with Ctrl
+                    const bool numberRow = AppSettings::getEmulateNumpad() && (io.KeyMods & ~ImGuiMod_Ctrl) == 0;
                     auto viewKeyPressed = [numberRow](ImGuiKey numpadKey, ImGuiKey numberKey) {
-                        return ImGui::IsKeyPressed(numpadKey) || (numberRow && ImGui::IsKeyPressed(numberKey));
+                        return ImGui::IsKeyPressed(numpadKey, false) || (numberRow && ImGui::IsKeyPressed(numberKey, false));
                     };
                     if (!ImGui::IsKeyDown(ImGuiMod_Ctrl)) {
                         if (viewKeyPressed(ImGuiKey_Keypad1, ImGuiKey_1)) {
