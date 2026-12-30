@@ -1264,6 +1264,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             bool mouseMoved = mouseDelta.x != 0.0f || mouseDelta.y != 0.0f;
             hoverInput = anyMouseDown || mouseWheel != 0.0f || io.MouseWheelH != 0.0f ||
                          (mouseMoved && sceneProject->sceneRender->hasHoverFeedback());
+        }
+        if (isMouseInWindow || (sceneKeys && project->getSelectedSceneId() == sceneProject->id)) {
             for (int key = ImGuiKey_Keyboard_BEGIN; !hoverInput && key < ImGuiKey_Keyboard_END; key++) {
                 hoverInput = ImGui::IsKeyPressed(static_cast<ImGuiKey>(key));
             }
