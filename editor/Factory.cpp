@@ -3574,6 +3574,8 @@ std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_
         out << ind2 << "scene->setFixedResolutionIntegerScale(true);\n";
     if (scene->isFixedResolutionSmoothScroll())
         out << ind2 << "scene->setFixedResolutionSmoothScroll(true);\n";
+    if (scene->getFixedResolutionScale() > 0)
+        out << ind2 << "scene->setFixedResolutionScale(" << formatFloat(scene->getFixedResolutionScale()) << ");\n";
     out << ind2 << "scene->setFixedResolutionEnabled(" << formatBool(scene->isFixedResolutionEnabled()) << ");\n";
     out << ind2 << "scene->setEnableUIEvents(" << formatUIEventState(scene->getEnableUIEvents()) << ");\n";
     if (!scene->getDefaultMeshShader().empty())

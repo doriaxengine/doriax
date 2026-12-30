@@ -1283,7 +1283,7 @@ void Engine::systemViewChanged(){
 
 Vector2 Engine::getIntegerScaleSize(){
     if (!mainScene || !mainScene->isFixedResolutionEnabled() || !mainScene->isFixedResolutionIntegerScale() ||
-            mainScene->getSystem<RenderSystem>()->isDisableFixedResolution())
+            mainScene->getFixedResolutionScale() > 0 || mainScene->getSystem<RenderSystem>()->isDisableFixedResolution())
         return Vector2(0, 0);
     // a camera drawing into a texture has no fixed resolution
     const CameraComponent* camera = mainScene->findComponent<CameraComponent>(mainScene->getRenderCamera());

@@ -17317,18 +17317,26 @@ void editor::Properties::show(){
                     "project canvas and scaling mode.");
 
                 if (doriax::editor::Catalog::getSceneProperty<bool>(sceneProject->scene, "fixed_resolution_enabled")) {
-                    drawScenePropertyRow<int>(sceneProject, "fixed_resolution_width", "Width", ScenePropertyInputType::DragInt, 6 * ImGui::GetFontSize(), 1.0f, 8192.0f);
-                    drawScenePropertyRow<int>(sceneProject, "fixed_resolution_height", "Height", ScenePropertyInputType::DragInt, 6 * ImGui::GetFontSize(), 1.0f, 8192.0f);
+                    drawScenePropertyRow<float>(sceneProject, "fixed_resolution_scale", "Scale", ScenePropertyInputType::SliderFloat, -1.0f, 0.0f, 1.0f,
+                        "Share of the view to render, whatever the size of the screen.\n"
+                        "0 renders Width x Height pixels.");
+                    const bool shared = Catalog::getSceneProperty<float>(sceneProject->scene, "fixed_resolution_scale") > 0;
+                    if (!shared) {
+                        drawScenePropertyRow<int>(sceneProject, "fixed_resolution_width", "Width", ScenePropertyInputType::DragInt, 6 * ImGui::GetFontSize(), 1.0f, 8192.0f);
+                        drawScenePropertyRow<int>(sceneProject, "fixed_resolution_height", "Height", ScenePropertyInputType::DragInt, 6 * ImGui::GetFontSize(), 1.0f, 8192.0f);
+                    }
                     drawScenePropertyRow<TextureFilter>(sceneProject, "fixed_resolution_filter", "Filter", ScenePropertyInputType::Combo, 7 * ImGui::GetFontSize(), 0.0f, 1.0f,
                         "How the low-resolution image is sampled when upscaled:\n"
                         "- Nearest: crisp pixels (pixel-art look)\n"
                         "- Linear: smooth interpolation");
-                    drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_integer_scale", "Integer Scale", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
-                        "Upscales by whole multiples only, so every pixel has the same size.\n"
-                        "The project's scaling mode decides the rest: Fit Width and Fit\n"
-                        "Height fill their free side with more or less of the scene, Expand\n"
-                        "shows more on both sides, Crop covers the window, the others add\n"
-                        "bars in the background color.");
+                    if (!shared) {
+                        drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_integer_scale", "Integer Scale", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
+                            "Upscales by whole multiples only, so every pixel has the same size.\n"
+                            "The project's scaling mode decides the rest: Fit Width and Fit\n"
+                            "Height fill their free side with more or less of the scene, Expand\n"
+                            "shows more on both sides, Crop covers the window, the others add\n"
+                            "bars in the background color.");
+                    }
                     drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_smooth_scroll", "Smooth Scroll", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
                         "A 2D camera draws on whole pixels and the upscale shifts the\n"
                         "image by what is left, so scrolling stays smooth on screen.\n"

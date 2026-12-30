@@ -2397,6 +2397,7 @@ Json sceneReadableProperties(SceneProject* sceneProject) {
     props["fixed_resolution_filter"] = {{"type", "int"}, {"value", static_cast<int>(Catalog::getSceneProperty<TextureFilter>(scene, "fixed_resolution_filter") == TextureFilter::LINEAR ? 1 : 0)}};
     props["fixed_resolution_integer_scale"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "fixed_resolution_integer_scale")}};
     props["fixed_resolution_smooth_scroll"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "fixed_resolution_smooth_scroll")}};
+    props["fixed_resolution_scale"] = {{"type", "float"}, {"value", Catalog::getSceneProperty<float>(scene, "fixed_resolution_scale")}};
     props["default_mesh_shader"] = {{"type", "string"}, {"value", Catalog::getSceneProperty<std::string>(scene, "default_mesh_shader")}};
     props["default_ui_shader"] = {{"type", "string"}, {"value", Catalog::getSceneProperty<std::string>(scene, "default_ui_shader")}};
     props["default_sky_shader"] = {{"type", "string"}, {"value", Catalog::getSceneProperty<std::string>(scene, "default_sky_shader")}};
@@ -4127,7 +4128,7 @@ ActionResult EditorActionExecutor::setSceneProperty(const Json& arguments) {
         }
         cmd = new ScenePropertyCmd<bool>(project, sceneId, property, arguments["bool_value"].get<bool>());
     } else if (property == "global_illumination_intensity" || property == "sky_lighting_intensity" || property == "ambient_light_2d_intensity" ||
-               property == "gtao_radius" || property == "mesh_lod_threshold" ||
+               property == "gtao_radius" || property == "mesh_lod_threshold" || property == "fixed_resolution_scale" ||
                property == "gtao_intensity" || property == "gtao_thin_occluders" ||
                property == "ssr_max_distance" || property == "ssr_thickness" ||
                property == "ssr_intensity" || property == "ssr_blur" ||

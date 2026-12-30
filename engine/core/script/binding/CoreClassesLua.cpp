@@ -1507,6 +1507,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addProperty("fixedResolutionFilter", &Scene::getFixedResolutionFilter, &Scene::setFixedResolutionFilter)
         .addProperty("fixedResolutionIntegerScale", &Scene::isFixedResolutionIntegerScale, &Scene::setFixedResolutionIntegerScale)
         .addProperty("fixedResolutionSmoothScroll", &Scene::isFixedResolutionSmoothScroll, &Scene::setFixedResolutionSmoothScroll)
+        .addProperty("fixedResolutionScale", &Scene::getFixedResolutionScale, &Scene::setFixedResolutionScale)
         .addFunction("setFixedResolutionSize", &Scene::setFixedResolutionSize)
         .addProperty("defaultMeshShader", &Scene::getDefaultMeshShader, &Scene::setDefaultMeshShader)
         .addProperty("defaultUIShader", &Scene::getDefaultUIShader, &Scene::setDefaultUIShader)

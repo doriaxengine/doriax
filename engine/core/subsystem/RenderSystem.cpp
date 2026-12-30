@@ -14132,7 +14132,7 @@ void RenderSystem::updateFixedResolution(){
     CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera());
     bool active = !disableFixedResolution && scene->isFixedResolutionEnabled() && Engine::getMainScene() == scene &&
         camera && !camera->renderToTexture && Engine::isViewLoaded() &&
-        scene->getFixedResolutionWidth() > 0 && scene->getFixedResolutionHeight() > 0;
+        (scene->getFixedResolutionScale() > 0 || (scene->getFixedResolutionWidth() > 0 && scene->getFixedResolutionHeight() > 0));
     // smooth scroll draws a pixel around the view
     unsigned int border = (active && scene->isFixedResolutionSmoothScroll() && camera->type != CameraType::CAMERA_PERSPECTIVE) ? 1 : 0;
     // the draw takes the target as it is now, so a later change waits for the next update
@@ -14144,6 +14144,10 @@ void RenderSystem::updateFixedResolution(){
         if (fitted.x > 0 && fitted.y > 0){
             width = (unsigned int)fitted.x;
             height = (unsigned int)fitted.y;
+        }
+        if (const float scale = scene->getFixedResolutionScale(); scale > 0){
+            width = std::max(1u, (unsigned int)std::lround(Engine::getViewRect().getWidth() * scale));
+            height = std::max(1u, (unsigned int)std::lround(Engine::getViewRect().getHeight() * scale));
         }
         loadBlit();
         active = blitLoaded && ensureFixedResFramebuffer(width + 2 * border, height + 2 * border, scene->getFixedResolutionFilter());
