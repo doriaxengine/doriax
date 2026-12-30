@@ -356,9 +356,10 @@ int DoriaxWeb::init(int argc, char **argv){
         };
         window.addEventListener('paste', Module.doriaxPaste);
         // the release of a drag outside the canvas arrives too
-        Module.canvas.addEventListener('pointerdown', function(e) {
+        Module.doriaxCapture = function(e) {
             if (e.pointerType === 'mouse' && !document.pointerLockElement) e.target.setPointerCapture(e.pointerId);
-        });
+        };
+        Module.canvas.addEventListener('pointerdown', Module.doriaxCapture);
     });
     ret = emscripten_set_mousedown_callback(canvas.c_str(), 0, true, mouse_callback);
     ret = emscripten_set_mouseup_callback(canvas.c_str(), 0, true, mouse_callback);
@@ -440,6 +441,7 @@ void DoriaxWeb::unregisterCallbacks(){
     emscripten_set_blur_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, false, NULL);
     EM_ASM({
         window.removeEventListener('paste', Module.doriaxPaste);
+        Module.canvas.removeEventListener('pointerdown', Module.doriaxCapture);
         if (Module.doriaxKeyboard) Module.doriaxKeyboard.remove();
     });
     emscripten_set_mousedown_callback(canvas.c_str(), 0, true, NULL);
