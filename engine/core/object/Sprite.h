@@ -71,6 +71,8 @@ namespace doriax{
         void setFrame(const std::string& name);
 
         void startAnimation(std::vector<int> frames, std::vector<int> framesTime, bool loop);
+        // {0, 1}, {100} would be a name
+        void startAnimation(std::initializer_list<int> frames, std::initializer_list<int> framesTime, bool loop);
         void startAnimation(int startFrame, int endFrame, int interval, bool loop);
         void startAnimation(const std::string& name, int interval, bool loop);
         void pauseAnimation();

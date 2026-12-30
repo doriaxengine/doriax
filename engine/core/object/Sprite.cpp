@@ -296,6 +296,10 @@ void Sprite::startAnimation(std::vector<int> frames, std::vector<int> framesTime
     animation->restart();
 }
 
+void Sprite::startAnimation(std::initializer_list<int> frames, std::initializer_list<int> framesTime, bool loop){
+    startAnimation(std::vector<int>(frames), std::vector<int>(framesTime), loop);
+}
+
 void Sprite::startAnimation(int startFrame, int endFrame, int interval, bool loop){
     if (startFrame < 0 || endFrame < startFrame){
         stopAnimation();
