@@ -348,7 +348,7 @@ bool editor::LogicNodes::getMethod(const GraphNode& node, LogicMethod& method) {
     const size_t open = text.find('(');
     const size_t close = text.rfind(')');
     method.listed = open != std::string::npos;
-    if (method.listed && (close == std::string::npos || close < open || !trim(text.substr(close + 1)).empty()))
+    if ((method.listed || close != std::string::npos) && (close == std::string::npos || close < open || !trim(text.substr(close + 1)).empty()))
         return false;
 
     // a name, with its type before it
@@ -364,7 +364,10 @@ bool editor::LogicNodes::getMethod(const GraphNode& node, LogicMethod& method) {
     };
     if (!read(text.substr(0, open), method.result, method.name))
         return false;
-    std::istringstream list(method.listed ? trim(text.substr(open + 1, close - open - 1)) : std::string());
+    const std::string inputs = method.listed ? trim(text.substr(open + 1, close - open - 1)) : std::string();
+    if (!inputs.empty() && inputs.back() == ',')
+        return false;
+    std::istringstream list(inputs);
     for (std::string item; std::getline(list, item, ',');) {
         std::pair<std::string, std::string> param;
         if (!read(item, param.first, param.second) || param.first.empty())
