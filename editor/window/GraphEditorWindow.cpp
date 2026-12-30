@@ -1912,6 +1912,8 @@ void editor::GraphEditorWindow::drawPreview(Instance& instance) {
     } else {
         Widgets::image(Backend::getImGuiTexture(preview.getTexture().getRender()), ImVec2(width, width));
     }
+    // as tall beside a scrollbar as without, or the scrollbar would come and go
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetCurrentWindow()->ScrollbarSizes.x);
     // shape buttons, the one in use disabled
     static const struct { const char* label; ShaderPreviewRender::ShapeType shape; const char* tooltip; } shapes[] = {
         {ICON_FA_CIRCLE "##sphere", ShaderPreviewRender::ShapeType::SPHERE, "Sphere"},
