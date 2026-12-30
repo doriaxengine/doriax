@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <set>
 
 using namespace doriax;
@@ -107,12 +108,7 @@ void Input::removeGamepad(int id){
     if (index != -1)
         gamepads.erase(gamepads.begin()+index);
 
-    for (auto it = actionInputs.begin(); it != actionInputs.end();){
-        const auto& [source, gamepad, code] = it->first;
-        const bool lost = gamepad == id && (source == InputSource::GAMEPAD_BUTTON || source == InputSource::GAMEPAD_AXIS);
-        it = lost ? actionInputs.erase(it) : std::next(it);
-    }
-    updateActions();
+    releaseActionInputs({InputSource::GAMEPAD_BUTTON, InputSource::GAMEPAD_AXIS}, id);
 }
 
 void Input::clearGamepads(){
@@ -371,6 +367,16 @@ void Input::setActionInput(InputSource source, int gamepad, int code, float valu
         actionInputs[input] = value;
     else if (actionInputs.erase(input) == 0)
         return;
+
+    updateActions();
+}
+
+void Input::releaseActionInputs(std::initializer_list<InputSource> sources, int gamepad){
+    // at once, an action with two ways is pressed by the one let go last
+    for (InputSource source : sources){
+        actionInputs.erase(actionInputs.lower_bound({source, gamepad, std::numeric_limits<int>::min()}),
+                           actionInputs.upper_bound({source, gamepad, std::numeric_limits<int>::max()}));
+    }
 
     updateActions();
 }

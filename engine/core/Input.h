@@ -251,6 +251,7 @@ namespace doriax {
         static const InputAction* findAction(const std::string& action);
         // a press the UI took is not sent, a release always is
         static void setActionInput(InputSource source, int gamepad, int code, float value);
+        static void releaseActionInputs(std::initializer_list<InputSource> sources, int gamepad);
         static void updateActions();
         static void tellActions();
 
