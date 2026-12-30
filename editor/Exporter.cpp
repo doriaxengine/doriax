@@ -523,6 +523,23 @@ namespace {
         return project->getProjectPath() / path;
     }
 
+    // Copies an image to a .png, converted when it has another format
+    bool copyAsPng(const fs::path& source, const fs::path& target, std::string& error) {
+        const std::vector<unsigned char> bytes = editor::ImageFile::readBytes(source);
+        if (bytes.size() >= 4 && std::memcmp(bytes.data(), "\x89PNG", 4) != 0) {
+            int width = 0, height = 0;
+            const editor::ImageFile::Pixels pixels = editor::ImageFile::decode(bytes, width, height);
+            if (pixels && editor::ImageFile::writePng(target, pixels.get(), width, height)) return true;
+            error = "Icon could not be converted to PNG: " + source.string();
+            return false;
+        }
+
+        std::error_code ec;
+        fs::copy_file(source, target, fs::copy_options::overwrite_existing, ec);
+        if (ec) error = "Failed to copy icon " + source.string() + ": " + ec.message();
+        return !ec;
+    }
+
     bool copyAndroidResourceFile(editor::Project* project, const fs::path& sourcePath, const fs::path& targetPath, std::string& error) {
         if (sourcePath.empty()) return true;
 
@@ -533,13 +550,7 @@ namespace {
             return false;
         }
 
-        fs::path source = resolveProjectFile(project, sourcePath);
-        fs::copy_file(source, targetPath, fs::copy_options::overwrite_existing, ec);
-        if (ec) {
-            error = "Failed to copy Android icon " + source.string() + ": " + ec.message();
-            return false;
-        }
-        return true;
+        return copyAsPng(resolveProjectFile(project, sourcePath), targetPath, error);
     }
 
     std::string stripDesktopEntryControlChars(const std::string& value) {
@@ -3562,8 +3573,11 @@ bool editor::Exporter::writeExportSettingsScript(std::string& cmakeContent) {
                 setError("Cannot prepare export setting file: favicon.png");
                 return false;
             }
-        } else if (!copySettingFile(web.favicon, "favicon.png")) {
-            return false;
+        } else {
+            // what the editor does not read, as an .ico, goes as it is
+            std::string unread;
+            const bool copied = copyAsPng(resolveProjectFile(project, web.favicon), settingsDir / "favicon.png", unread);
+            if (!copied && !copySettingFile(web.favicon, "favicon.png")) return false;
         }
         if (!copySettingFile(web.customHtmlShell, "shell.html")) return false;
     }
