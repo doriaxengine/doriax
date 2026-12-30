@@ -386,6 +386,9 @@ void Input::releaseActionInputs(std::initializer_list<InputSource> sources, int 
 }
 
 void Input::updateActions(){
+    // a change still to be told is not lost to the next one
+    tellActions();
+
     for (auto& [name, action] : actions){
         float value = action.scriptValue;
         for (const ActionBinding& binding : action.bindings){
