@@ -115,7 +115,9 @@ bool WinInputRouter::handleMessage(HWND window, UINT message, WPARAM wParam,
                 mousePosX = GET_X_LPARAM(lParam);
                 mousePosY = GET_Y_LPARAM(lParam);
             }
-            ReleaseCapture();
+            // another button may still be held
+            if (!(wParam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON | MK_XBUTTON1 | MK_XBUTTON2)))
+                ReleaseCapture();
             Engine::systemMouseUp(mouseButtonFromMessage(message, wParam),
                                   float(mousePosX), float(mousePosY),
                                   winKeyModifiers());

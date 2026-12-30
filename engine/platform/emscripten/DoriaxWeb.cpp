@@ -353,6 +353,10 @@ int DoriaxWeb::init(int argc, char **argv){
             ccall('clipboard_paste_callback', null, ['string'], [text]);
         };
         window.addEventListener('paste', Module.doriaxPaste);
+        // the release of a drag outside the canvas arrives too
+        Module.canvas.addEventListener('pointerdown', function(e) {
+            if (e.pointerType === 'mouse' && !document.pointerLockElement) e.target.setPointerCapture(e.pointerId);
+        });
     });
     ret = emscripten_set_mousedown_callback(canvas.c_str(), 0, true, mouse_callback);
     ret = emscripten_set_mouseup_callback(canvas.c_str(), 0, true, mouse_callback);
@@ -866,22 +870,13 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
 
 EM_BOOL DoriaxWeb::mouse_callback(int eventType, const EmscriptenMouseEvent *e, void *userData) {
 
-    int width = DoriaxWeb::screenWidth;
-    int height = DoriaxWeb::screenHeight;
     EmscriptenPointerlockChangeEvent pointerLockStatus = {};
     emscripten_get_pointerlock_status(&pointerLockStatus);
     bool mouseLocked = pointerLockStatus.isActive;
 
     if (!mouseLocked){
-        const double x = e->targetX * pixelRatio;
-        const double y = e->targetY * pixelRatio;
-        if (x < 0) return 0;
-        if (y < 0) return 0;
-        if (x > width) return 0;
-        if (y > height) return 0;
-
-        mousePosX = x;
-        mousePosY = y;
+        mousePosX = e->targetX * pixelRatio;
+        mousePosY = e->targetY * pixelRatio;
     }else{
         mousePosX += e->movementX * pixelRatio;
         mousePosY += e->movementY * pixelRatio;

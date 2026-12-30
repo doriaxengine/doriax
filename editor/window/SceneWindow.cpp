@@ -1227,19 +1227,11 @@ void editor::SceneWindow::endLook(uint32_t sceneId){
 }
 
 void editor::SceneWindow::releasePlayMouseButtons(int mods){
-    float x = playMousePos.x;
-    float y = playMousePos.y;
-    // The engine drops events outside the view rect, so keep the synthetic release inside it
-    if (Engine::getMouseMode() != MouseMode::CAPTURED && !Engine::isAllowEventsOutCanvas()) {
-        const Rect view = Engine::getViewRect();
-        x = std::clamp(x, view.getX(), view.getX() + std::max(0.0f, view.getWidth()));
-        y = std::clamp(y, view.getY(), view.getY() + std::max(0.0f, view.getHeight()));
-    }
     for (int button : playPressedMouseButtons){
         if (project->isSimulateTouch()) {
             Engine::systemTouchCancel(0);
         } else {
-            Engine::systemMouseUp(button, x, y, mods);
+            Engine::systemMouseUp(button, playMousePos.x, playMousePos.y, mods);
         }
     }
     playPressedMouseButtons.clear();
@@ -1364,8 +1356,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             toEngineCanvas(sceneProject->id, x, y);
 
             // Engine::transformCoordPos maps the view rect onto the canvas and drops what
-            // falls outside, so a button released out there is still down and needs the
-            // synthetic up below. LETTERBOX insets the rect, so test it and not the widget.
+            // falls outside. LETTERBOX insets the rect, so test it and not the widget.
             const Rect view = Engine::getViewRect();
             const bool accepted = capturedMouse || Engine::isAllowEventsOutCanvas() ||
                 (x >= view.getX() && x <= view.getX() + view.getWidth() &&
@@ -1411,7 +1402,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                     // only releases of presses the game got, not a recapture click
                     if (ImGui::IsMouseReleased(i) && playPressedMouseButtons.count(i)) {
                         Engine::systemMouseUp(i, x, y, mods);
-                        if (accepted) playPressedMouseButtons.erase(i);
+                        playPressedMouseButtons.erase(i);
                     }
                 }
             }

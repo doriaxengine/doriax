@@ -1859,7 +1859,8 @@ void Engine::systemMouseDown(int button, float x, float y, int mods){
     }
 }
 void Engine::systemMouseUp(int button, float x, float y, int mods){
-    if (transformCoordPos(x, y)){
+    // one held since inside the canvas is let go anywhere
+    if (transformCoordPos(x, y) || Input::mousePressed[button]){
         //-----------------
         Input::releaseMousePressed(button);
         Input::setMousePosition(x, y);
