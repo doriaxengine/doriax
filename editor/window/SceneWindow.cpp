@@ -2187,7 +2187,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     }
 
     // Shortcuts wait while typing, not for the keyboard cursor arrow keys leave in a panel
-    if (!ImGui::IsAnyItemActive() && !ImGui::GetIO().WantTextInput){
+    if (!ImGui::IsAnyItemActive() && !ImGui::GetIO().WantTextInput && !Backend::getApp().getCodeEditor()->isFocused()){
         if (project->getSelectedSceneId() == sceneId){
             if (!walkingMode){
 
