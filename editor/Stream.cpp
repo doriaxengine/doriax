@@ -2174,6 +2174,12 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     if (project->shouldPackNativeResources() != Project::defaultPackNativeResources) {
         root["packNativeResources"] = project->shouldPackNativeResources();
     }
+    if (project->shouldCompressImages() != Project::defaultCompressImages) {
+        root["compressImages"] = project->shouldCompressImages();
+    }
+    if (project->getImageQuality() != Project::defaultImageQuality) {
+        root["imageQuality"] = project->getImageQuality();
+    }
     if (project->hasVersionControlMetadata() != Project::defaultVersionControlMetadata) {
         root["versionControlMetadata"] = project->hasVersionControlMetadata();
     }
@@ -2582,6 +2588,12 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
 
     if (node["packNativeResources"].IsDefined()) {
         project->setPackNativeResources(node["packNativeResources"].as<bool>());
+    }
+    if (node["compressImages"].IsDefined()) {
+        project->setCompressImages(node["compressImages"].as<bool>());
+    }
+    if (node["imageQuality"].IsDefined()) {
+        project->setImageQuality(node["imageQuality"].as<int>());
     }
 
     if (node["versionControlMetadata"].IsDefined()) {

@@ -21,6 +21,7 @@
 #include "util/ShaderHeaderBuilder.h"
 #include "pool/ShaderPool.h"
 #include "subsystem/RenderSystem.h"
+#include "thread/ParallelLoop.h"
 #include "resources/icons/doriax-favicon_png.h"
 
 #include "stb_image_resize2.h"
@@ -1302,6 +1303,8 @@ void editor::Exporter::runExport() {
     if (isCancelled()) { setError("Export cancelled"); return; }
     if (!copyAssets()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
+    if (!compressImages()) return;
+    if (isCancelled()) { setError("Export cancelled"); return; }
     if (!copyCppScripts()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
     if (!copyPlugins()) return;
@@ -2285,6 +2288,7 @@ bool editor::Exporter::loadAndSaveAllScenes() {
             // and every sprite the frames packed now
             sheetImagesLeftOut.clear();
             ok = ok && project->prepareSpriteSheetsForExport(error, sheetImagesLeftOut, getAssetsSourceDir());
+            dataImages = project->findDataImages();
 
             if (ok) {
                 ok = report("Preparing scene sources...", 0.12f) && clearGenerated();
@@ -2848,6 +2852,49 @@ bool editor::Exporter::copyAssets() try {
     return false;
 } catch (const fs::filesystem_error& e) {
     setError("Failed to copy assets: " + std::string(e.what()));
+    return false;
+}
+
+// The images keep their names, which scenes and scripts have: the engine goes by the content
+bool editor::Exporter::compressImages() try {
+    if (!project->shouldCompressImages()) return true;
+    setProgress("Compressing images...", 0.38f);
+
+    static const std::set<std::string> extensions = {".png", ".bmp", ".tga", ".psd"};
+    const fs::path assetsDst = (getExportProjectRoot() / "assets").lexically_normal();
+    std::vector<fs::path> images;
+    for (const auto& entry : fs::recursive_directory_iterator(assetsDst)) {
+        std::string extension = FileUtils::pathToUtf8(entry.path().extension());
+        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (!entry.is_regular_file()) continue;
+        if (extensions.count(extension)) images.push_back(entry.path());
+        if (extension != ".gltf" && extension != ".glb" && extension != ".obj") continue;
+        for (const fs::path& image : ProjectUtils::getModelImages(entry.path(), {}, true)) {
+            dataImages.insert(FileUtils::pathToGenericUtf8(image.lexically_relative(assetsDst)));
+        }
+    }
+
+    std::atomic<uint64_t> before{0};
+    std::atomic<uint64_t> after{0};
+    ParallelLoop::run(images.size(), [&](size_t i) {
+        if (isCancelled()) return;
+        const std::vector<unsigned char> bytes = ImageFile::readBytes(images[i]);
+        const bool data = dataImages.count(FileUtils::pathToGenericUtf8(images[i].lexically_relative(assetsDst))) > 0;
+        const std::vector<unsigned char> webp = ImageFile::toWebP(bytes, data ? 100 : project->getImageQuality());
+        before += bytes.size();
+        after += webp.empty() ? bytes.size() : webp.size();
+        if (webp.empty()) return;
+
+        // the copy of a read-only file is one too
+        fs::permissions(images[i], fs::perms::owner_write, fs::perm_options::add);
+        std::ofstream file(images[i], std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(webp.data()), static_cast<std::streamsize>(webp.size()));
+        if (!file.flush()) throw std::runtime_error("could not write " + FileUtils::pathToUtf8(images[i]));
+    });
+    Out::info("Compressed the images from %.1f MB to %.1f MB", before / 1e6, after / 1e6);
+    return true;
+} catch (const std::exception& e) {
+    setError("Failed to compress images: " + std::string(e.what()));
     return false;
 }
 

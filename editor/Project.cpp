@@ -4793,6 +4793,67 @@ bool editor::Project::hasPendingImports() const {
     return sheetImportScan.valid();
 }
 
+std::set<std::string> editor::Project::findDataImages() const {
+    std::set<std::string> images;
+    const auto add = [&](const Texture& texture) {
+        for (size_t face = 0; face < 6; face++) {
+            std::string path = texture.getPath(face);
+            if (path.empty()) continue;
+            if (path.rfind("asset://", 0) == 0) path.erase(0, 8);
+            images.insert(FileUtils::pathToGenericUtf8(normalizeToAssetsRelative(resolveAssetPath(FileUtils::pathFromUtf8(path)))));
+        }
+    };
+    // only the shader file knows what those of its parameters are
+    const auto addShaderTextures = [&](const ShaderTextureValues& textures) {
+        for (const auto& [name, texture] : textures) add(texture);
+    };
+    const auto visitShaderTextures = [&](const auto& components) {
+        for (size_t i = 0; i < components->size(); i++) addShaderTextures(components->getComponentFromIndex(i).shaderTextures);
+    };
+    const auto visit = [&](EntityRegistry* registry) {
+        visitShaderTextures(registry->getComponentArray<UIComponent>());
+        visitShaderTextures(registry->getComponentArray<SkyComponent>());
+        visitShaderTextures(registry->getComponentArray<WaterComponent>());
+        visitShaderTextures(registry->getComponentArray<PointsComponent>());
+        visitShaderTextures(registry->getComponentArray<LinesComponent>());
+        const auto terrains = registry->getComponentArray<TerrainComponent>();
+        for (size_t i = 0; i < terrains->size(); i++) {
+            const TerrainComponent& terrain = terrains->getComponentFromIndex(i);
+            add(terrain.heightMap);
+            add(terrain.materialMap);
+            for (const Texture& blendMap : terrain.blendMaps) add(blendMap);
+            for (const TerrainFoliageLayer& layer : terrain.foliageLayers) add(layer.densityMap);
+            for (const TerrainSurfaceLayer& layer : terrain.surfaceLayers) {
+                for (const Texture* map : {&layer.normalTexture, &layer.roughnessTexture, &layer.metallicTexture, &layer.occlusionTexture, &layer.heightTexture}) add(*map);
+            }
+        }
+        const auto meshes = registry->getComponentArray<MeshComponent>();
+        for (size_t i = 0; i < meshes->size(); i++) {
+            const MeshComponent& mesh = meshes->getComponentFromIndex(i);
+            for (unsigned int s = 0; s < mesh.numSubmeshes; s++) {
+                const Material& material = mesh.submeshes[s].material;
+                for (const Texture* map : {&material.normalTexture, &material.metallicRoughnessTexture, &material.occlusionTexture}) add(*map);
+                addShaderTextures(material.shaderTextures);
+            }
+        }
+        const auto waters = registry->getComponentArray<WaterComponent>();
+        for (size_t i = 0; i < waters->size(); i++) {
+            const WaterComponent& water = waters->getComponentFromIndex(i);
+            add(water.normalTexture);
+            add(water.foamTexture);
+        }
+    };
+    for (const SceneProject& sceneProject : scenes) {
+        if (!sceneProject.scene) continue;
+        visit(sceneProject.scene);
+        for (const PostProcessPass& pass : sceneProject.scene->getPostProcessPasses()) addShaderTextures(pass.textures);
+    }
+    for (const auto& [bundlePath, bundle] : entityBundles) {
+        if (bundle.registry) visit(bundle.registry.get());
+    }
+    return images;
+}
+
 bool editor::Project::prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut, const fs::path& assetsSource) {
     // scenes take their frames from the sheets of the project
     for (const std::string& sheetPath : SpriteSheet::findAll(getAssetsPath())) {
@@ -6600,6 +6661,22 @@ bool editor::Project::changeAssetRoots(const std::filesystem::path& newAssetsDir
 
 void editor::Project::setPackNativeResources(bool enabled){
     packNativeResources = enabled;
+}
+
+void editor::Project::setCompressImages(bool enabled){
+    compressImages = enabled;
+}
+
+bool editor::Project::shouldCompressImages() const{
+    return compressImages;
+}
+
+void editor::Project::setImageQuality(int quality){
+    imageQuality = std::clamp(quality, 1, 100);
+}
+
+int editor::Project::getImageQuality() const{
+    return imageQuality;
 }
 
 void editor::Project::setVersionControlMetadata(bool enabled){
@@ -9121,6 +9198,8 @@ void editor::Project::resetConfigs() {
     libraryPlugins.clear();
     capacities = SceneMaxValues();
     packNativeResources = defaultPackNativeResources;
+    compressImages = defaultCompressImages;
+    imageQuality = defaultImageQuality;
     versionControlMetadata = defaultVersionControlMetadata;
     shaderOverrides = {};
     sourceCodeExportSettings = {};

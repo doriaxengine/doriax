@@ -131,8 +131,9 @@ public:
     static Texture slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path);
 
     // the image files a glTF or an OBJ names, beside itself or in
-    // folder, as the import of an FBX names them from the FBX
-    static std::vector<std::filesystem::path> getModelImages(const std::filesystem::path& modelFile, const std::filesystem::path& folder = {});
+    // folder, as the import of an FBX names them from the FBX. With dataOnly,
+    // those its materials do not read as a color
+    static std::vector<std::filesystem::path> getModelImages(const std::filesystem::path& modelFile, const std::filesystem::path& folder = {}, bool dataOnly = false);
 
     // a sprite with no frame takes the first one
     static void addSheetFramesCmds(Project* project, uint32_t sceneId, Entity entity, const PackedSheet& packed,

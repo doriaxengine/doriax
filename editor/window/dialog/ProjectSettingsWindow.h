@@ -61,6 +61,8 @@ namespace doriax::editor {
         bool m_physics3DEnabled = true;
         SceneMaxValues m_capacities;
         bool m_packNativeResources = false;
+        bool m_compressImages = false;
+        int m_imageQuality = 100;
         bool m_versionControlMetadata = true;
         char m_webApplicationNameBuffer[256] = {0};
         fs::path m_webFavicon;

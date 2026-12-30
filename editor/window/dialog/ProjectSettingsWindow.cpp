@@ -997,6 +997,8 @@ void ProjectSettingsWindow::open(Project* project) {
     m_loadingSettings = project->getLoadingSettings();
 
     m_packNativeResources = project->shouldPackNativeResources();
+    m_compressImages = project->shouldCompressImages();
+    m_imageQuality = project->getImageQuality();
     m_versionControlMetadata = project->hasVersionControlMetadata();
 }
 
@@ -1577,6 +1579,19 @@ void ProjectSettingsWindow::drawDirectoriesSettings() {
         ImGui::Checkbox("##PackNativeResources", &m_packNativeResources);
         endSettingsRow("Experimental. Packs exported assets and Lua files into resources.pak for Desktop and Android source exports. "
             "Packed resources are read through Data; direct File handles cannot open them.");
+
+        if (beginSettingsRow("Compress Images", m_compressImages != Project::defaultCompressImages)) {
+            m_compressImages = Project::defaultCompressImages;
+        }
+        ImGui::Checkbox("##CompressImages", &m_compressImages);
+        endSettingsRow("Exports the PNG, BMP, TGA and PSD images as WebP, under the names they have, for a smaller download. The project keeps its files.");
+
+        ImGui::BeginDisabled(!m_compressImages);
+        drawIntSetting("Image Quality", "##ImageQuality", m_imageQuality, Project::defaultImageQuality, 1,
+            "100 keeps every pixel. Lower is much smaller and changes the colors a little; 85 is a good start. "
+            "The maps of materials and terrains that are no color, as normal and metallic ones, and the textures of shader parameters always keep every pixel.");
+        m_imageQuality = std::min(m_imageQuality, 100);
+        ImGui::EndDisabled();
 
         drawDirectorySetting(
             m_project, "Assets Directory", nullptr, "##AssetsPath", "Browse##assets",
@@ -2597,6 +2612,8 @@ bool ProjectSettingsWindow::applySettings() {
     }
 
     m_project->setPackNativeResources(m_packNativeResources);
+    m_project->setCompressImages(m_compressImages);
+    m_project->setImageQuality(m_imageQuality);
     m_project->setVersionControlMetadata(m_versionControlMetadata);
 
     // the standalone build's main.cpp bakes these settings in

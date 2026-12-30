@@ -3285,7 +3285,7 @@ static std::string decodeUri(const std::string& uri) {
     return decoded;
 }
 
-std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const std::filesystem::path& modelFile, const std::filesystem::path& folder) {
+std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const std::filesystem::path& modelFile, const std::filesystem::path& folder, bool dataOnly) {
     namespace fs = std::filesystem;
     std::vector<fs::path> images;
     const fs::path base = folder.empty() ? modelFile.parent_path() : folder;
@@ -3319,8 +3319,19 @@ std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const st
         if (json.is_discarded() || !json.contains("images") || !json["images"].is_array()) {
             return images;
         }
-        for (const nlohmann::json& image : json["images"]) {
-            if (!image.is_object() || !image.contains("uri") || !image["uri"].is_string()) {
+        std::set<int> data; // images
+        const auto getIndex = [](const nlohmann::json& node, const std::string& path) {
+            const nlohmann::json::json_pointer pointer(path);
+            return node.contains(pointer) && node[pointer].is_number_integer() ? node[pointer].get<int>() : -1;
+        };
+        for (const nlohmann::json& material : json.contains("materials") ? json["materials"] : nlohmann::json::array()) {
+            for (const char* slot : {"/normalTexture/index", "/occlusionTexture/index", "/pbrMetallicRoughness/metallicRoughnessTexture/index"}) {
+                data.insert(getIndex(json, "/textures/" + std::to_string(getIndex(material, slot)) + "/source"));
+            }
+        }
+        for (size_t i = 0; i < json["images"].size(); i++) {
+            const nlohmann::json& image = json["images"][i];
+            if (!image.is_object() || !image.contains("uri") || !image["uri"].is_string() || (dataOnly && !data.count((int)i))) {
                 continue;
             }
             const std::string uri = image["uri"].get<std::string>();
@@ -3349,8 +3360,10 @@ std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const st
                 if (!(materialWords >> keyword)) {
                     continue;
                 }
-                const bool map = keyword.rfind("map_", 0) == 0 || keyword == "bump" || keyword == "disp" ||
-                    keyword == "decal" || keyword == "norm" || keyword == "refl";
+                // the normal and the occlusion maps, see MeshSystem::loadOBJ
+                const bool data = keyword == "norm" || keyword == "map_Ka";
+                const bool map = data || (!dataOnly && (keyword.rfind("map_", 0) == 0 || keyword == "bump" || keyword == "disp" ||
+                    keyword == "decal" || keyword == "refl"));
                 // the file comes after the options
                 while (map && materialWords >> word) {
                     last = word;

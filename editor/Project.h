@@ -428,6 +428,8 @@ namespace doriax::editor{
         bool physics3DEnabled;  // Jolt in exported builds; Play always has it
         SceneMaxValues capacities;  // export floors, for what scripts make at runtime
         bool packNativeResources;
+        bool compressImages;
+        int imageQuality; // 100 keeps every pixel
         bool versionControlMetadata;
         ShaderOverrides shaderOverrides;
         SourceCodeExportSettings sourceCodeExportSettings;
@@ -828,6 +830,8 @@ namespace doriax::editor{
         static constexpr const char* defaultLuaDir = ".";
         static constexpr const char* defaultTerrainMapsDir = "terrain_maps";
         static constexpr bool defaultPackNativeResources = false;
+        static constexpr bool defaultCompressImages = false;
+        static constexpr int defaultImageQuality = 100;
         static constexpr bool defaultVersionControlMetadata = true;
         static constexpr bool defaultPhysics2DEnabled = true;
         static constexpr bool defaultPhysics3DEnabled = true;
@@ -967,6 +971,10 @@ namespace doriax::editor{
 
         void setPackNativeResources(bool enabled);
         bool shouldPackNativeResources() const;
+        void setCompressImages(bool enabled);
+        bool shouldCompressImages() const;
+        void setImageQuality(int quality);
+        int getImageQuality() const;
 
         void setVersionControlMetadata(bool enabled);
 
@@ -1086,6 +1094,8 @@ namespace doriax::editor{
         // with all scenes loaded; leftOut gets the images kept out of
         // the assets directory the export ships
         bool prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut, const std::filesystem::path& assetsSource);
+        // images of the loaded scenes that are no color, as a normal map, relative to the assets
+        std::set<std::string> findDataImages() const;
         void updateGeneratedSources();
         // the bundle files kept while a scene loads or plays
         void dropBundleSources();

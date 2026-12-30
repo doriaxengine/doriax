@@ -6,12 +6,46 @@
 #include "texture/WebPImage.h"
 #include "stb_image.h"
 #include "webp/decode.h"
+#include "webp/encode.h"
 #include "stb_image_write.h"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 
 using namespace doriax;
+
+namespace {
+
+    std::vector<unsigned char> encodeWebP(const unsigned char* pixels, int width, int height, int quality) {
+        WebPConfig config;
+        WebPPicture picture;
+        if (!WebPConfigInit(&config) || !WebPPictureInit(&picture)) return {};
+        if (quality >= 100) {
+            WebPConfigLosslessPreset(&config, 4); // 6 takes twice the time for 0.4%
+        } else {
+            config.quality = static_cast<float>(quality);
+        }
+        // the color of transparent pixels shows on filtered edges
+        config.exact = 1;
+
+        WebPMemoryWriter writer;
+        WebPMemoryWriterInit(&writer);
+        picture.use_argb = 1;
+        picture.width = width;
+        picture.height = height;
+        picture.writer = WebPMemoryWrite;
+        picture.custom_ptr = &writer;
+        std::vector<unsigned char> bytes;
+        if (WebPPictureImportRGBA(&picture, pixels, width * 4) && WebPEncode(&config, &picture)) {
+            bytes.assign(writer.mem, writer.mem + writer.size);
+        }
+        WebPPictureFree(&picture);
+        WebPMemoryWriterClear(&writer);
+        return bytes;
+    }
+
+}
 
 // read and written here, stb_image would not take every path on Windows
 std::vector<unsigned char> editor::ImageFile::readBytes(const std::filesystem::path& path) {
@@ -45,4 +79,25 @@ bool editor::ImageFile::writePng(const std::filesystem::path& path, const unsign
         static_cast<std::ofstream*>(context)->write(static_cast<const char*>(data), size);
     };
     return stream && stbi_write_png_to_func(append, &stream, width, height, channels, pixels, width * channels) && stream.flush();
+}
+
+std::vector<unsigned char> editor::ImageFile::toWebP(const std::vector<unsigned char>& bytes, int quality) {
+    const int size = static_cast<int>(bytes.size());
+    int width = 0;
+    int height = 0;
+    int channels = 0;
+    // one channel or 16 bits are other texture formats
+    if (!stbi_info_from_memory(bytes.data(), size, &width, &height, &channels) || channels == 1 ||
+            stbi_is_16_bit_from_memory(bytes.data(), size) || std::max(width, height) > WEBP_MAX_DIMENSION) {
+        return {};
+    }
+    const Pixels pixels = decode(bytes, width, height);
+    if (!pixels) return {};
+
+    std::vector<unsigned char> smallest = encodeWebP(pixels.get(), width, height, 100);
+    if (quality < 100) {
+        std::vector<unsigned char> lossy = encodeWebP(pixels.get(), width, height, quality);
+        if (!lossy.empty() && (smallest.empty() || lossy.size() < smallest.size())) smallest = std::move(lossy);
+    }
+    return smallest.size() < bytes.size() ? smallest : std::vector<unsigned char>();
 }

@@ -21,6 +21,10 @@ namespace doriax::editor {
         static bool getSize(const std::vector<unsigned char>& bytes, int& width, int& height);
         static std::vector<unsigned char> readBytes(const std::filesystem::path& path);
         static bool writePng(const std::filesystem::path& path, const unsigned char* pixels, int width, int height, int channels = 4);
+
+        // The bytes of an image as a WebP, empty when it would not be smaller or
+        // the engine would read it otherwise. Quality 100 keeps every pixel.
+        static std::vector<unsigned char> toWebP(const std::vector<unsigned char>& bytes, int quality);
     };
 
 }
