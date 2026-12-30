@@ -930,7 +930,7 @@ namespace {
                 if (cpp && !text.empty() && text.back() == '<') {
                     auto constant = node.inputs.find(name);
                     const std::string given = constant != node.inputs.end() ? constant->second.text : std::string();
-                    if (graph.findLinkInto(node.id, name) || !isIdentifier(given))
+                    if (graph.findLinkInto(node.id, name) || !isIdentifier(given) || LogicNodes::isCppKeyword(given))
                         error(node.id, type.name + " in C++ takes the name of a script written in it, not linked");
                     // of the project, a method or an input can have its name
                     text += "::" + given;
