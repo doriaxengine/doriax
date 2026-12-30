@@ -4573,6 +4573,9 @@ void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLay
     // Each chunk entity parses the mesh for itself, so a new grid spreads its loads over frames.
     int meshLoadBudget = 2;
     const std::string layerShader = getFoliageLayerShader(layer);
+    ShaderUniformValues layerUniforms = layer.shaderUniforms;
+    // set even at 0, or the file's own default would sway it
+    ShaderUniforms::set(layerUniforms, "windSway", Vector4(layer.windSway, 0.0f, 0.0f, 0.0f));
 
     for (int offsetZ = 0; offsetZ < ringSide; offsetZ++){
         for (int offsetX = 0; offsetX < ringSide; offsetX++){
@@ -4643,19 +4646,16 @@ void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLay
             instmesh.fadeEnd = fadeEnd;
             instmesh.cullNearDistance = preview ? 0.0f : std::clamp(layer.minDrawDistance * distanceScale, 0.0f, drawDistance);
             mesh.castShadows = layer.castShadows;
-            const float swayHeight = mesh.verticesAABB.getMaximum().y;
+            mesh.lodBias = layer.lodBias;
+            ShaderUniforms::set(layerUniforms, "windSwayHeight", Vector4(mesh.verticesAABB.getMaximum().y, 0.0f, 0.0f, 0.0f));
             for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
                 std::string& shader = mesh.submeshes[s].material.shader;
                 if (shader != layerShader){
                     shader = layerShader;
                     mesh.needReload = true;
                 }
-                ShaderUniformValues& values = mesh.submeshes[s].material.shaderUniforms;
-                // set even at 0, or the file's own default would sway it
-                if (!ShaderUniforms::has(values, "windSway") || ShaderUniforms::get(values, "windSway").x != layer.windSway ||
-                        ShaderUniforms::get(values, "windSwayHeight").x != swayHeight){
-                    ShaderUniforms::set(values, "windSway", Vector4(layer.windSway, 0.0f, 0.0f, 0.0f));
-                    ShaderUniforms::set(values, "windSwayHeight", Vector4(swayHeight, 0.0f, 0.0f, 0.0f));
+                if (mesh.submeshes[s].material.shaderUniforms != layerUniforms){
+                    mesh.submeshes[s].material.shaderUniforms = layerUniforms;
                     mesh.needUpdateShaderUniforms = true;
                 }
             }

@@ -3398,6 +3398,10 @@ void editor::TerrainEditWindow::show(){
             if (UIUtils::dragFloat("##foliage_min_distance", &layer.minDrawDistance, 1.0f, 0.0f, 500.0f, "%.0f")){
                 setFoliageLayerProperty("minDrawDistance", std::max(0.0f, layer.minDrawDistance));
             }
+            terrainPropertyRow("Detail bias", "Scales how far the instances keep their detail: above 1 keeps it longer, below 1 drops it sooner.");
+            if (UIUtils::dragFloat("##foliage_lod_bias", &layer.lodBias, 0.01f, 0.01f, 100.0f)){
+                setFoliageLayerProperty("lodBias", std::max(0.01f, layer.lodBias));
+            }
             terrainPropertyRow("Cast shadows", "Turn off for grass-scale scatter so it skips the shadow cascades.");
             if (ImGui::Checkbox("##foliage_cast_shadows", &layer.castShadows)){
                 setFoliageLayerProperty("castShadows", layer.castShadows);
@@ -3424,6 +3428,9 @@ void editor::TerrainEditWindow::show(){
             }
         }
         ImGui::EndTable();
+        if (layerCount > 0 && !layersChanged){
+            Backend::getApp().getPropertiesWindow()->drawFoliageShaderParameters(getTargetSceneProject(), selectedEntity, selectedFoliageLayer);
+        }
     }
 
     if (ImGui::CollapsingHeader("Objects", ImGuiTreeNodeFlags_DefaultOpen) && beginTerrainProperties("object_properties")){

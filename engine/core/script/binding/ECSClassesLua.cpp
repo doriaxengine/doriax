@@ -1268,7 +1268,10 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("windSway", &TerrainFoliageLayer::windSway, &TerrainFoliageLayer::windSway)
         .addProperty("collisionRadius", &TerrainFoliageLayer::collisionRadius, &TerrainFoliageLayer::collisionRadius)
         .addProperty("collisionHeight", &TerrainFoliageLayer::collisionHeight, &TerrainFoliageLayer::collisionHeight)
+        .addProperty("lodBias", &TerrainFoliageLayer::lodBias, &TerrainFoliageLayer::lodBias)
         .addProperty("shader", &TerrainFoliageLayer::shader, &TerrainFoliageLayer::shader)
+        .addFunction("setShaderUniform", [](TerrainFoliageLayer* layer, const std::string& name, const Vector4& value) { ShaderUniforms::set(layer->shaderUniforms, name, value); })
+        .addFunction("getShaderUniform", [](const TerrainFoliageLayer* layer, const std::string& name) { return ShaderUniforms::get(layer->shaderUniforms, name); })
         .endClass();
 
     luabridge::getGlobalNamespace(L)

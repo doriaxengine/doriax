@@ -2603,6 +2603,12 @@ bool parseShaderUniformValue(const Json& args, Vector4& out, std::string& error)
     return false;
 }
 
+// the argument parseShaderUniformValue takes a value of that shape in
+const char* shaderValueField(const Json& value) {
+    if (!value.is_object()) return "number_value";
+    return value.contains("w") ? "vector4_value" : value.contains("z") ? "vector3_value" : "vector2_value";
+}
+
 // "shader_parameter:Collection.name", a saved scene or camera value
 bool setShaderParameterValue(const std::string& property, const Json& args, ShaderUniformValues& values, std::string& error) {
     std::string collection, name;
@@ -4886,6 +4892,7 @@ ActionResult EditorActionExecutor::setTerrainFoliageLayer(const Json& arguments)
             {"max_height", &TerrainFoliageLayer::maxHeight},
             {"draw_distance", &TerrainFoliageLayer::drawDistance},
             {"min_draw_distance", &TerrainFoliageLayer::minDrawDistance},
+            {"lod_bias", &TerrainFoliageLayer::lodBias},
             {"wind_sway", &TerrainFoliageLayer::windSway},
             {"collision_radius", &TerrainFoliageLayer::collisionRadius},
             {"collision_height", &TerrainFoliageLayer::collisionHeight}
@@ -4912,7 +4919,21 @@ ActionResult EditorActionExecutor::setTerrainFoliageLayer(const Json& arguments)
             if (!fileError.empty()) return failResult("shader_path " + fileError);
             layer.shader = shader;
         }
+        if (arguments.contains("shader_values")) {
+            if (!arguments["shader_values"].is_object()) return failResult("shader_values must be an object.");
+            for (const auto& [name, value] : arguments["shader_values"].items()) {
+                Vector4 parsed;
+                if (value.is_null()) {
+                    ShaderUniforms::remove(layer.shaderUniforms, name);
+                } else if (parseShaderUniformValue(Json{{shaderValueField(value), value}}, parsed, error)) {
+                    ShaderUniforms::set(layer.shaderUniforms, name, parsed);
+                } else {
+                    return failResult("The shader value " + name + " must be a number or a vector {x, y, z, w}.");
+                }
+            }
+        }
         if (layer.minScale > layer.maxScale) return failResult("min_scale must not exceed max_scale.");
+        if (arguments.contains("lod_bias") && layer.lodBias <= 0.0f) return failResult("lod_bias must be greater than zero.");
         message = "Set terrain foliage layer " + std::to_string(index) + " through the command history.";
     }
 

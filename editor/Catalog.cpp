@@ -1777,7 +1777,9 @@ namespace {
         if (fieldName == ".windSway") return {PropertyType::Float, UpdateFlags_Terrain_Foliage, &def.windSway, &layer.windSway};
         if (fieldName == ".collisionRadius") return {PropertyType::Float, UpdateFlags_Terrain_Foliage, &def.collisionRadius, &layer.collisionRadius};
         if (fieldName == ".collisionHeight") return {PropertyType::Float, UpdateFlags_Terrain_Foliage, &def.collisionHeight, &layer.collisionHeight};
+        if (fieldName == ".lodBias") return {PropertyType::Float, UpdateFlags_Terrain_Foliage, &def.lodBias, &layer.lodBias};
         if (fieldName == ".shader") return {PropertyType::String, UpdateFlags_Terrain_Foliage, &def.shader, &layer.shader};
+        if (fieldName == ".shaderUniforms") return {PropertyType::Custom, UpdateFlags_Terrain_Foliage, &def.shaderUniforms, &layer.shaderUniforms};
 
         return PropertyData();
     }
@@ -3092,7 +3094,9 @@ namespace {
             field(".windSway", PropertyType::Float, (void*)&defLayer.windSway, layer ? (void*)&layer->windSway : nullptr);
             field(".collisionRadius", PropertyType::Float, (void*)&defLayer.collisionRadius, layer ? (void*)&layer->collisionRadius : nullptr);
             field(".collisionHeight", PropertyType::Float, (void*)&defLayer.collisionHeight, layer ? (void*)&layer->collisionHeight : nullptr);
+            field(".lodBias", PropertyType::Float, (void*)&defLayer.lodBias, layer ? (void*)&layer->lodBias : nullptr);
             field(".shader", PropertyType::String, (void*)&defLayer.shader, layer ? (void*)&layer->shader : nullptr);
+            field(".shaderUniforms", PropertyType::Custom, (void*)&defLayer.shaderUniforms, layer ? (void*)&layer->shaderUniforms : nullptr);
         }
     }
 

@@ -138,7 +138,9 @@ namespace doriax{
         unsigned int seed = 0;
         bool castShadows = true; // off spares grass-scale scatter the shadow cascades
         float windSway = 0; // tips bend this far at 10 m/s of scene wind
+        float lodBias = 1; // above 1 keeps the detail of the mesh for longer
         std::string shader; // mesh shader file of the instances
+        ShaderUniformValues shaderUniforms;
         // solid capsule from the foot up, part of the terrain's body. In model size, 0 radius is none
         float collisionRadius = 0;
         float collisionHeight = 2;

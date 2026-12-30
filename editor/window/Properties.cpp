@@ -6080,6 +6080,26 @@ void editor::Properties::drawMaterialShaderParameters(SceneProject* sceneProject
     ImGui::PopID();
 }
 
+void editor::Properties::drawFoliageShaderParameters(SceneProject* sceneProject, Entity terrain, size_t layerIndex){
+    const TerrainFoliageLayer& layer = sceneProject->scene->getComponent<TerrainComponent>(terrain).foliageLayers[layerIndex];
+    if (layer.shader.empty())
+        return;
+
+    // the Wind sway row sets these
+    ShaderEffectAnnotations annotations = getShaderAnnotations(layer.shader);
+    annotations.parameters.erase(std::remove_if(annotations.parameters.begin(), annotations.parameters.end(), [](const ShaderParameterDeclaration& declaration) {
+        return declaration.name == "windSway" || declaration.name == "windSwayHeight";
+    }), annotations.parameters.end());
+
+    const uint32_t sceneId = sceneProject->id;
+    const ShaderUniformValues values = layer.shaderUniforms;
+    drawShaderParameters(std::filesystem::path(layer.shader).stem().string(), sceneId, annotations, values, nullptr,
+        [&](const ShaderUniformValues& newValues) -> Command* {
+            return new PropertyCmd<ShaderUniformValues>(project, sceneId, terrain, ComponentType::TerrainComponent,
+                "foliageLayers[" + std::to_string(layerIndex) + "].shaderUniforms", newValues);
+        });
+}
+
 std::vector<editor::ShaderParameterDeclaration> editor::Properties::collectSharedParameters(SceneProject* sceneProject, ShaderParameterScope scope, const ShaderUniformValues& stored){
     std::vector<ShaderParameterDeclaration> result;
     auto add = [&](const ShaderParameterDeclaration& declaration) {

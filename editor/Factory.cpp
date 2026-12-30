@@ -1585,8 +1585,11 @@ std::string editor::Factory::createTerrainComponent(int indentSpaces, EntityRegi
         code << ind << var << ".windSway = " << formatFloat(layer.windSway) << ";\n";
         code << ind << var << ".collisionRadius = " << formatFloat(layer.collisionRadius) << ";\n";
         code << ind << var << ".collisionHeight = " << formatFloat(layer.collisionHeight) << ";\n";
+        code << ind << var << ".lodBias = " << formatFloat(layer.lodBias) << ";\n";
         if (!layer.shader.empty())
             code << ind << var << ".shader = " << formatString(layer.shader) << ";\n";
+        if (!layer.shaderUniforms.empty())
+            code << ind << var << ".shaderUniforms = " << formatShaderUniforms(layer.shaderUniforms) << ";\n";
         code << ind << "terrain.foliageLayers.push_back(" << var << ");\n";
     }
     code << ind << "terrain.needUpdateTerrain = true;\n";

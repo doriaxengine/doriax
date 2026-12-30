@@ -484,6 +484,8 @@ namespace doriax::editor{
         void drawShaderFileRow(ShaderType shaderType, const std::string& current, const std::string& defaultName,
                                const std::function<void(const std::string&)>& setShader, const std::string& idSuffix,
                                const std::string& inheritedShader = std::string(), const char* inheritedFrom = "scene default");
+        // the parameters of a foliage layer's shader file
+        void drawFoliageShaderParameters(SceneProject* sceneProject, Entity terrain, size_t layerIndex);
     };
 
 }
