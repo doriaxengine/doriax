@@ -113,7 +113,8 @@ void Input::removeGamepad(int id){
 }
 
 void Input::clearGamepads(){
-    gamepads.clear();
+    while (!gamepads.empty())
+        removeGamepad(gamepads.back().id);
 }
 
 void Input::addGamepadButtonPressed(int id, int button){
