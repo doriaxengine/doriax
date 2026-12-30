@@ -1052,6 +1052,11 @@ int CommandLine::runLogicNodesCommand(int argc, char** argv, const char* executa
     }
 
     if (check) {
+        // what Find Script includes, a project writes its scripts there
+        if (cpp && !dump.empty()) {
+            fs::create_directories(fs::path(dump) / ".doriax");
+            std::ofstream(fs::path(dump) / ".doriax/scene_scripts.h") << "#pragma once\n";
+        }
         int graphs = 0;
         int failed = 0;
         for (const NodeType* base : LogicNodes::get().getTypes()) {
