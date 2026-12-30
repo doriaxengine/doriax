@@ -3655,6 +3655,11 @@ editor::AiChatWindow* editor::App::getAiChatWindow() const{
     return aiChatWindow;
 }
 
+bool editor::App::hasSceneKeys() const{
+    return lastFocusedWindow == LastFocusedWindow::AnySceneWindow
+        && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+}
+
 editor::ai::McpServer* editor::App::getMcpServer() const{
     return mcpServer;
 }

@@ -1230,6 +1230,7 @@ void OutputWindow::show() {
     const bool keyPageDown = winFocused && ImGui::IsKeyPressed(ImGuiKey_PageDown, false);
     const bool keyHome = winFocused && ImGui::IsKeyPressed(ImGuiKey_Home, false);
     const bool keyEnd = winFocused && ImGui::IsKeyPressed(ImGuiKey_End, false);
+    if (keyHome) ImGui::SetKeyOwner(ImGuiKey_Home, ImGuiKeyOwner_Any, ImGuiInputFlags_LockThisFrame);
     const bool keyboardScroll = keyPageUp || keyPageDown || keyHome || keyEnd;
     const bool userScrollInput = mouseWheelScroll || keyboardScroll || scrollbarActive;
     const bool userWantsAwayFromBottom = (outputHovered && io.MouseWheel > 0.0f) || keyPageUp || keyHome;

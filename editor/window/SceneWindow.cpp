@@ -1248,6 +1248,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     bool isMouseInWindow = ImGui::IsWindowHovered() && (mousePos.x >= windowPos.x && mousePos.x <= windowPos.x + windowSize.x &&
                             mousePos.y >= windowPos.y && mousePos.y <= windowPos.y + windowSize.y);
 
+    // Shortcuts wait while typing, not for the keyboard cursor arrow keys leave in a panel
+    const bool sceneKeys = !ImGui::IsAnyItemActive() && !io.WantTextInput && Backend::getApp().hasSceneKeys();
+
     // Keep the viewport redrawing while it is used (hover highlight, camera drag/fly,
     // gizmo drag, shortcuts), not just hovered. draggingMouse tracks a drag so it survives
     // the cursor leaving the window; edits flag the scene through the command system.
@@ -2186,8 +2189,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         }
     }
 
-    // Shortcuts wait while typing, not for the keyboard cursor arrow keys leave in a panel
-    if (!ImGui::IsAnyItemActive() && !ImGui::GetIO().WantTextInput && !Backend::getApp().getCodeEditor()->isFocused()){
+    if (sceneKeys){
         if (project->getSelectedSceneId() == sceneId){
             if (!walkingMode){
 
