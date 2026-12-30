@@ -53,6 +53,7 @@ private:
     ActionResult searchEngineSource(const Json& arguments);
     ActionResult readEngineSource(const Json& arguments);
     ActionResult readOutputLog(const Json& arguments);
+    ActionResult clearOutputLog();
     ActionResult createEntity(const Json& arguments);
     ActionResult setEntityTransform(const Json& arguments);
     ActionResult renameEntity(const Json& arguments);
@@ -141,6 +142,7 @@ private:
     ActionResult setMainCamera(const Json& arguments);
     ActionResult openScene(const Json& arguments);
     ActionResult selectScene(const Json& arguments);
+    ActionResult closeScene(const Json& arguments);
     ActionResult regenerateMeshGeometry(const Json& arguments);
     ActionResult deleteScene(const Json& arguments);
     ActionResult saveProject(const Json& arguments);

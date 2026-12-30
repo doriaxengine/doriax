@@ -56,6 +56,7 @@ namespace doriax::editor {
         // Error/Warning/Build entries. Empty if no output window is attached. Call on
         // the main thread. Used by the AI to read build/runtime errors from the log.
         static std::string getRecentLog(size_t maxEntries, bool onlyProblems);
+        static void clearLog();
 
         // Basic logging methods
         static void info(const std::string& message);

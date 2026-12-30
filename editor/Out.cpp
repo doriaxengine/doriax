@@ -158,6 +158,12 @@ std::string Out::getRecentLog(size_t maxEntries, bool onlyProblems) {
     return {};
 }
 
+void Out::clearLog() {
+    if (OutputWindow* window = getOutputWindow()) {
+        window->clear();
+    }
+}
+
 void Out::info(const std::string& message) {
     logMessage(LogType::Info, LogSource::Editor, message);
 }

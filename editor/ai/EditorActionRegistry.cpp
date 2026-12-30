@@ -140,6 +140,18 @@ Json propertyValueFields(std::initializer_list<std::pair<const char*, Json>> ext
             {"description", "Occluder2DComponent points: the whole outline in the entity's local space, used while its shape is 1 (POLYGON)"},
             {"items", vector2Schema("Point")}
         }},
+        {"instances_value", {
+            {"type", "array"},
+            {"description", "InstancedMeshComponent instances: the whole list, in the local space of the entity. maxInstances grows to hold them"},
+            {"items", objectSchema({
+                {"position", vector3Schema("Position")},
+                {"rotation", quaternionSchema("Rotation, not Euler angles")},
+                {"scale", vector3Schema("Scale, 1 by default")},
+                {"color", vector4Schema("Linear color that multiplies the material's")},
+                {"custom", vector4Schema("Values a shader file reads as context.instance")},
+                {"visible", boolSchema("Drawn, true by default")}
+            })}
+        }},
         {"bursts_value", {
             {"type", "array"},
             {"description", "Particles bursts: the whole list, one entry per burst"},
@@ -198,7 +210,7 @@ std::vector<ToolDefinition> listTools() {
         },
         {
             "list_scene_entities",
-            "List entities in a scene by id/name/component summary.",
+            "List entities in a scene by id/name/component summary, each with the id of its parent when it has one.",
             objectSchema({
                 {"scene_id", integerSchema("Scene id. Omit to use the selected scene")}
             }),
@@ -1307,6 +1319,15 @@ std::vector<ToolDefinition> listTools() {
             false
         },
         {
+            "close_scene",
+            "Close an open scene tab; the scene stays in the project. Refused while a scene plays, for the last open tab, and for a scene with unsaved changes unless discard_changes is set.",
+            objectSchema({
+                {"scene_id", integerSchema("Scene id to close")},
+                {"discard_changes", boolSchema("Close without saving: the unsaved changes of the scene are lost, and a scene that was never saved is gone")}
+            }, {"scene_id"}),
+            false
+        },
+        {
             "regenerate_mesh_geometry",
             "Replace an entity's mesh with a generated primitive through MeshChangeCmd. Rejected for geometry rebuilt on load: a model file, sprite, tilemap, mesh polygon, or terrain. Every parameter not given falls back to its default rather than keeping the mesh's current value.",
             objectSchema({
@@ -1364,7 +1385,7 @@ std::vector<ToolDefinition> listTools() {
         },
         {
             "set_project_settings",
-            "Change project display, loading and web page settings; fields left out keep their value. The canvas is the game's coordinate space in points (2D scenes and UI are laid out on it) and scaling_mode fits it to the window: fitwidth, fitheight, expand (the whole canvas stays visible and the longer side shows more), letterbox (the whole canvas stays visible, with bars), crop, stretch, or native. The loading scene is shown by SceneManager while loadScene switches scenes. The web fields shape the page of a web export.",
+            "Change project display, loading, splash, icon, phone orientation, physics and web page settings; fields left out keep their value. The canvas is the game's coordinate space in points (2D scenes and UI are laid out on it) and scaling_mode fits it to the window: fitwidth, fitheight, expand (the whole canvas stays visible and the longer side shows more), letterbox (the whole canvas stays visible, with bars), crop, stretch, or native. The loading scene is shown by SceneManager while loadScene switches scenes. The web fields shape the page of a web export.",
             objectSchema({
                 {"canvas_width", integerSchema("Canvas width in points")},
                 {"canvas_height", integerSchema("Canvas height in points")},
@@ -1401,7 +1422,24 @@ std::vector<ToolDefinition> listTools() {
                 {"async_loading", boolSchema("Load files on worker threads, or over several frames on the Web without threads, while the loading scene is shown")},
                 {"web_resize_canvas", boolSchema("Web export: the canvas fills the browser window")},
                 {"web_hide_emscripten_ui", boolSchema("Web export: hide the Emscripten logo, status and console around the canvas")},
-                {"web_max_pixel_ratio", numberSchema("Web export: most pixels drawn per CSS pixel on phones and HiDPI screens, 1 or more. Lower costs less GPU time")}
+                {"web_max_pixel_ratio", numberSchema("Web export: most pixels drawn per CSS pixel on phones and HiDPI screens, 1 or more. Lower costs less GPU time")},
+                {"window_icon", stringSchema("Icon of the desktop window: project-relative path of an image, a square PNG. This and the other images: empty goes back to the default")},
+                {"web_favicon", stringSchema("Icon of the browser tab of a web export")},
+                {"macos_icon", stringSchema("Icon of the macOS app")},
+                {"ios_icon", stringSchema("Icon of the iOS app")},
+                {"android_icon", stringSchema("Launcher icon of the Android app")},
+                {"android_icon_foreground", stringSchema("Foreground of the adaptive icon of Android, with android_icon_background")},
+                {"android_icon_background", stringSchema("Background of the adaptive icon of Android")},
+                {"ios_orientation", stringSchema("any, portrait or landscape")},
+                {"android_orientation", stringSchema("unspecified, portrait, landscape, sensorPortrait, sensorLandscape or fullSensor")},
+                {"splash_enabled", boolSchema("Show a splash screen while the first scene loads, in Play and exports")},
+                {"splash_logo", stringSchema("Image of the splash screen, the Doriax logo when empty")},
+                {"splash_background", vector3Schema("Color behind the logo, sRGB from 0 to 1")},
+                {"splash_duration", numberSchema("Shortest time the splash stays, in seconds")},
+                {"compress_images", boolSchema("Export the PNG, BMP, TGA and PSD images as WebP under the names they have, for a smaller download")},
+                {"image_quality", integerSchema("Quality of compress_images, from 1 to 100. 100, the default, keeps every pixel; 85 is much smaller. The maps of materials and terrains that are no color, as normal and metallic ones, and the textures of shader parameters always keep every pixel")},
+                {"physics_2d", boolSchema("Compile the 2D physics into builds of the project. On by default; off makes a smaller export of a project without 2D bodies")},
+                {"physics_3d", boolSchema("Compile the 3D physics into builds of the project, the same way")}
             }),
             false
         },
@@ -1673,6 +1711,12 @@ std::vector<ToolDefinition> listTools() {
                 {"errors_only", boolSchema("When true, return only error/warning/build entries")}
             }),
             true
+        },
+        {
+            "clear_output_log",
+            "Clear the editor's Output window, so read_output_log returns only what comes after.",
+            objectSchema({}),
+            false
         }
     };
 
@@ -1685,8 +1729,8 @@ std::vector<ToolDefinition> listTools() {
         "control_play_mode", "load_child_scene_inline", "create_script", "update_script_file", "create_source_file",
         "set_project_script_dirs", "set_project_asset_dirs", "set_project_cxx_standard", "set_project_logic_language",
         "update_project_build_file", "set_standalone_bundle", "export_project", "set_export_shaders", "generate_shaders",
-        "write_shader_file", "edit_graph", "download_curated_asset", "open_scene", "select_scene", "save_project",
-        "set_project_settings", "create_project", "open_project", "undo_editor", "redo_editor"
+        "write_shader_file", "edit_graph", "download_curated_asset", "open_scene", "select_scene", "close_scene", "save_project",
+        "set_project_settings", "create_project", "open_project", "undo_editor", "redo_editor", "clear_output_log"
     };
     for (ToolDefinition& tool : definitions) {
         if (tool.readOnly || atOnce.count(tool.name)) tool.undo = "none";
@@ -1727,7 +1771,7 @@ bool hasAnyValueField(const Json& args) {
     static const char* keys[] = {
         "bool_value", "int_value", "number_value", "string_value",
         "vector2_value", "vector3_value", "vector4_value", "quat_value",
-        "texture_path", "font_paths", "entity_value", "points_value", "bursts_value", "gradient_value"
+        "texture_path", "font_paths", "entity_value", "points_value", "instances_value", "bursts_value", "gradient_value"
     };
     for (const char* key : keys) {
         if (args.contains(key)) return true;
@@ -2236,7 +2280,7 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
     if (name == "open_scene") {
         return hasString(arguments, "scene_path") ? ok() : fail("open_scene requires scene_path.");
     }
-    if (name == "select_scene" || name == "delete_scene") {
+    if (name == "select_scene" || name == "delete_scene" || name == "close_scene") {
         return hasSceneId(arguments, "scene_id") ? ok() : fail(name + " requires scene_id.");
     }
     if (name == "regenerate_mesh_geometry") {
@@ -2263,10 +2307,13 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
         if (arguments.contains("max_anisotropy") && (!arguments["max_anisotropy"].is_number_integer() || arguments["max_anisotropy"].get<int64_t>() < 1 || arguments["max_anisotropy"].get<int64_t>() > 16)) {
             return fail("set_project_settings max_anisotropy must be an integer from 1 to 16.");
         }
+        if (arguments.contains("image_quality") && (!arguments["image_quality"].is_number_integer() || arguments["image_quality"].get<int64_t>() < 1 || arguments["image_quality"].get<int64_t>() > 100)) {
+            return fail("set_project_settings image_quality must be an integer from 1 to 100.");
+        }
         if (arguments.contains("loading_scene_id") && (!arguments["loading_scene_id"].is_number_integer() || arguments["loading_scene_id"].get<int64_t>() < 0)) {
             return fail("set_project_settings loading_scene_id must be a scene id, or 0 for none.");
         }
-        for (const char* key : {"loading_delay", "loading_timeout"}) {
+        for (const char* key : {"loading_delay", "loading_timeout", "splash_duration"}) {
             if (arguments.contains(key) && (!arguments[key].is_number() || arguments[key].get<double>() < 0.0)) {
                 return fail(std::string("set_project_settings ") + key + " must be a non-negative number.");
             }
@@ -2274,7 +2321,7 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
         if (arguments.contains("web_max_pixel_ratio") && (!arguments["web_max_pixel_ratio"].is_number() || arguments["web_max_pixel_ratio"].get<double>() < 1.0)) {
             return fail("set_project_settings web_max_pixel_ratio must be a number of at least 1.");
         }
-        for (const char* key : {"vsync", "async_loading", "web_resize_canvas", "web_hide_emscripten_ui"}) {
+        for (const char* key : {"vsync", "async_loading", "web_resize_canvas", "web_hide_emscripten_ui", "physics_2d", "physics_3d", "splash_enabled", "compress_images"}) {
             if (arguments.contains(key) && !arguments[key].is_boolean()) {
                 return fail(std::string("set_project_settings ") + key + " must be a boolean.");
             }
@@ -2733,6 +2780,12 @@ std::string EditorActionRegistry::describe(const std::string& name, const Json& 
     }
     if (name == "select_scene") {
         return "Select scene " + std::to_string(arguments.value("scene_id", 0u));
+    }
+    if (name == "close_scene") {
+        return "Close scene " + std::to_string(arguments.value("scene_id", 0u));
+    }
+    if (name == "clear_output_log") {
+        return "Clear output log";
     }
     if (name == "regenerate_mesh_geometry") {
         return "Regenerate mesh geometry";
