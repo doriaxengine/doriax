@@ -2171,7 +2171,7 @@ void editor::App::show(){
     // sheets are undone with the project files
     const bool projectFocused = resourcesWindow->isFocused() || spriteSheetWindow->isFocused();
 
-    if (!popupOpen && !projectFocused && !codeEditor->isFocused() && !graphEditorWindow->isFocused() && !aiChatWindow->isFocused()){
+    if (hasSceneKeys()){
         uint32_t sceneId = project.getSelectedSceneId();
 
         // Update the Undo and Redo button logic:
@@ -3657,7 +3657,8 @@ editor::AiChatWindow* editor::App::getAiChatWindow() const{
 }
 
 bool editor::App::hasSceneKeys() const{
-    return lastFocusedWindow == LastFocusedWindow::AnySceneWindow
+    return !resourcesWindow->isFocused() && !spriteSheetWindow->isFocused() && !codeEditor->isFocused()
+        && !graphEditorWindow->isFocused() && !aiChatWindow->isFocused()
         && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 }
 
