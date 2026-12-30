@@ -621,7 +621,7 @@ namespace {
             if (!readMethod(node, method))
                 return false;
             const std::string& name = method.name;
-            bool valid = checkOwnName(node.id, "method", name, name == module || name == "getScene" || name == "getEntity" || LogicNodes::findHeader(name));
+            bool valid = checkOwnName(node.id, "method", name, name == module || name == "Entity" || name == "getScene" || name == "getEntity" || LogicNodes::findHeader(name));
             for (const auto& [type, param] : method.params)
                 valid &= checkOwnName(node.id, "input", param, isLocal(param) || tableName(param) != param);
             return valid;
@@ -932,7 +932,8 @@ namespace {
                     const std::string given = constant != node.inputs.end() ? constant->second.text : std::string();
                     if (graph.findLinkInto(node.id, name) || !isIdentifier(given))
                         error(node.id, type.name + " in C++ takes the name of a script written in it, not linked");
-                    text += given;
+                    // of the project, a method or an input can have its name
+                    text += "::" + given;
                     continue;
                 }
 
