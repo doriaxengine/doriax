@@ -7124,7 +7124,10 @@ private:
                 const bool digits = std::all_of(chosen.begin(), chosen.end(), [](unsigned char c) { return std::isdigit(c); });
                 node->settings[name] = digits ? GraphValue((float)std::atoi(chosen.c_str())) : GraphValue(chosen);
             } else {
+                const NamedPins before = {inputs, outputs, node->inputs, graph.links};
                 node->settings[name] = value;
+                if (GraphNodes::namesPins(name))
+                    GraphNodes::followPins(graph, *node, before);
             }
             return true;
         }

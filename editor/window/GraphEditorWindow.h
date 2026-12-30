@@ -4,7 +4,7 @@
 #pragma once
 
 #include "command/CommandHistory.h"
-#include "graph/Graph.h"
+#include "graph/GraphNodes.h"
 #include "logic/LogicGraphCompiler.h"
 #include "render/preview/ShaderPreviewRender.h"
 #include "shader/graph/ShaderGraphCompiler.h"
@@ -12,6 +12,7 @@
 
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <unordered_map>
@@ -68,6 +69,7 @@ namespace doriax::editor {
             int parameter = 0;                       // the one being edited
             std::string parameterName;               // its name while typed
             int inspected = 0;                       // what the side panel shows
+            std::map<int, NamedPins> named;          // by node, as typing began
         };
 
         Project* project;

@@ -1717,10 +1717,25 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
             std::string text = value.text;
             const bool set = setting.name == "body"
                 ? editTextMultiline(id, text, ImVec2(-FLT_MIN, Theme::dpi(140.0f)), ImGuiInputTextFlags_AllowTabInput)
-                : editText(id, text);
+                : editText(id, text, setting.name == "method" ? "addScore(float points)" : nullptr);
+            const bool namesPins = GraphNodes::namesPins(setting.name);
+            if (namesPins && ImGui::IsItemActivated()) {
+                const bool first = !instance.named.count(node->id);
+                NamedPins& pins = instance.named[node->id];
+                pins.links = document.links;
+                pins.constants = node->inputs;
+                // a text that names none leaves those of the last one
+                std::vector<NodePin> named, given;
+                if (GraphNodes::readPins(document, *node, named, given) || first) {
+                    pins.inputs = inputs;
+                    pins.outputs = outputs;
+                }
+            }
             if (set) {
                 node->settings[setting.name] = GraphValue(text);
                 changed = true;
+                if (namesPins)
+                    GraphNodes::followPins(document, *node, instance.named[node->id]);
             }
         }
         ImGui::PopID();
