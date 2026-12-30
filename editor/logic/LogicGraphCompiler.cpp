@@ -520,6 +520,10 @@ namespace {
             if (!LogicNodes::canLink(from, to) && (typed(link.fromNode) || typed(link.toNode)))
                 error(link.toNode, pin.label + " takes " + to + ", not " + from);
             if (LogicNodes::isEntityCast(from, to)) {
+                // a variable with no entity is a null pointer
+                const GraphParameter* variable = cpp && to == "Entity" ? linkedVariable(link) : nullptr;
+                if (variable)
+                    return "(" + member(variable->name) + " ? " + member(variable->name) + "->getEntity() : NULL_ENTITY)";
                 if (to == "Entity")
                     return read + (cpp ? ".getEntity()" : ".entity");
                 if (from == "Entity")
