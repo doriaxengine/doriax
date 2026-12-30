@@ -13,10 +13,10 @@ namespace doriax{
         bool loop = true;
 
         unsigned int framesTimeSize = 0;
-        HybridArray<int, MAX_SPRITE_FRAMES> framesTime;
+        HybridArray<int, MAX_SPRITE_ANIMATION_FRAMES> framesTime;
 
         unsigned int framesSize = 0;
-        HybridArray<int, MAX_SPRITE_FRAMES> frames;
+        HybridArray<int, MAX_SPRITE_ANIMATION_FRAMES> frames;
 
         int frameIndex = 0;
         int frameTimeIndex = 0;

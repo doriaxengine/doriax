@@ -7189,15 +7189,14 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
         maxValues.maxSpriteFrames = std::max(maxValues.maxSpriteFrames, pointsComponent.numFramesRect);
     }
 
-    // SpriteAnimationComponent.frames / framesTime are also HybridArray<int, MAX_SPRITE_FRAMES>.
+    // SpriteAnimationComponent.frames / framesTime are HybridArray<int, MAX_SPRITE_ANIMATION_FRAMES>.
     // Their counts are independent of (and can exceed) a sprite's numFramesRect (e.g. a ping-pong
     // sequence reuses frame indices), and the generated component code writes them with unchecked
-    // operator[], so they must factor into MAX_SPRITE_FRAMES too.
+    // operator[].
     auto spriteAnims = registry->getComponentArray<SpriteAnimationComponent>();
     for (size_t i = 0; i < spriteAnims->size(); ++i) {
         const SpriteAnimationComponent& spriteAnim = spriteAnims->getComponentFromIndex(i);
-        maxValues.maxSpriteFrames = std::max(maxValues.maxSpriteFrames, spriteAnim.framesSize);
-        maxValues.maxSpriteFrames = std::max(maxValues.maxSpriteFrames, spriteAnim.framesTimeSize);
+        maxValues.maxSpriteAnimationFrames = std::max({maxValues.maxSpriteAnimationFrames, spriteAnim.framesSize, spriteAnim.framesTimeSize});
     }
 
     auto tilemaps = registry->getComponentArray<TilemapComponent>();

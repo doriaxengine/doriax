@@ -90,6 +90,11 @@
 #define MAX_SPRITE_FRAMES 32
 #endif
 
+// played by one animation, which can repeat them
+#ifndef MAX_SPRITE_ANIMATION_FRAMES
+#define MAX_SPRITE_ANIMATION_FRAMES MAX_SPRITE_FRAMES
+#endif
+
 // main font of a text plus its fallbacks
 #ifndef MAX_TEXT_FONTS
 #define MAX_TEXT_FONTS 4

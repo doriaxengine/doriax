@@ -56,8 +56,8 @@ void SpriteAnimation::setAnimation(int startFrame, int endFrame, int interval, b
         long long count = (long long)endFrame - startFrame + 1;
         // a fixed size array keeps its first frames, without building the rest
         if (!decltype(SpriteAnimationComponent::frames)::validIndex((int)(count - 1))){
-            Log::warn("Sprite animation frames truncated from %lld to %d", count, MAX_SPRITE_FRAMES);
-            count = MAX_SPRITE_FRAMES;
+            Log::warn("Sprite animation frames truncated from %lld to %d", count, MAX_SPRITE_ANIMATION_FRAMES);
+            count = MAX_SPRITE_ANIMATION_FRAMES;
         }
 
         for (long long i = 0; i < count; i++){

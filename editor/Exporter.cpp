@@ -3805,6 +3805,7 @@ std::vector<std::pair<std::string, unsigned int>> editor::Exporter::getSceneMaxV
         agg.maxTilemapFrames    = std::max(agg.maxTilemapFrames, values.maxTilemapFrames);
         agg.maxExternalBuffers  = std::max(agg.maxExternalBuffers, values.maxExternalBuffers);
         agg.maxSpriteFrames     = std::max(agg.maxSpriteFrames, values.maxSpriteFrames);
+        agg.maxSpriteAnimationFrames = std::max(agg.maxSpriteAnimationFrames, values.maxSpriteAnimationFrames);
         agg.maxContainerBoxes     = std::max(agg.maxContainerBoxes, values.maxContainerBoxes);
         agg.maxBones            = std::max(agg.maxBones, values.maxBones);
         agg.maxShapes2D         = std::max(agg.maxShapes2D, values.maxShapes2D);
@@ -3835,6 +3836,8 @@ std::vector<std::pair<std::string, unsigned int>> editor::Exporter::getSceneMaxV
         {"MAX_TILEMAP_TILES", capacity(agg.maxTilemapTiles, MAX_TILEMAP_TILES)},
         {"MAX_TILEMAP_FRAMES", capacity(agg.maxTilemapFrames, MAX_TILEMAP_FRAMES)},
         {"MAX_SPRITE_FRAMES", capacity(agg.maxSpriteFrames, MAX_SPRITE_FRAMES)},
+        // an animation can play every frame of a sprite
+        {"MAX_SPRITE_ANIMATION_FRAMES", capacity(std::max(agg.maxSpriteAnimationFrames, agg.maxSpriteFrames), MAX_SPRITE_FRAMES)},
         {"MAX_CONTAINER_BOXES", capacity(agg.maxContainerBoxes, MAX_CONTAINER_BOXES)},
         {"MAX_EXTERNAL_BUFFERS", capacity(agg.maxExternalBuffers, MAX_EXTERNAL_BUFFERS)},
         {"MAX_BONES", capacity(agg.maxBones, MAX_BONES)},
