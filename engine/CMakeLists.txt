@@ -834,6 +834,7 @@ endif()
 include_directories(SYSTEM libs/harfbuzz)
 include_directories(SYSTEM libs/sheenbidi/Headers)
 include_directories(SYSTEM libs/meshoptimizer)
+include_directories(SYSTEM libs/webp/src)
 
 # On Vulkan, SokolTexture.cpp owns SOKOL_IMPL so its image-view adapter
 # also runs in standalone builds. Do not link a second copy from libsokol.
@@ -859,6 +860,7 @@ endforeach()
 add_subdirectory(libs/harfbuzz)
 add_subdirectory(libs/sheenbidi)
 add_subdirectory(libs/meshoptimizer)
+add_subdirectory(libs/webp)
 
 # Set again here because standalone builds skip the root CMakeLists
 if(MSVC)
@@ -870,7 +872,7 @@ endif()
 
 foreach(lib IN ITEMS
     sokol lua stb soloud tinyobjloader tinygltf tinyxml2
-    harfbuzz sheenbidi meshoptimizer ${DORIAX_PHYSICS_LIBS})
+    harfbuzz sheenbidi meshoptimizer webp ${DORIAX_PHYSICS_LIBS})
     get_target_property(lib_type ${lib} TYPE)
     if(NOT lib_type STREQUAL "INTERFACE_LIBRARY")
         target_compile_options(${lib} PRIVATE ${EXTERNAL_WARNING_FLAG})
@@ -1143,7 +1145,7 @@ target_link_libraries(
 
     PUBLIC
 
-    sokol lua stb tinyobjloader tinygltf tinyxml2 soloud harfbuzz sheenbidi meshoptimizer
+    sokol lua stb tinyobjloader tinygltf tinyxml2 soloud harfbuzz sheenbidi meshoptimizer webp
     ${DORIAX_PHYSICS_LIBS}
 )
 
