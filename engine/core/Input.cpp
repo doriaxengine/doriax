@@ -28,7 +28,8 @@ std::vector<Gamepad> Input::gamepads;
 bool Input::mousedEntered;
 int Input::modifiers;
 std::map<std::string, Input::InputAction> Input::actions;
-std::map<std::tuple<Input::InputSource, int, int>, float> Input::actionInputs;
+std::map<std::tuple<Input::InputSource, int, int>, Input::ActionInput> Input::actionInputs;
+unsigned int Input::actionPresses = 0;
 
 // asked for with no action of the name, told once
 static std::set<std::string> missingActions;
@@ -363,9 +364,12 @@ void Input::setActionInput(InputSource source, int gamepad, int code, float valu
     }
 
     const auto input = std::make_tuple(source, gamepad, code);
-    if (value != 0.0f)
-        actionInputs[input] = value;
-    else if (actionInputs.erase(input) == 0)
+    if (value != 0.0f){
+        auto [held, pressed] = actionInputs.try_emplace(input);
+        held->second.value = value;
+        if (pressed)
+            held->second.press = ++actionPresses;
+    }else if (actionInputs.erase(input) == 0)
         return;
 
     updateActions();
@@ -384,16 +388,14 @@ void Input::releaseActionInputs(std::initializer_list<InputSource> sources, int 
 void Input::updateActions(){
     for (auto& [name, action] : actions){
         float value = action.scriptValue;
-        for (ActionBinding& binding : action.bindings){
+        for (const ActionBinding& binding : action.bindings){
             // of several gamepads, the one that gives the most
             float strongest = 0.0f;
             for (const auto& [input, given] : actionInputs){
-                if (std::get<0>(input) == binding.source && std::get<2>(input) == binding.code && std::abs(given) > std::abs(strongest))
-                    strongest = given;
+                if (std::get<0>(input) == binding.source && std::get<2>(input) == binding.code && given.press > binding.since && std::abs(given.value) > std::abs(strongest))
+                    strongest = given.value;
             }
-            binding.waiting = binding.waiting && strongest != 0.0f;
-            if (!binding.waiting)
-                value += strongest * binding.scale;
+            value += strongest * binding.scale;
         }
         action.value = std::clamp(value, -1.0f, 1.0f);
 
@@ -404,7 +406,7 @@ void Input::updateActions(){
 }
 
 void Input::tellActions(){
-    // what a handler changes is told in the next frame
+    // what a handler changes is told after, by the next frame
     static bool telling = false;
     if (telling)
         return;
@@ -445,7 +447,7 @@ void Input::setActionBindings(const std::string& action, const std::vector<std::
         const std::vector<InputName>& names = getNames();
         auto it = std::find_if(names.begin(), names.end(), [&](const InputName& item){ return name == item.name; });
         if (it != names.end())
-            bound.bindings.push_back({it->source, it->code, opposite ? -1.0f : 1.0f, true});
+            bound.bindings.push_back({it->source, it->code, opposite ? -1.0f : 1.0f, actionPresses});
         else
             Log::error("Input action %s: there is no input %s", action.c_str(), input.c_str());
     }

@@ -231,7 +231,7 @@ namespace doriax {
             InputSource source;
             int code;
             float scale;
-            bool waiting; // held as it was bound, counts from the next press
+            unsigned int since; // one held as it was bound counts from its next press
         };
 
         struct InputAction{
@@ -242,9 +242,15 @@ namespace doriax {
             bool told = false; // what the events said last
         };
 
+        struct ActionInput{
+            float value;
+            unsigned int press; // its number among all presses
+        };
+
         static std::map<std::string, InputAction> actions;
         // what gameplay holds, by source, gamepad and code
-        static std::map<std::tuple<InputSource, int, int>, float> actionInputs;
+        static std::map<std::tuple<InputSource, int, int>, ActionInput> actionInputs;
+        static unsigned int actionPresses;
 
         static const std::vector<InputName>& getNames();
         static std::string getName(InputSource source, int code);
