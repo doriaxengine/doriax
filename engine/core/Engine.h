@@ -350,6 +350,7 @@ namespace doriax {
         static std::vector<Scene*> getScenesSnapshot();
         // releases what the finger holds in the UI, without a click
         static void cancelUIPointer(int pointer);
+        static void releaseMouseTouch(int pointer);
         static bool ensureCompositeFramebuffer();
         static void beginCompositeFramebuffer();
         static void endCompositeFramebuffer();

@@ -90,6 +90,7 @@ int Engine::vulkanUploadBudgetMiB = Engine::defaultVulkanUploadBudgetMiB;
 
 bool Engine::callMouseInTouchEvent = false;
 bool Engine::callTouchInMouseEvent = false;
+static std::set<int> mouseTouches; // the fingers that hold the mouse button
 bool Engine::useDegrees = true;
 bool Engine::allowEventsOutCanvas = false;
 bool Engine::ignoreEventsHandledByUI = true;
@@ -1693,6 +1694,7 @@ void Engine::systemTouchStart(int pointer, float x, float y){
         if (SceneManager::hasSplashScreen()){
             // polled state only, the game gets no events under the splash
             if (callMouseInTouchEvent){
+                mouseTouches.insert(pointer);
                 Input::addMousePressed(D_MOUSE_BUTTON_1);
                 Input::setMousePosition(x, y);
             }
@@ -1711,6 +1713,7 @@ void Engine::systemTouchStart(int pointer, float x, float y){
             //-----------------
             if (Engine::isCallMouseInTouchEvent()){
                 //-----------------
+                mouseTouches.insert(pointer);
                 Input::addMousePressed(D_MOUSE_BUTTON_1);
                 Input::setMousePosition(x, y);
                 Input::setActionInput(Input::InputSource::MOUSE_BUTTON, 0, D_MOUSE_BUTTON_1, 1.0f);
@@ -1730,10 +1733,8 @@ void Engine::systemTouchEnd(int pointer, float x, float y){
         //-----------------
         Input::removeTouch(pointer);
         if (SceneManager::hasSplashScreen()){
-            if (callMouseInTouchEvent){
-                Input::releaseMousePressed(D_MOUSE_BUTTON_1);
-                Input::setMousePosition(x, y);
-            }
+            releaseMouseTouch(pointer);
+            if (callMouseInTouchEvent) Input::setMousePosition(x, y);
             return;
         }
 
@@ -1756,12 +1757,14 @@ void Engine::systemTouchEnd(int pointer, float x, float y){
             if (Engine::isCallMouseInTouchEvent()){
                 //-----------------
                 Input::setMousePosition(x, y);
-                Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+                releaseMouseTouch(pointer);
                 Engine::onMouseUp.call(D_MOUSE_BUTTON_1, x, y, 0);
                 //-----------------
             }
         }
         uiEventReceived = false;
+        // one that the UI took is up too
+        releaseMouseTouch(pointer);
     }
 }
 
@@ -1801,16 +1804,21 @@ void Engine::cancelUIPointer(int pointer){
     }
 }
 
+void Engine::releaseMouseTouch(int pointer){
+    if (mouseTouches.erase(pointer) > 0 && mouseTouches.empty())
+        Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+}
+
 void Engine::systemTouchCancel(){
     //-----------------
     if (SceneManager::hasSplashScreen()){
-        if (callMouseInTouchEvent && !Input::touches.empty()) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+        while (!mouseTouches.empty()) releaseMouseTouch(*mouseTouches.begin());
         Input::clearTouches();
         return;
     }
     std::vector<Touch> cancelled = Input::getTouches();
     Input::clearTouches();
-    if (callMouseInTouchEvent && !cancelled.empty()) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+    while (!mouseTouches.empty()) releaseMouseTouch(*mouseTouches.begin());
     for (const Touch& touch : cancelled){
         cancelUIPointer(touch.pointer);
         Engine::onTouchCancel.call(touch.pointer, touch.position.x, touch.position.y);
@@ -1823,7 +1831,7 @@ void Engine::systemTouchCancel(int pointer){
     if (SceneManager::hasSplashScreen()){
         if (Input::rawTouchIndex(pointer) == size_t(-1)) return;
         Input::removeTouch(pointer);
-        if (callMouseInTouchEvent && Input::touches.empty()) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+        releaseMouseTouch(pointer);
         return;
     }
     size_t index = Input::findTouchIndex(pointer);
@@ -1834,7 +1842,7 @@ void Engine::systemTouchCancel(int pointer){
     }
     Vector2 pos = Input::getTouchPosition(pointer);
     Input::removeTouch(pointer);
-    if (callMouseInTouchEvent && Input::numTouches() == 0) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+    releaseMouseTouch(pointer);
     cancelUIPointer(pointer);
     Engine::onTouchCancel.call(pointer, pos.x, pos.y);
 }
