@@ -182,21 +182,22 @@ namespace {
         return it != symbols.end() ? &it->second : nullptr;
     }
 
-    // the event that runs a node, the first found of several
-    const editor::GraphNode* findEvent(const editor::GraphDocument& graph, const editor::GraphNode& node) {
+    // the events that run a node, by id
+    std::set<int> findEvents(const editor::GraphDocument& graph, const editor::GraphNode& node) {
+        std::set<int> events;
         std::vector<int> found = {node.id};
         for (size_t i = 0; i < found.size(); i++) {
             const editor::GraphNode* at = graph.findNode(found[i]);
             const editor::LogicNodeType* type = at ? editor::LogicNodes::get().find(at->type) : nullptr;
             if (type && type->flow == editor::LogicFlow::EVENT)
-                return at;
+                events.insert(at->id);
             for (const editor::GraphLink& link : graph.links) {
                 const editor::NodePin* pin = type && link.toNode == at->id ? type->findInput(link.toPin) : nullptr;
                 if (pin && pin->kind == editor::PinKind::EXECUTION && std::find(found.begin(), found.end(), link.fromNode) == found.end())
                     found.push_back(link.fromNode);
             }
         }
-        return nullptr;
+        return events;
     }
 
 }
@@ -444,11 +445,16 @@ bool editor::LogicNodes::getPins(const GraphDocument& graph, const GraphNode& no
             (event ? outputs : inputs).push_back(in(name.c_str(), getTitle(name).c_str(), getMethodPinType(paramType)));
     } else if (type.flow == LogicFlow::RETURN) {
         // takes any value until an event leads to it
-        const GraphNode* event = findEvent(graph, node);
-        if (!event)
+        const std::set<int> events = findEvents(graph, node);
+        if (events.empty())
             inputs.back().type = "any";
-        else if (event->type == "event/method" && getMethod(*event, method) && !method.result.empty())
+        for (int id : events) {
+            const GraphNode* event = graph.findNode(id);
+            if (event->type != "event/method" || !getMethod(*event, method) || method.result.empty() || method.result == "bool")
+                continue;
             inputs.back() = in("value", "Result", getMethodPinType(method.result));
+            break;
+        }
     } else if (type.event >= 0) {
         // A and B of its own contacts
         auto setting = node.settings.find("bodies");
