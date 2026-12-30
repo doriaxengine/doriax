@@ -376,9 +376,6 @@ void Input::setActionInput(InputSource source, int gamepad, int code, float valu
 }
 
 void Input::updateActions(){
-    // told after, a handler can change the actions
-    std::vector<std::pair<std::string, bool>> changed;
-
     for (auto& [name, action] : actions){
         float value = action.scriptValue;
         for (ActionBinding& binding : action.bindings){
@@ -394,23 +391,41 @@ void Input::updateActions(){
         }
         action.value = std::clamp(value, -1.0f, 1.0f);
 
-        const bool pressed = action.value > (action.pressed ? ACTION_RELEASE : ACTION_PRESS);
-        if (pressed != action.pressed){
-            action.pressed = pressed;
-            changed.push_back({name, pressed});
-        }
+        action.pressed = action.value > (action.pressed ? ACTION_RELEASE : ACTION_PRESS);
     }
 
-    for (const auto& [name, pressed] : changed){
+    tellActions();
+}
+
+void Input::tellActions(){
+    // what a handler changes is told in the next frame
+    static bool telling = false;
+    if (telling)
+        return;
+
+    std::vector<std::string> changed;
+    for (const auto& [name, action] : actions){
+        if (action.pressed != action.told)
+            changed.push_back(name);
+    }
+
+    // cleared by the destructor, a C++ handler can throw
+    struct Telling {
+        Telling() { telling = true; }
+        ~Telling() { telling = false; }
+    } scope;
+
+    for (const std::string& name : changed){
         // the handler of another one can have changed it again
         auto it = actions.find(name);
-        if (it == actions.end() || it->second.pressed != pressed)
+        if (it == actions.end() || it->second.pressed == it->second.told)
             continue;
 
-        if (pressed)
-            Engine::onActionDown.call(name);
-        else
-            Engine::onActionUp.call(name);
+        auto& event = it->second.pressed ? Engine::onActionDown : Engine::onActionUp;
+        if (event.isEnabled()){
+            it->second.told = it->second.pressed;
+            event.call(name);
+        }
     }
 }
 

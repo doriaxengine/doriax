@@ -1409,6 +1409,9 @@ void Engine::runFrame(bool draw){
         // what the peers sent since the last frame
         Network::update();
 
+        // the actions changed by a handler, or while the events were paused
+        Input::tellActions();
+
         // a transition requested during the last frame; one requested by its factory waits again
         if (!starting) SceneManager::applyPendingLoad();
 

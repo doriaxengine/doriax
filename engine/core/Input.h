@@ -239,6 +239,7 @@ namespace doriax {
             float scriptValue = 0.0f;
             float value = 0.0f;
             bool pressed = false;
+            bool told = false; // what the events said last
         };
 
         static std::map<std::string, InputAction> actions;
@@ -251,6 +252,7 @@ namespace doriax {
         // a press the UI took is not sent, a release always is
         static void setActionInput(InputSource source, int gamepad, int code, float value);
         static void updateActions();
+        static void tellActions();
 
         static void addKeyPressed(int key);
         static void releaseKeyPressed(int key);
