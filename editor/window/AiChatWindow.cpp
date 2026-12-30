@@ -981,6 +981,7 @@ void AiChatWindow::show() {
     update();
 
     if (!windowOpen) {
+        windowFocused = false;
         isWindowVisible = false;
         return;
     }
