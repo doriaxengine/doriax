@@ -16056,6 +16056,8 @@ void editor::Project::pause(uint32_t sceneId) {
         if (sceneProject->playState == ScenePlayState::PLAYING) {
             // first, as a fault in these calls pauses again
             sceneProject->playState = ScenePlayState::PAUSED;
+            // held keys are let go while scripts still hear it
+            Engine::systemFocusLost();
             Engine::onPause.call();
             NativePlugin::pausePlugins();
 

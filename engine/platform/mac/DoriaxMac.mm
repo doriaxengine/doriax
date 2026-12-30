@@ -247,6 +247,7 @@ namespace {
 - (void)applicationDidResignActive:(NSNotification*)notification {
     (void)notification;
     WindowMac::setCursorCaptured(false, false);
+    Engine::systemFocusLost();
 }
 
 - (void)applicationDidBecomeActive:(NSNotification*)notification {

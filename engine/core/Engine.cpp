@@ -2186,6 +2186,8 @@ bool Engine::releaseSubmit(int gamepad, int button, bool click){
 
 bool Engine::systemKeyDown(int key, bool repeat, int mods){
     //-----------------
+    // still held when the focus comes back, it is pressed again
+    repeat = repeat && Input::keyPressed[key];
     Input::addKeyPressed(key);
     if (mods != 0)
         Input::setModifiers(mods);
@@ -2239,6 +2241,18 @@ void Engine::systemKeyUp(int key, bool repeat, int mods){
         Engine::onKeyUp.call(key, repeat, mods);
     uiEventReceived = false;
     //-----------------
+}
+
+void Engine::systemFocusLost(){
+    const std::map<int, bool> keys = Input::keyPressed;
+    for (const auto& [key, pressed] : keys){
+        if (!pressed)
+            continue;
+        // a button of the UI gets no click from it
+        if (releaseSubmit(UI_KEYBOARD, key, false))
+            navigationSources.insert({UI_KEYBOARD, key});
+        systemKeyUp(key, false, 0);
+    }
 }
 
 void Engine::systemCharInput(wchar_t codepoint){

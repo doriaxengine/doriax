@@ -146,6 +146,9 @@ LRESULT CALLBACK windowProc(HWND handle, UINT message,
             break;
         case WM_KILLFOCUS:
             WindowWin::handleFocusLost();
+            // comes from the end of the window too, with no engine left
+            if (!shouldClose)
+                Engine::systemFocusLost();
             break;
         case WM_SETCURSOR:
             if (LOWORD(lParam) == HTCLIENT && WindowWin::isCursorHidden()) {

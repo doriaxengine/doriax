@@ -545,6 +545,8 @@ namespace doriax {
         // true when a text of the UI took it
         static bool systemKeyDown(int key, bool repeat, int mods);
         static void systemKeyUp(int key, bool repeat, int mods);
+        // held keys are let go, the window won't be told when they are
+        static void systemFocusLost();
 
         static void systemCharInput(wchar_t codepoint);
         // a virtual keyboard changes a text of its own: types the difference,

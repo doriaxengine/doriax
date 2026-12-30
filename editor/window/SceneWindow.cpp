@@ -89,7 +89,7 @@ bool editor::SceneWindow::isFocused() const {
 }
 
 void editor::SceneWindow::resetProjectState() {
-    releasePlayKeys(0);
+    releasePlayKeys();
     releasePlayMouseButtons(0);
     for (const auto& entry : lookActive) {
         // Only one look can be active, and endLook only rewrites keys that exist
@@ -121,7 +121,7 @@ void editor::SceneWindow::resetProjectState() {
 
 void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
     if (sceneId == playKeysSceneId) {
-        releasePlayKeys(0);
+        releasePlayKeys();
     }
     if (sceneId == playMouseSceneId) {
         releasePlayMouseButtons(0);
@@ -1119,20 +1119,17 @@ void editor::SceneWindow::forwardPlayKeyboardInput(ImGuiIO& io, int mods){
                 Engine::systemCharInput(charInput);
             }
             Engine::systemKeyDown(engineKey, false, mods);
-            playPressedKeys.insert(engineKey);
         }else if (allowRepeat && ImGui::IsKeyPressed(imguiKey, true)){
             if (charInput != 0){
                 Engine::systemCharInput(charInput);
             }
             Engine::systemKeyDown(engineKey, true, mods);
-            playPressedKeys.insert(engineKey);
         }
     };
 
     auto forwardKeyRelease = [&](ImGuiKey imguiKey, int engineKey){
         if (ImGui::IsKeyReleased(imguiKey)){
             Engine::systemKeyUp(engineKey, false, mods);
-            playPressedKeys.erase(engineKey);
         }
     };
 
@@ -1208,11 +1205,8 @@ void editor::SceneWindow::forwardPlayKeyboardInput(ImGuiIO& io, int mods){
     forwardKey(ImGuiKey_KeypadEqual, D_KEY_KP_EQUAL);
 }
 
-void editor::SceneWindow::releasePlayKeys(int mods){
-    for (int key : playPressedKeys){
-        Engine::systemKeyUp(key, false, mods);
-    }
-    playPressedKeys.clear();
+void editor::SceneWindow::releasePlayKeys(){
+    Engine::systemFocusLost();
     playKeysSceneId = NULL_PROJECT_SCENE;
 }
 
@@ -1425,7 +1419,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             }
             forwardPlayKeyboardInput(io, mods);
         } else if (playKeysSceneId == sceneProject->id) {
-            releasePlayKeys(mods);
+            releasePlayKeys();
         }
 
         // Keeps the editor camera off while the game owns the mouse
@@ -1434,7 +1428,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         }
     } else {
         // Play stopped, paused or detached with input still held
-        if (playKeysSceneId == sceneProject->id) releasePlayKeys(mods);
+        if (playKeysSceneId == sceneProject->id) releasePlayKeys();
         if (playMouseSceneId == sceneProject->id) releasePlayMouseButtons(mods);
         if (playMouseInsideId == sceneProject->id) {
             playMouseInsideId = NULL_PROJECT_SCENE;
@@ -3389,7 +3383,7 @@ void editor::SceneWindow::show() {
 
     // a hidden tab or a stopping scene no longer gets its input
     if (!playKeysClaimed && playKeysSceneId != NULL_PROJECT_SCENE) {
-        releasePlayKeys(0);
+        releasePlayKeys();
     }
     if (!playMouseClaimed && !playPressedMouseButtons.empty()) {
         releasePlayMouseButtons(0);

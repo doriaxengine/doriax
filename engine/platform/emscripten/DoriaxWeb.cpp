@@ -345,6 +345,8 @@ int DoriaxWeb::init(int argc, char **argv){
     EMSCRIPTEN_RESULT ret = emscripten_set_keypress_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, key_callback);
     ret = emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, key_callback);
     ret = emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, key_callback);
+    // a capture would hear the fields of the page too
+    ret = emscripten_set_blur_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, false, blur_callback);
     EM_ASM({
         Module.doriaxPaste = function(e) {
             // the field of the keyboard gets the text itself
@@ -435,6 +437,7 @@ void DoriaxWeb::unregisterCallbacks(){
     emscripten_set_keypress_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
     emscripten_set_keydown_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
     emscripten_set_keyup_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, true, NULL);
+    emscripten_set_blur_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, 0, false, NULL);
     EM_ASM({
         window.removeEventListener('paste', Module.doriaxPaste);
         if (Module.doriaxKeyboard) Module.doriaxKeyboard.remove();
@@ -865,6 +868,11 @@ EM_BOOL DoriaxWeb::key_callback(int eventType, const EmscriptenKeyboardEvent *e,
         }
     }
 
+    return 0;
+}
+
+EM_BOOL DoriaxWeb::blur_callback(int eventType, const EmscriptenFocusEvent *e, void *userData) {
+    doriax::Engine::systemFocusLost();
     return 0;
 }
 

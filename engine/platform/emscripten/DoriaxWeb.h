@@ -45,6 +45,7 @@ private:
     static GamepadState gamepads[DORIAX_WEB_MAX_GAMEPADS];
 
     static EM_BOOL key_callback(int eventType, const EmscriptenKeyboardEvent *e, void *userData);
+    static EM_BOOL blur_callback(int eventType, const EmscriptenFocusEvent *e, void *userData);
     static EM_BOOL mouse_callback(int eventType, const EmscriptenMouseEvent *e, void *userData);
     static EM_BOOL wheel_callback(int eventType, const EmscriptenWheelEvent *e, void *userData);
     static EM_BOOL touch_callback(int emsc_type, const EmscriptenTouchEvent* emsc_event, void* user_data);
