@@ -17,6 +17,7 @@
 #include "stb_rect_pack.h"
 
 #include <algorithm>
+#include <set>
 #include <cctype>
 #include <cstring>
 #include <fstream>
@@ -399,10 +400,18 @@ const SheetFrame* PackedSheet::findFrame(const std::string& name) const {
     return nullptr;
 }
 
-std::vector<SpriteFrameData> PackedSheet::getSpriteFrames() const {
+std::vector<SpriteFrameData> PackedSheet::getSpriteFrames(const std::vector<SpriteFrameData>& before) const {
     std::vector<SpriteFrameData> spriteFrames;
+    std::set<std::string> names;
+    for (const SpriteFrameData& old : before) {
+        const SheetFrame* frame = findFrame(old.name);
+        spriteFrames.push_back(frame ? SpriteFrameData{frame->name, frame->rect, frame->region} : SpriteFrameData{old.name, Rect(0, 0, 0, 0), Rect()});
+        names.insert(old.name);
+    }
     for (const SheetFrame& frame : frames) {
-        spriteFrames.push_back({frame.name, frame.rect, frame.region});
+        if (!names.count(frame.name)) {
+            spriteFrames.push_back({frame.name, frame.rect, frame.region});
+        }
     }
     return spriteFrames;
 }

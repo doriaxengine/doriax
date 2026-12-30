@@ -4580,17 +4580,40 @@ ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
     }
 
     const std::string imagePath = SpriteSheet::getImagePath(sheetPath);
+    const std::string state = lower(optionalString(arguments, "button_state"));
+    if (isSprite && !state.empty()) return failResult("button_state is of a button, not of a sprite.");
     if (!isSprite) {
         if (frames.empty()) return failResult("The sheet has no frames.");
+        if (!state.empty()) {
+            const std::vector<ProjectUtils::UIFrame> stateFrames = ProjectUtils::getUIFrames(sceneProject->scene, entity);
+            const auto found = std::find_if(stateFrames.begin(), stateFrames.end(), [&](const auto& frame) { return lower(frame.property) == "frame" + state; });
+            if (found == stateFrames.end()) return failResult("button_state is hovered, pressed or disabled, of a button.");
+            auto* stateCmd = new MultiPropertyCmd();
+            if (found->sheetPath != sheetPath) {
+                stateCmd->addPropertyCmd<Texture>(project, sceneId, entity, found->component,
+                    "texture" + found->property.substr(std::string("frame").size()), ProjectUtils::edgeClampedTexture(imagePath));
+            }
+            ProjectUtils::addUIFrameCmds(project, sceneId, entity, found->component, found->property, frames[0], stateCmd);
+            editor::Command::seal(stateCmd);
+            CommandHandle::get(sceneId)->addCommand(stateCmd);
+            return okResult("The button shows " + frames[0]->name + " while " + state + ".", Json{{"width", frames[0]->width}, {"height", frames[0]->height}});
+        }
         const auto [component, propertyName] = ProjectUtils::getShownTexture(sceneProject->scene, entity);
         auto* imageCmd = new MultiPropertyCmd();
-        imageCmd->addPropertyCmd<Texture>(project, sceneId, entity, component, propertyName, ProjectUtils::edgeClampedTexture(imagePath));
-        ProjectUtils::addImageFrameCmds(project, sceneId, entity, frames[0], imageCmd);
-        imageCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneId, entity, ComponentType::ImageComponent, "frames",
-            frames.size() > 1 ? packed->getSpriteFrames() : std::vector<SpriteFrameData>());
+        ProjectUtils::addTextureCmds(project, sceneId, entity, component, propertyName, ProjectUtils::edgeClampedTexture(imagePath), imageCmd);
+        ProjectUtils::addUIFrameCmds(project, sceneId, entity, ComponentType::ImageComponent, "frame", frames[0], imageCmd);
+        // its animations count the ones it has
+        const std::vector<SpriteFrameData>& held = sceneProject->scene->getComponent<ImageComponent>(entity).frames;
+        const bool sameSheet = ProjectUtils::getShownSheet(sceneProject->scene, entity) == sheetPath;
+        if (frames.size() > 1 || !held.empty()) {
+            imageCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneId, entity, ComponentType::ImageComponent, "frames",
+                packed->getSpriteFrames(sameSheet ? held : std::vector<SpriteFrameData>()));
+        }
         editor::Command::seal(imageCmd);
         CommandHandle::get(sceneId)->addCommand(imageCmd);
-        return okResult("The image shows " + frames[0]->name + ".", Json{{"width", frames[0]->width}, {"height", frames[0]->height}});
+        Json list = Json::array();
+        for (const SpriteFrameData& frame : sceneProject->scene->getComponent<ImageComponent>(entity).frames) list.push_back(frame.name);
+        return okResult("The image shows " + frames[0]->name + ".", Json{{"width", frames[0]->width}, {"height", frames[0]->height}, {"frames", list}});
     }
     const std::string textureProperty = "submeshes[0].material.baseColorTexture";
     const bool newTexture = mesh->submeshes[0].material.baseColorTexture.getPath() != imagePath;

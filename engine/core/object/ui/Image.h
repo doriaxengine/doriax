@@ -5,10 +5,15 @@
 #define IMAGE_H
 
 #include "UILayout.h"
+#include "action/SpriteAnimation.h"
+
+#include <memory>
 
 namespace doriax{
     class DORIAX_API Image: public UILayout{
     private:
+        std::shared_ptr<SpriteAnimation> animation;
+
         void applyFrame(const SpriteFrameData& frame);
 
     public:
@@ -62,7 +67,19 @@ namespace doriax{
         void addFrame(const std::string& name, float x, float y, float width, float height);
         void removeFrame(const std::string& name);
 
+        void setFrame(int id);
         void setFrame(const std::string& name);
+
+        // the frames in the order they were added, the times in ms
+        void startAnimation(std::vector<int> frames, std::vector<int> framesTime, bool loop);
+        // {0, 1}, {100} would be a name
+        void startAnimation(std::initializer_list<int> frames, std::initializer_list<int> framesTime, bool loop);
+        void startAnimation(int startFrame, int endFrame, int interval, bool loop);
+        // the frames with the text in their names
+        void startAnimation(const std::string& name, int interval, bool loop);
+        void pauseAnimation();
+        void resumeAnimation();
+        void stopAnimation();
 
         void setColor(Vector4 color);
         void setColor(const float red, const float green, const float blue, const float alpha);

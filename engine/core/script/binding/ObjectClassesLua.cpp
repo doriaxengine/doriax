@@ -1335,7 +1335,16 @@ void LuaBinding::registerObjectClasses(lua_State *L){
             luabridge::overload<const std::string&, Rect, Rect>(&Image::addFrame),
             luabridge::overload<const std::string&, float, float, float, float>(&Image::addFrame))
         .addFunction("removeFrame", &Image::removeFrame)
-        .addFunction("setFrame", &Image::setFrame)
+        .addFunction("setFrame", 
+            luabridge::overload<int>(&Image::setFrame),
+            luabridge::overload<const std::string&>(&Image::setFrame))
+        .addFunction("startAnimation", 
+            luabridge::overload<std::vector<int>, std::vector<int>, bool>(&Image::startAnimation),
+            luabridge::overload<int, int, int, bool>(&Image::startAnimation),
+            luabridge::overload<const std::string&, int, bool>(&Image::startAnimation))
+        .addFunction("pauseAnimation", &Image::pauseAnimation)
+        .addFunction("resumeAnimation", &Image::resumeAnimation)
+        .addFunction("stopAnimation", &Image::stopAnimation)
         .addProperty("fillAmount", &Image::getFillAmount, &Image::setFillAmount)
         .addProperty("fillDirection", &Image::getFillDirection, &Image::setFillDirection)
         .addProperty("color", &Image::getColor, (void(Image::*)(Vector4))&Image::setColor)
@@ -1373,6 +1382,9 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("setTextureHovered", (void(Button::*)(const std::string&))&Button::setTextureHovered)
         .addFunction("setTexturePressed", (void(Button::*)(const std::string&))&Button::setTexturePressed)
         .addFunction("setTextureDisabled", (void(Button::*)(const std::string&))&Button::setTextureDisabled)
+        .addFunction("setFrameHovered", &Button::setFrameHovered)
+        .addFunction("setFramePressed", &Button::setFramePressed)
+        .addFunction("setFrameDisabled", &Button::setFrameDisabled)
         .addProperty("colorNormal", &Button::getColorNormal, (void(Button::*)(Vector4))&Button::setColorNormal)
         .addFunction("setColorNormal", 
             luabridge::overload<const float, const float, const float>(&Button::setColorNormal),

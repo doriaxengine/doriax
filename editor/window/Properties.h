@@ -398,9 +398,13 @@ namespace doriax::editor{
         void drawSheetFramePicker(SceneProject* sceneProject, Entity entity, const PackedSheet& packed, Texture& texture);
         // a frame of a list, true when clicked
         bool drawFrameOption(Texture& texture, const Rect& rect, const std::string& label, bool picked, ImGuiSelectableFlags flags);
+        // the frame of a sheet that a property holds, or none
+        void drawUIFrameRow(ComponentType cpType, const std::string& property, const char* label, const std::string& none, Texture texture,
+                            SceneProject* sceneProject, const std::vector<Entity>& entities, const PackedSheet& packed);
+        void drawButtonFrameRows(ComponentType cpType, SceneProject* sceneProject, const std::vector<Entity>& entities);
         void drawImageFrameRows(ComponentType cpType, SceneProject* sceneProject, const std::vector<Entity>& entities, const PackedSheet& packed);
-        void drawAnimationFramePicker(SceneProject* sceneProject, Entity entity, const SpriteComponent& sprite, Texture& texture);
-        void createFrameAnimations(SceneProject* sceneProject, Entity entity);
+        void drawAnimationFramePicker(SceneProject* sceneProject, Entity entity, const std::vector<SpriteFrameData>& targetFrames, Texture& texture);
+        void drawCreateAnimations(SceneProject* sceneProject, Entity entity);
         void drawTilemapComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawTerrainComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawLightComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);

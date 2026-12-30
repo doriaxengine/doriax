@@ -7,6 +7,8 @@
 #include "component/UIComponent.h"
 #include "subsystem/UISystem.h"
 
+#include <algorithm>
+
 using namespace doriax;
 
 Button::Button(Scene* scene): Image(scene){
@@ -150,6 +152,32 @@ void Button::setTextureDisabled(const std::string& path){
     ButtonComponent& btcomp = getComponent<ButtonComponent>();
     btcomp.textureDisabled.setPath(path);
     btcomp.needUpdateButton = true;
+}
+
+void Button::setStateFrame(SpriteFrameData ButtonComponent::*stateFrame, const std::string& name){
+    ButtonComponent& btcomp = getComponent<ButtonComponent>();
+    const std::vector<SpriteFrameData>& frames = getComponent<ImageComponent>().frames;
+
+    auto it = std::find_if(frames.begin(), frames.end(), [&name](const SpriteFrameData& frame){ return frame.name == name; });
+    if (it == frames.end() && !name.empty()){
+        Log::error("Cannot use nonexistent button frame: %s", name.c_str());
+        return;
+    }
+
+    btcomp.*stateFrame = (it == frames.end()) ? SpriteFrameData::none() : *it;
+    btcomp.needUpdateButton = true;
+}
+
+void Button::setFrameHovered(const std::string& name){
+    setStateFrame(&ButtonComponent::frameHovered, name);
+}
+
+void Button::setFramePressed(const std::string& name){
+    setStateFrame(&ButtonComponent::framePressed, name);
+}
+
+void Button::setFrameDisabled(const std::string& name){
+    setStateFrame(&ButtonComponent::frameDisabled, name);
 }
 
 void Button::setColorNormal(Vector4 color){

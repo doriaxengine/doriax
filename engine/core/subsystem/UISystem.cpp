@@ -139,7 +139,7 @@ static void cutPatches(float pos[4], float tex[4], float low, float high){
     }
 }
 
-bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayoutComponent& layout){
+bool UISystem::createImagePatches(Entity entity, ImageComponent& img, UIComponent& ui, UILayoutComponent& layout){
     // before the first load, see RenderSystem::loadUI
     ui.texture.setAlphaBorderAuto(true);
 
@@ -169,9 +169,10 @@ bool UISystem::createImagePatches(ImageComponent& img, UIComponent& ui, UILayout
     }
 
     // the part of the texture in use, and its size in pixels before a trim
-    const Rect rect = img.frame.rect.normalized(texWidth, texHeight);
-    const bool trimmed = img.frame.region.getWidth() > 0 && img.frame.region.getHeight() > 0;
-    const Rect region = trimmed ? img.frame.region : Rect(0, 0, 1, 1);
+    const SpriteFrameData frame = getShownFrame(entity, img, ui);
+    const Rect rect = frame.rect.normalized(texWidth, texHeight);
+    const bool trimmed = frame.region.getWidth() > 0 && frame.region.getHeight() > 0;
+    const Rect region = trimmed ? frame.region : Rect(0, 0, 1, 1);
     float frameWidth = texWidth * std::fabs(rect.getWidth()) / region.getWidth();
     float frameHeight = texHeight * std::fabs(rect.getHeight()) / region.getHeight();
 
@@ -895,27 +896,37 @@ bool UISystem::isButtonHighlighted(const ButtonComponent& button, const UICompon
     return navigating ? (ui.focused && button.focusable) : button.hovered;
 }
 
+// a state without its own texture keeps the normal one
+std::pair<const Texture&, const SpriteFrameData&> UISystem::getButtonLook(const ButtonComponent& button, const UIComponent& ui) const{
+    static const SpriteFrameData none = SpriteFrameData::none();
+    const auto look = [&](const Texture& texture, const SpriteFrameData& frame) -> std::pair<const Texture&, const SpriteFrameData&>{
+        return {hasButtonTexture(texture) ? texture : button.textureNormal, frame};
+    };
+
+    if (button.disabled) return look(button.textureDisabled, button.frameDisabled);
+    if (button.pressed) return look(button.texturePressed, button.framePressed);
+    if (isButtonHighlighted(button, ui)) return look(button.textureHovered, button.frameHovered);
+    return {button.textureNormal, none};
+}
+
+SpriteFrameData UISystem::getShownFrame(Entity entity, const ImageComponent& img, const UIComponent& ui) const{
+    if (const ButtonComponent* button = scene->findComponent<ButtonComponent>(entity)){
+        const auto [texture, frame] = getButtonLook(*button, ui);
+        if (!frame.rect.isZero()) return frame;
+        // a frame of the normal sheet is no part of another texture
+        if (!img.frame.name.empty() && texture != button->textureNormal) return ImageComponent().frame;
+    }
+    return img.frame;
+}
+
 void UISystem::applyButtonVisual(Entity entity, ButtonComponent& button, UIComponent& ui, bool transition){
-    const Texture* stateTexture = nullptr;
-    if (button.disabled){
-        stateTexture = &button.textureDisabled;
-    }else if (button.pressed){
-        stateTexture = &button.texturePressed;
-    }else if (isButtonHighlighted(button, ui)){
-        stateTexture = &button.textureHovered;
-    }
-
-    // a state without its own texture keeps the normal one
-    Texture targetTexture = (stateTexture && hasButtonTexture(*stateTexture)) ? *stateTexture : button.textureNormal;
-
-    if (ui.texture != targetTexture){
-        ui.texture = targetTexture;
+    const Texture& texture = getButtonLook(button, ui).first;
+    if (ui.texture != texture){
+        ui.texture = texture;
         ui.needUpdateTexture = true;
-
-        // updateButton() comes after the patches of this frame
-        ImageComponent* img = scene->findComponent<ImageComponent>(entity);
-        if (img) img->needUpdatePatches = true;
     }
+    // the frame too; updateButton() comes after the patches of this frame
+    if (ImageComponent* img = scene->findComponent<ImageComponent>(entity)) img->needUpdatePatches = true;
 
     // the color and scale ease in update() when it is a transition
     button.transitionLeft = transition ? button.transitionTime : 0.0f;
@@ -2048,14 +2059,14 @@ bool UISystem::createOrUpdatePolygon(PolygonComponent& polygon, UIComponent& ui,
     return true;
 }
 
-bool UISystem::createOrUpdateImage(ImageComponent& img, UIComponent& ui, UILayoutComponent& layout){
+bool UISystem::createOrUpdateImage(Entity entity, ImageComponent& img, UIComponent& ui, UILayoutComponent& layout){
     if (img.needUpdatePatches){
         if (ui.automaticFlipY){
             CameraComponent& camera = scene->getComponent<CameraComponent>(scene->getCamera());
             changeFlipY(ui, camera);
         }
 
-        if (createImagePatches(img, ui, layout)){
+        if (createImagePatches(entity, img, ui, layout)){
             img.needUpdatePatches = false;
         }else{
             return false;
@@ -2601,7 +2612,7 @@ void UISystem::createOrUpdateUiComponent(UILayoutComponent& layout, Entity entit
             // the borders depend on the size of the texture
             if (noGeometry || ui.needUpdateTexture) img.needUpdatePatches = true;
 
-            if (!createOrUpdateImage(img, ui, layout)){
+            if (!createOrUpdateImage(entity, img, ui, layout)){
                 pendingImages = true;
                 unloadedImages = unloadedImages || !ui.loaded;
             }

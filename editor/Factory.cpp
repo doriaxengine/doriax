@@ -1118,6 +1118,12 @@ std::string editor::Factory::createButtonComponent(int indentSpaces, EntityRegis
     code << formatTexture(indentSpaces, button.textureHovered, "button.textureHovered", projectPath, defaults.textureHovered);
     code << formatTexture(indentSpaces, button.texturePressed, "button.texturePressed", projectPath, defaults.texturePressed);
     code << formatTexture(indentSpaces, button.textureDisabled, "button.textureDisabled", projectPath, defaults.textureDisabled);
+    if (button.frameHovered != defaults.frameHovered)
+        code << ind << "button.frameHovered = " << formatSpriteFrame(button.frameHovered) << ";\n";
+    if (button.framePressed != defaults.framePressed)
+        code << ind << "button.framePressed = " << formatSpriteFrame(button.framePressed) << ";\n";
+    if (button.frameDisabled != defaults.frameDisabled)
+        code << ind << "button.frameDisabled = " << formatSpriteFrame(button.frameDisabled) << ";\n";
     code << ind << "button.colorNormal = " << formatVector4(button.colorNormal) << ";\n";
     code << ind << "button.colorHovered = " << formatVector4(button.colorHovered) << ";\n";
     code << ind << "button.colorPressed = " << formatVector4(button.colorPressed) << ";\n";

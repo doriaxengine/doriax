@@ -11,6 +11,7 @@ namespace doriax{
     class DORIAX_API Button: public Image{
     private:
         void ensureLabel();
+        void setStateFrame(SpriteFrameData ButtonComponent::*stateFrame, const std::string& name);
 
     public:
         Button(Scene* scene);
@@ -37,6 +38,11 @@ namespace doriax{
         void setTextureHovered(const std::string& path);
         void setTexturePressed(const std::string& path);
         void setTextureDisabled(const std::string& path);
+
+        // frames of addFrame(), an empty name keeps the frame of the image
+        void setFrameHovered(const std::string& name);
+        void setFramePressed(const std::string& name);
+        void setFrameDisabled(const std::string& name);
 
         void setColorNormal(Vector4 color);
         void setColorNormal(const float red, const float green, const float blue, const float alpha);

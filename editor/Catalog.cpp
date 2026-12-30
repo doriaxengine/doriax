@@ -82,15 +82,15 @@ namespace {
         return &(static_cast<TextComponent*>(comp)->rich.edit().*MemberPtr);
     }
 
-    // the frame an image shows
-    template<typename Member, Member SpriteFrameData::*MemberPtr>
-    void* getImageFrameDef() {
-        return &(getDefaultComponent<ImageComponent>().frame.*MemberPtr);
+    // the frame an image or a state of a button shows
+    template<typename Component, SpriteFrameData Component::*FramePtr, typename Member, Member SpriteFrameData::*MemberPtr>
+    void* getFrameDef() {
+        return &(getDefaultComponent<Component>().*FramePtr.*MemberPtr);
     }
 
-    template<typename Member, Member SpriteFrameData::*MemberPtr>
-    void* getImageFrameRef(void* comp) {
-        return &(static_cast<ImageComponent*>(comp)->frame.*MemberPtr);
+    template<typename Component, SpriteFrameData Component::*FramePtr, typename Member, Member SpriteFrameData::*MemberPtr>
+    void* getFrameRef(void* comp) {
+        return &(static_cast<Component*>(comp)->*FramePtr.*MemberPtr);
     }
 
     constexpr FastPropertyDescriptor makeCustomProperty(const char* name, PropertyType type, uint64_t updateFlags, FastDefGetter getDef, FastRefGetter getRef) {
@@ -283,9 +283,9 @@ namespace {
         makeFastProperty<ImageComponent, unsigned int, &ImageComponent::patchMarginBottom>("patchMarginBottom", PropertyType::UInt, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, float, &ImageComponent::patchScale>("patchScale", PropertyType::Float, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, float, &ImageComponent::textureScaleFactor>("textureScaleFactor", PropertyType::Float, UpdateFlags_Image_Patches),
-        makeCustomProperty("frame.name", PropertyType::String, UpdateFlags_Image_Patches, &getImageFrameDef<std::string, &SpriteFrameData::name>, &getImageFrameRef<std::string, &SpriteFrameData::name>),
-        makeCustomProperty("frame.rect", PropertyType::Vector4, UpdateFlags_Image_Patches, &getImageFrameDef<Rect, &SpriteFrameData::rect>, &getImageFrameRef<Rect, &SpriteFrameData::rect>),
-        makeCustomProperty("frame.region", PropertyType::Vector4, UpdateFlags_Image_Patches, &getImageFrameDef<Rect, &SpriteFrameData::region>, &getImageFrameRef<Rect, &SpriteFrameData::region>),
+        makeCustomProperty("frame.name", PropertyType::String, UpdateFlags_Image_Patches, &getFrameDef<ImageComponent, &ImageComponent::frame, std::string, &SpriteFrameData::name>, &getFrameRef<ImageComponent, &ImageComponent::frame, std::string, &SpriteFrameData::name>),
+        makeCustomProperty("frame.rect", PropertyType::Vector4, UpdateFlags_Image_Patches, &getFrameDef<ImageComponent, &ImageComponent::frame, Rect, &SpriteFrameData::rect>, &getFrameRef<ImageComponent, &ImageComponent::frame, Rect, &SpriteFrameData::rect>),
+        makeCustomProperty("frame.region", PropertyType::Vector4, UpdateFlags_Image_Patches, &getFrameDef<ImageComponent, &ImageComponent::frame, Rect, &SpriteFrameData::region>, &getFrameRef<ImageComponent, &ImageComponent::frame, Rect, &SpriteFrameData::region>),
         makeFastProperty<ImageComponent, std::vector<SpriteFrameData>, &ImageComponent::frames>("frames", PropertyType::Custom, UpdateFlags_None),
         makeFastProperty<ImageComponent, float, &ImageComponent::fillAmount>("fillAmount", PropertyType::Float, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, ImageFillDirection, &ImageComponent::fillDirection>("fillDirection", PropertyType::Enum, UpdateFlags_Image_Patches),
@@ -297,6 +297,15 @@ namespace {
         makeFastProperty<ButtonComponent, Texture, &ButtonComponent::textureHovered>("textureHovered", PropertyType::Texture, UpdateFlags_Button),
         makeFastProperty<ButtonComponent, Texture, &ButtonComponent::texturePressed>("texturePressed", PropertyType::Texture, UpdateFlags_Button),
         makeFastProperty<ButtonComponent, Texture, &ButtonComponent::textureDisabled>("textureDisabled", PropertyType::Texture, UpdateFlags_Button),
+        makeCustomProperty("frameHovered.name", PropertyType::String, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameHovered, std::string, &SpriteFrameData::name>, &getFrameRef<ButtonComponent, &ButtonComponent::frameHovered, std::string, &SpriteFrameData::name>),
+        makeCustomProperty("frameHovered.rect", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameHovered, Rect, &SpriteFrameData::rect>, &getFrameRef<ButtonComponent, &ButtonComponent::frameHovered, Rect, &SpriteFrameData::rect>),
+        makeCustomProperty("frameHovered.region", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameHovered, Rect, &SpriteFrameData::region>, &getFrameRef<ButtonComponent, &ButtonComponent::frameHovered, Rect, &SpriteFrameData::region>),
+        makeCustomProperty("framePressed.name", PropertyType::String, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::framePressed, std::string, &SpriteFrameData::name>, &getFrameRef<ButtonComponent, &ButtonComponent::framePressed, std::string, &SpriteFrameData::name>),
+        makeCustomProperty("framePressed.rect", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::framePressed, Rect, &SpriteFrameData::rect>, &getFrameRef<ButtonComponent, &ButtonComponent::framePressed, Rect, &SpriteFrameData::rect>),
+        makeCustomProperty("framePressed.region", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::framePressed, Rect, &SpriteFrameData::region>, &getFrameRef<ButtonComponent, &ButtonComponent::framePressed, Rect, &SpriteFrameData::region>),
+        makeCustomProperty("frameDisabled.name", PropertyType::String, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameDisabled, std::string, &SpriteFrameData::name>, &getFrameRef<ButtonComponent, &ButtonComponent::frameDisabled, std::string, &SpriteFrameData::name>),
+        makeCustomProperty("frameDisabled.rect", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameDisabled, Rect, &SpriteFrameData::rect>, &getFrameRef<ButtonComponent, &ButtonComponent::frameDisabled, Rect, &SpriteFrameData::rect>),
+        makeCustomProperty("frameDisabled.region", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameDisabled, Rect, &SpriteFrameData::region>, &getFrameRef<ButtonComponent, &ButtonComponent::frameDisabled, Rect, &SpriteFrameData::region>),
         makeFastProperty<ButtonComponent, Vector4, &ButtonComponent::colorNormal>("colorNormal", PropertyType::Vector4, UpdateFlags_Button),
         makeFastProperty<ButtonComponent, Vector4, &ButtonComponent::colorHovered>("colorHovered", PropertyType::Vector4, UpdateFlags_Button),
         makeFastProperty<ButtonComponent, Vector4, &ButtonComponent::colorPressed>("colorPressed", PropertyType::Vector4, UpdateFlags_Button),

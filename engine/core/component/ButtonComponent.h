@@ -5,6 +5,7 @@
 #define BUTTON_COMPONENT_H
 
 #include "util/FunctionSubscribe.h"
+#include "util/SpriteFrameData.h"
 #include "texture/Texture.h"
 
 namespace doriax{
@@ -17,6 +18,11 @@ namespace doriax{
         Texture textureHovered = Texture(TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE);
         Texture texturePressed = Texture(TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE);
         Texture textureDisabled = Texture(TextureWrap::CLAMP_TO_EDGE, TextureWrap::CLAMP_TO_EDGE);
+
+        // an empty one keeps the frame of the image
+        SpriteFrameData frameHovered = SpriteFrameData::none();
+        SpriteFrameData framePressed = SpriteFrameData::none();
+        SpriteFrameData frameDisabled = SpriteFrameData::none();
 
         Vector4 colorNormal = Vector4(1.0, 1.0, 1.0, 1.0);  //linear color
         Vector4 colorHovered = Vector4(1.0, 1.0, 1.0, 1.0);  //linear color

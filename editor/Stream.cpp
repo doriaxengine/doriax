@@ -6272,6 +6272,9 @@ YAML::Node editor::Stream::encodeButtonComponent(const ButtonComponent& button) 
     node["textureHovered"] = encodeTexture(button.textureHovered);
     node["texturePressed"] = encodeTexture(button.texturePressed);
     node["textureDisabled"] = encodeTexture(button.textureDisabled);
+    if (button.frameHovered != SpriteFrameData::none()) node["frameHovered"] = encodeSpriteFrameData(button.frameHovered);
+    if (button.framePressed != SpriteFrameData::none()) node["framePressed"] = encodeSpriteFrameData(button.framePressed);
+    if (button.frameDisabled != SpriteFrameData::none()) node["frameDisabled"] = encodeSpriteFrameData(button.frameDisabled);
     node["colorNormal"] = encodeVector4(button.colorNormal);
     node["colorHovered"] = encodeVector4(button.colorHovered);
     node["colorPressed"] = encodeVector4(button.colorPressed);
@@ -6300,6 +6303,10 @@ ButtonComponent editor::Stream::decodeButtonComponent(const YAML::Node& node, co
     if (node["textureHovered"]) button.textureHovered = decodeTexture(node["textureHovered"]);
     if (node["texturePressed"]) button.texturePressed = decodeTexture(node["texturePressed"]);
     if (node["textureDisabled"]) button.textureDisabled = decodeTexture(node["textureDisabled"]);
+    // written only when they are set
+    button.frameHovered = node["frameHovered"] ? decodeSpriteFrameData(node["frameHovered"]) : SpriteFrameData::none();
+    button.framePressed = node["framePressed"] ? decodeSpriteFrameData(node["framePressed"]) : SpriteFrameData::none();
+    button.frameDisabled = node["frameDisabled"] ? decodeSpriteFrameData(node["frameDisabled"]) : SpriteFrameData::none();
     if (node["colorNormal"]) button.colorNormal = decodeVector4(node["colorNormal"]);
     if (node["colorHovered"]) button.colorHovered = decodeVector4(node["colorHovered"]);
     if (node["colorPressed"]) button.colorPressed = decodeVector4(node["colorPressed"]);

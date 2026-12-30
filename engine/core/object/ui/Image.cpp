@@ -27,7 +27,7 @@ bool Image::createImage(){
     UIComponent& ui = getComponent<UIComponent>();
     UILayoutComponent& layout = getComponent<UILayoutComponent>();
 
-    return scene->getSystem<UISystem>()->createOrUpdateImage(img, ui, layout);
+    return scene->getSystem<UISystem>()->createOrUpdateImage(entity, img, ui, layout);
 }
 
 bool Image::load(){
@@ -212,6 +212,12 @@ float Image::getTextureScaleFactor() const{
 void Image::applyFrame(const SpriteFrameData& frame){
     ImageComponent& img = getComponent<ImageComponent>();
 
+    // one that left its sheet only keeps the place
+    if (frame.rect.isZero()){
+        Log::error("Image frame without a part of the texture: %s", frame.name.c_str());
+        return;
+    }
+
     if (img.frame != frame){
         img.frame = frame;
         img.needUpdatePatches = true;
@@ -260,6 +266,16 @@ void Image::removeFrame(const std::string& name){
     }), img.frames.end());
 }
 
+void Image::setFrame(int id){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    if (id >= 0 && (size_t)id < img.frames.size()){
+        applyFrame(img.frames[id]);
+    }else{
+        Log::error("Cannot use invalid image frame: %i", id);
+    }
+}
+
 void Image::setFrame(const std::string& name){
     ImageComponent& img = getComponent<ImageComponent>();
 
@@ -270,6 +286,66 @@ void Image::setFrame(const std::string& name){
         }
     }
     Log::error("Cannot use nonexistent image frame: %s", name.c_str());
+}
+
+void Image::startAnimation(std::vector<int> frames, std::vector<int> framesTime, bool loop){
+    if (frames.empty() || framesTime.empty()){
+        stopAnimation();
+        Log::error("Cannot start image animation without frames or intervals");
+        return;
+    }
+
+    if (!animation){
+        animation = std::make_shared<SpriteAnimation>(scene);
+        animation->setTarget(entity);
+    }
+
+    animation->setAnimation(std::move(frames), std::move(framesTime), loop);
+    animation->restart();
+}
+
+void Image::startAnimation(std::initializer_list<int> frames, std::initializer_list<int> framesTime, bool loop){
+    startAnimation(std::vector<int>(frames), std::vector<int>(framesTime), loop);
+}
+
+void Image::startAnimation(int startFrame, int endFrame, int interval, bool loop){
+    const int last = std::min(endFrame, (int)getComponent<ImageComponent>().frames.size() - 1);
+    std::vector<int> frames;
+    for (int id = startFrame; id >= 0 && id <= last; id++){
+        frames.push_back(id);
+    }
+
+    startAnimation(std::move(frames), {interval}, loop);
+}
+
+void Image::startAnimation(const std::string& name, int interval, bool loop){
+    const std::vector<SpriteFrameData>& all = getComponent<ImageComponent>().frames;
+    std::vector<int> frames;
+    for (size_t id = 0; id < all.size(); id++){
+        if (all[id].name.find(name) != std::string::npos){
+            frames.push_back((int)id);
+        }
+    }
+
+    startAnimation(std::move(frames), {interval}, loop);
+}
+
+void Image::pauseAnimation(){
+    if (animation){
+        animation->pause();
+    }
+}
+
+void Image::resumeAnimation(){
+    if (animation){
+        animation->start();
+    }
+}
+
+void Image::stopAnimation(){
+    if (animation){
+        animation->stop();
+    }
 }
 
 void Image::setColor(Vector4 color){

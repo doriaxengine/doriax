@@ -23,6 +23,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <set>
 #include <unordered_set>
 
 #include "component/ActionComponent.h"
@@ -164,12 +165,68 @@ void editor::ProjectUtils::addSheetFramesCmds(Project* project, uint32_t sceneId
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "height", first->height);
 }
 
-void editor::ProjectUtils::addImageFrameCmds(Project* project, uint32_t sceneId, Entity entity, const SheetFrame* frame, MultiPropertyCmd* multiCmd) {
-    const SpriteFrameData shown = frame ? SpriteFrameData{frame->name, frame->rect, frame->region} : ImageComponent().frame;
-    const ComponentType cpType = ComponentType::ImageComponent;
-    multiCmd->addPropertyCmd<std::string>(project, sceneId, entity, cpType, "frame.name", shown.name);
-    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, "frame.rect", shown.rect.getVector());
-    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, "frame.region", shown.region.getVector());
+std::vector<editor::ProjectUtils::UIFrame> editor::ProjectUtils::getUIFrames(EntityRegistry* registry, Entity entity) {
+    std::vector<UIFrame> frames;
+    const std::string sheetPath = getShownSheet(registry, entity);
+    const std::string shownTexture = getShownTexture(registry, entity).second;
+    if (ImageComponent* image = registry->findComponent<ImageComponent>(entity)) {
+        frames.push_back({ComponentType::ImageComponent, "frame", &image->frame, shownTexture, sheetPath});
+    }
+    if (ButtonComponent* button = registry->findComponent<ButtonComponent>(entity)) {
+        const auto add = [&](const std::string& state, SpriteFrameData& frame, const Texture& texture) {
+            // a state without its own texture keeps the normal one
+            const bool own = !texture.getPath().empty();
+            frames.push_back({ComponentType::ButtonComponent, "frame" + state, &frame, own ? "texture" + state : shownTexture,
+                              own ? SpriteSheet::getSheetPath(texture.getPath()) : sheetPath});
+        };
+        add("Hovered", button->frameHovered, button->textureHovered);
+        add("Pressed", button->framePressed, button->texturePressed);
+        add("Disabled", button->frameDisabled, button->textureDisabled);
+    }
+    return frames;
+}
+
+void editor::ProjectUtils::addUIFrameCmds(Project* project, uint32_t sceneId, Entity entity, ComponentType component, const std::string& property,
+                                          const SheetFrame* frame, MultiPropertyCmd* multiCmd) {
+    SpriteFrameData shown = component == ComponentType::ImageComponent ? ImageComponent().frame : SpriteFrameData::none();
+    if (frame) {
+        shown = {frame->name, frame->rect, frame->region};
+    }
+    multiCmd->addPropertyCmd<std::string>(project, sceneId, entity, component, property + ".name", shown.name);
+    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, component, property + ".rect", shown.rect.getVector());
+    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, component, property + ".region", shown.region.getVector());
+}
+
+std::vector<SpriteFrameData> editor::ProjectUtils::getAnimationFrames(Project* project, EntityRegistry* registry, Entity target) {
+    if (const ImageComponent* image = registry->findComponent<ImageComponent>(target)) {
+        const std::string sheetPath = image->frames.empty() ? getShownSheet(registry, target) : "";
+        const PackedSheet* packed = sheetPath.empty() ? nullptr : project->getPackedSheet(sheetPath);
+        return packed ? packed->getSpriteFrames() : image->frames;
+    }
+    if (const SpriteComponent* sprite = registry->findComponent<SpriteComponent>(target)) {
+        return std::vector<SpriteFrameData>(sprite->framesRect.data(), sprite->framesRect.data() + sprite->numFramesRect);
+    }
+    return {};
+}
+
+std::set<Entity> editor::ProjectUtils::getAnimatedEntities(EntityRegistry* registry) {
+    std::set<Entity> targets;
+    auto animations = registry->getComponentArray<SpriteAnimationComponent>();
+    for (size_t i = 0; i < animations->size(); i++) {
+        if (const ActionComponent* action = registry->findComponent<ActionComponent>(animations->getEntity(i))) {
+            targets.insert(action->target);
+        }
+    }
+    return targets;
+}
+
+void editor::ProjectUtils::addAnimationFramesCmd(Project* project, uint32_t sceneId, Entity target, MultiPropertyCmd* multiCmd) {
+    Scene* scene = project->getScene(sceneId)->scene;
+    const ImageComponent* image = scene->findComponent<ImageComponent>(target);
+    if (image && image->frames.empty()) {
+        multiCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneId, target, ComponentType::ImageComponent, "frames",
+            getAnimationFrames(project, scene, target));
+    }
 }
 
 std::pair<editor::ComponentType, std::string> editor::ProjectUtils::getShownTexture(EntityRegistry* registry, Entity entity) {
@@ -195,19 +252,30 @@ void editor::ProjectUtils::addTextureCmds(Project* project, uint32_t sceneId, En
 
     Scene* scene = project->getScene(sceneId)->scene;
     const ImageComponent* image = scene->findComponent<ImageComponent>(entity);
-    if (!image || getShownTexture(scene, entity) != std::make_pair(component, property)) {
-        return;
-    }
-    const std::string sheetPath = SpriteSheet::getSheetPath(texture.getPath());
-    if (sheetPath == getShownSheet(scene, entity)) {
+    if (!image) {
         return;
     }
 
-    const PackedSheet* packed = sheetPath.empty() ? nullptr : project->getPackedSheet(sheetPath);
-    addImageFrameCmds(project, sceneId, entity, packed ? packed->findFrame(image->frame.name) : nullptr, multiCmd);
-    if (!image->frames.empty()) {
-        multiCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneId, entity, ComponentType::ImageComponent, "frames",
-            packed ? packed->getSpriteFrames() : std::vector<SpriteFrameData>());
+    const std::string sheetPath = SpriteSheet::getSheetPath(texture.getPath());
+    const bool shownChanged = getShownTexture(scene, entity) == std::make_pair(component, property);
+    for (const UIFrame& frame : getUIFrames(scene, entity)) {
+        std::string newSheet = frame.sheetPath;
+        if (component == frame.component && property == "texture" + frame.property.substr(std::string("frame").size())) {
+            // a state that loses its texture is back to the normal one
+            newSheet = texture.getPath().empty() ? getShownSheet(scene, entity) : sheetPath;
+        } else if (shownChanged && property == frame.textureProperty) {
+            newSheet = sheetPath;
+        }
+        if (newSheet == frame.sheetPath) {
+            continue;
+        }
+
+        const PackedSheet* packed = newSheet.empty() ? nullptr : project->getPackedSheet(newSheet);
+        addUIFrameCmds(project, sceneId, entity, frame.component, frame.property, packed ? packed->findFrame(frame.frame->name) : nullptr, multiCmd);
+        if (frame.frame == &image->frame && !image->frames.empty()) {
+            multiCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneId, entity, ComponentType::ImageComponent, "frames",
+                packed ? packed->getSpriteFrames() : std::vector<SpriteFrameData>());
+        }
     }
 }
 

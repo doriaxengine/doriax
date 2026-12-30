@@ -432,17 +432,14 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
 
         if (signature.test(scene->getComponentId<SpriteAnimationComponent>())){
             SpriteAnimationComponent& spriteanim = scene->getComponent<SpriteAnimationComponent>(entity);
-            if (targetSignature.test(scene->getComponentId<SpriteComponent>()) && targetSignature.test(scene->getComponentId<MeshComponent>())){
-                SpriteComponent& sprite = scene->getComponent<SpriteComponent>(target);
-                MeshComponent& mesh = scene->getComponent<MeshComponent>(target);
-
+            if (hasFrames(targetSignature)){
                 // frames changed while paused start over
                 if (resume && (unsigned int)spriteanim.frameIndex < spriteanim.framesSize &&
                         (unsigned int)spriteanim.frameTimeIndex < spriteanim.framesTimeSize){
                     // shown again, another animation may have changed the frame meanwhile
-                    setSpriteTextureRect(mesh, sprite, spriteanim);
+                    setTargetFrame(target, spriteanim);
                 }else if (newRun){
-                    spriteActionStart(mesh, sprite, spriteanim);
+                    spriteActionStart(target, spriteanim);
                     // the first update skips the frames before the start time
                     spriteanim.spriteFrameCount = startTime * 1000;
                 }
@@ -836,27 +833,43 @@ void ActionSystem::animationPauseChildren(const std::vector<Entity>& children){
     }
 }
 
-void ActionSystem::setSpriteTextureRect(MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim){
+// a sprite or a UI image
+bool ActionSystem::hasFrames(Signature signature) const{
+    return signature.test(scene->getComponentId<ImageComponent>()) ||
+        (signature.test(scene->getComponentId<SpriteComponent>()) && signature.test(scene->getComponentId<MeshComponent>()));
+}
+
+void ActionSystem::setTargetFrame(Entity target, SpriteAnimationComponent& spriteanim){
     // entries past framesSize are stale or unset
-    if (mesh.numSubmeshes <= 0 || !spriteanim.frames.validIndex(spriteanim.frameIndex) ||
-            (unsigned int)spriteanim.frameIndex >= spriteanim.framesSize) {
+    if (!spriteanim.frames.validIndex(spriteanim.frameIndex) || (unsigned int)spriteanim.frameIndex >= spriteanim.framesSize) {
         return;
     }
 
     int frameId = spriteanim.frames[spriteanim.frameIndex];
-    if (frameId < 0 || (unsigned int)frameId >= sprite.numFramesRect) {
+    if (ImageComponent* img = scene->findComponent<ImageComponent>(target)) {
+        // one without a rect has left its sheet
+        if (frameId >= 0 && (size_t)frameId < img->frames.size() && !img->frames[frameId].rect.isZero() && img->frame != img->frames[frameId]) {
+            img->frame = img->frames[frameId];
+            img->needUpdatePatches = true;
+        }
+        return;
+    }
+
+    SpriteComponent& sprite = scene->getComponent<SpriteComponent>(target);
+    MeshComponent& mesh = scene->getComponent<MeshComponent>(target);
+    if (mesh.numSubmeshes <= 0 || frameId < 0 || (unsigned int)frameId >= sprite.numFramesRect) {
         return;
     }
 
     MeshSystem::setSpriteFrame(mesh, sprite, sprite.framesRect[frameId]);
 }
 
-void ActionSystem::spriteActionStart(MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim){
+void ActionSystem::spriteActionStart(Entity target, SpriteAnimationComponent& spriteanim){
     spriteanim.frameIndex = 0;
     spriteanim.frameTimeIndex = 0;
     spriteanim.spriteFrameCount = 0;
 
-    setSpriteTextureRect(mesh, sprite, spriteanim);
+    setTargetFrame(target, spriteanim);
 }
 
 // The sprite keeps the frame it shows. Writing it again would overwrite the first
@@ -866,10 +879,10 @@ void ActionSystem::spriteActionStop(SpriteAnimationComponent& spriteanim){
     spriteanim.spriteFrameCount = 0;
 }
 
-bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim){
+bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent& action, SpriteAnimationComponent& spriteanim){
     if (spriteanim.timeSet){
         spriteanim.timeSet = false;
-        return spriteActionSeek(entity, action, mesh, sprite, spriteanim);
+        return spriteActionSeek(entity, action, spriteanim);
     }
 
     // a negative speed holds the frame, zero time frames included
@@ -899,7 +912,7 @@ bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent&
         if (spriteanim.frameTimeIndex >= spriteanim.framesTimeSize)
             spriteanim.frameTimeIndex = 0;
 
-        setSpriteTextureRect(mesh, sprite, spriteanim);
+        setTargetFrame(action.target, spriteanim);
 
         // checked after the wrap so a single frame animation also stops
         if (!spriteanim.loop && spriteanim.frameIndex == spriteanim.framesSize - 1) {
@@ -916,7 +929,7 @@ bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent&
 }
 
 // the frame of the action's time, which an animation can hold or take back
-bool ActionSystem::spriteActionSeek(Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim){
+bool ActionSystem::spriteActionSeek(Entity entity, ActionComponent& action, SpriteAnimationComponent& spriteanim){
     if (spriteanim.framesSize == 0 || spriteanim.framesTimeSize == 0){
         return false;
     }
@@ -942,7 +955,7 @@ bool ActionSystem::spriteActionSeek(Entity entity, ActionComponent& action, Mesh
     spriteanim.frameIndex = frame;
     spriteanim.frameTimeIndex = frame % spriteanim.framesTimeSize;
     spriteanim.spriteFrameCount = (float)time;
-    setSpriteTextureRect(mesh, sprite, spriteanim);
+    setTargetFrame(action.target, spriteanim);
 
     if (!spriteanim.loop && frame == spriteanim.framesSize - 1){
         actionStop(entity);
@@ -2285,13 +2298,10 @@ void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponen
     //Sprite animation
     if (signature.test(scene->getComponentId<SpriteAnimationComponent>())){
         SpriteAnimationComponent& spriteanim = scene->getComponent<SpriteAnimationComponent>(entity);
-        if (targetSignature.test(scene->getComponentId<SpriteComponent>()) && targetSignature.test(scene->getComponentId<MeshComponent>())){
-            SpriteComponent& sprite = scene->getComponent<SpriteComponent>(action.target);
-            MeshComponent& mesh = scene->getComponent<MeshComponent>(action.target);
-
+        if (hasFrames(targetSignature)){
             // a stop ran onStop, which may have moved, destroyed or restarted
             // this action: none of these references can be used after it
-            if (spriteActionUpdate(dt, entity, action, mesh, sprite, spriteanim)) return;
+            if (spriteActionUpdate(dt, entity, action, spriteanim)) return;
         }
     }
 

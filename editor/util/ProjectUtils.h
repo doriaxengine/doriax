@@ -7,6 +7,7 @@
 
 #include <string>
 #include <filesystem>
+#include <set>
 #include <unordered_set>
 #include <vector>
 
@@ -136,8 +137,24 @@ public:
     // a sprite with no frame takes the first one
     static void addSheetFramesCmds(Project* project, uint32_t sceneId, Entity entity, const PackedSheet& packed,
                                    const std::vector<const SheetFrame*>& frames, MultiPropertyCmd* multiCmd);
-    // the frame a UI image shows, no frame for the whole texture
-    static void addImageFrameCmds(Project* project, uint32_t sceneId, Entity entity, const SheetFrame* frame, MultiPropertyCmd* multiCmd);
+    // a frame property of a UI image or of a state of its button
+    struct UIFrame{
+        ComponentType component;
+        std::string property;
+        SpriteFrameData* frame;
+        std::string textureProperty; // whose sheet it is from
+        std::string sheetPath; // "" for a plain texture
+    };
+    static std::vector<UIFrame> getUIFrames(EntityRegistry* registry, Entity entity);
+    // no frame for the whole texture, or for the frame of the image in a button state
+    static void addUIFrameCmds(Project* project, uint32_t sceneId, Entity entity, ComponentType component, const std::string& property,
+                               const SheetFrame* frame, MultiPropertyCmd* multiCmd);
+    // the frames a Sprite Animation of the sprite or UI image counts, an image without them has the ones of its sheet
+    static std::vector<SpriteFrameData> getAnimationFrames(Project* project, EntityRegistry* registry, Entity target);
+    // the targets of the Sprite Animations
+    static std::set<Entity> getAnimatedEntities(EntityRegistry* registry);
+    // an image has to hold the frames that its animations count
+    static void addAnimationFramesCmd(Project* project, uint32_t sceneId, Entity target, MultiPropertyCmd* multiCmd);
     // the property with the texture a UI object shows, a button writes its own over the one of the image
     static std::pair<ComponentType, std::string> getShownTexture(EntityRegistry* registry, Entity entity);
     // the sheet of that texture, whatever the state of the button

@@ -4516,29 +4516,34 @@ bool editor::Project::syncSheetSprites(EntityRegistry* registry) {
         }
     }
 
-    // an image has the name of its frame, or every frame for its scripts
+    // an image has the names of its frames, or every frame for its animations and scripts
+    const std::set<Entity> animated = ProjectUtils::getAnimatedEntities(registry);
     auto images = registry->getComponentArray<ImageComponent>();
     for (size_t i = 0; i < images->size(); i++) {
         ImageComponent& image = images->getComponentFromIndex(i);
-        if (image.frame.name.empty() && image.frames.empty()) {
-            continue;
-        }
-        const std::string sheetPath = ProjectUtils::getShownSheet(registry, images->getEntity(i));
-        const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
-        if (!packed) {
-            continue;
+        const Entity entity = images->getEntity(i);
+        for (const ProjectUtils::UIFrame& shown : ProjectUtils::getUIFrames(registry, entity)) {
+            SpriteFrameData& frame = *shown.frame;
+            const PackedSheet* packed = (frame.name.empty() || shown.sheetPath.empty()) ? nullptr : getPackedSheet(shown.sheetPath);
+            const SheetFrame* source = packed ? packed->findFrame(frame.name) : nullptr;
+            if (source && (frame.rect != source->rect || frame.region != source->region)) {
+                frame.rect = source->rect;
+                frame.region = source->region;
+                image.needUpdatePatches = true;
+                if (shown.component == ComponentType::ButtonComponent) {
+                    registry->getComponent<ButtonComponent>(entity).needUpdateButton = true;
+                }
+                changed = true;
+            }
         }
 
-        const SheetFrame* source = packed->findFrame(image.frame.name);
-        if (source && (image.frame.rect != source->rect || image.frame.region != source->region)) {
-            image.frame.rect = source->rect;
-            image.frame.region = source->region;
-            image.needUpdatePatches = true;
-            changed = true;
-        }
-        if (!image.frames.empty() && image.frames != packed->getSpriteFrames()) {
-            image.frames = packed->getSpriteFrames();
-            changed = true;
+        const std::string sheetPath = (image.frames.empty() && !animated.count(entity)) ? "" : ProjectUtils::getShownSheet(registry, entity);
+        if (const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath)) {
+            const std::vector<SpriteFrameData> frames = packed->getSpriteFrames(image.frames);
+            if (image.frames != frames) {
+                image.frames = frames;
+                changed = true;
+            }
         }
     }
     return changed;
@@ -4568,11 +4573,22 @@ void editor::Project::renameSheetFrames(const std::string& sheetPath, const std:
 
         auto images = registry->getComponentArray<ImageComponent>();
         for (size_t i = 0; i < images->size(); i++) {
-            std::string& name = images->getComponentFromIndex(i).frame.name;
-            auto it = renamed.find(name);
-            if (it != renamed.end() && ProjectUtils::getShownSheet(registry, images->getEntity(i)) == sheetPath) {
-                name = it->second;
-                changed = true;
+            const auto renameFrame = [&](SpriteFrameData& frame) {
+                auto it = renamed.find(frame.name);
+                if (it != renamed.end()) {
+                    frame.name = it->second;
+                    changed = true;
+                }
+            };
+            for (const ProjectUtils::UIFrame& shown : ProjectUtils::getUIFrames(registry, images->getEntity(i))) {
+                if (shown.sheetPath == sheetPath) {
+                    renameFrame(*shown.frame);
+                }
+            }
+            if (ProjectUtils::getShownSheet(registry, images->getEntity(i)) == sheetPath) {
+                for (SpriteFrameData& frame : images->getComponentFromIndex(i).frames) {
+                    renameFrame(frame);
+                }
             }
         }
 
@@ -4669,12 +4685,32 @@ std::string editor::Project::findSheetSpriteProblem(EntityRegistry* registry, co
 
     auto images = registry->getComponentArray<ImageComponent>();
     for (size_t i = 0; i < images->size(); i++) {
-        const std::string sheetPath = ProjectUtils::getShownSheet(registry, images->getEntity(i));
+        for (const ProjectUtils::UIFrame& shown : ProjectUtils::getUIFrames(registry, images->getEntity(i))) {
+            const std::string& name = shown.frame->name;
+            const PackedSheet* packed = (name.empty() || shown.sheetPath.empty()) ? nullptr : getPackedSheet(shown.sheetPath);
+            if (packed && !packed->findFrame(name)) {
+                return "frame \"" + name + "\" of image \"" + registry->getEntityName(images->getEntity(i)) + "\" in " + place +
+                    " is not in " + shown.sheetPath + ". Choose another frame for the image, or put its image back in the sheet.";
+            }
+        }
+    }
+
+    // a sprite cannot lose a frame, see above
+    auto animations = registry->getComponentArray<SpriteAnimationComponent>();
+    for (size_t i = 0; i < animations->size(); i++) {
+        const SpriteAnimationComponent& animation = animations->getComponentFromIndex(i);
+        const ActionComponent* action = registry->findComponent<ActionComponent>(animations->getEntity(i));
+        const ImageComponent* image = action ? registry->findComponent<ImageComponent>(action->target) : nullptr;
+        const std::string sheetPath = image ? ProjectUtils::getShownSheet(registry, action->target) : "";
         const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
-        const std::string& name = images->getComponentFromIndex(i).frame.name;
-        if (packed && !name.empty() && !packed->findFrame(name)) {
-            return "frame \"" + name + "\" of image \"" + registry->getEntityName(images->getEntity(i)) + "\" in " + place +
-                " is not in " + sheetPath + ". Choose another frame for the image, or put its image back in the sheet.";
+        for (unsigned int f = 0; packed && f < animation.framesSize; f++) {
+            const int frame = animation.frames[f];
+            const bool listed = frame >= 0 && (size_t)frame < image->frames.size();
+            if (!listed || !packed->findFrame(image->frames[frame].name)) {
+                return "frame " + (listed ? "\"" + image->frames[frame].name + "\"" : std::to_string(frame)) + " of animation \"" +
+                    registry->getEntityName(animations->getEntity(i)) + "\" in " + place + " is not in " + sheetPath +
+                    ". Remove the frame from the animation, or put its image back in the sheet.";
+            }
         }
     }
     return "";
@@ -7197,6 +7233,12 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
     for (size_t i = 0; i < spriteAnims->size(); ++i) {
         const SpriteAnimationComponent& spriteAnim = spriteAnims->getComponentFromIndex(i);
         maxValues.maxSpriteAnimationFrames = std::max({maxValues.maxSpriteAnimationFrames, spriteAnim.framesSize, spriteAnim.framesTimeSize});
+    }
+
+    // a script can animate every frame of an image
+    auto images = registry->getComponentArray<ImageComponent>();
+    for (size_t i = 0; i < images->size(); ++i) {
+        maxValues.maxSpriteAnimationFrames = std::max(maxValues.maxSpriteAnimationFrames, (unsigned int)images->getComponentFromIndex(i).frames.size());
     }
 
     auto tilemaps = registry->getComponentArray<TilemapComponent>();
@@ -15132,6 +15174,9 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                     session->startupThreadDone.store(true, std::memory_order_release);
                     return;
                 }
+
+                // refreshSpriteSheets() waits for Stop
+                syncSheetSprites(sceneProject->scene);
 
                 // only here, the scene can be edited until now
                 // with the nodes that models built as they loaded
