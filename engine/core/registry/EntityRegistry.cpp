@@ -133,13 +133,16 @@ EntityRegistry::~EntityRegistry(){
     DestroyScope scope(*this);
     std::vector<Entity> entityList = entityManager.getEntityList();
     while(entityList.size() > 0){
-        try{
-            destroyEntity(entityList.front());
-        }catch (...){
-            // a component that keeps failing goes with its array
-            entityManager.destroy(entityList.front());
-        }
         // some entities can destroy other entities (ex: models)
+        for (Entity entity : entityList){
+            try{
+                destroyEntity(entity);
+            }catch (...){
+                // a component that keeps failing goes with its array
+                entityManager.destroy(entity);
+            }
+        }
+        // or create them
         entityList = entityManager.getEntityList();
     }
 }
