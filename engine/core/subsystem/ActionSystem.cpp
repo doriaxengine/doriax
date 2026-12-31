@@ -1039,6 +1039,7 @@ bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent&
 
         if (spriteanim.frameIndex >= spriteanim.framesSize){
             spriteanim.frameIndex = 0;
+            spriteanim.frameTimeIndex = 0;
             if (spriteanim.loop){
                 action.timecount = 0;
             }
@@ -2337,8 +2338,9 @@ float ActionSystem::getDuration(Entity entity, int depth) {
         }
     } else if (SpriteAnimationComponent* spriteanim = scene->findComponent<SpriteAnimationComponent>(entity)) {
         float totalMs = 0;
-        for (unsigned int i = 0; i < spriteanim->framesTimeSize; i++) {
-            totalMs += spriteanim->framesTime[i];
+        // fewer times than frames repeat, as when it plays
+        for (unsigned int i = 0; i < spriteanim->framesSize && spriteanim->framesTimeSize > 0; i++) {
+            totalMs += std::max(0, spriteanim->framesTime[i % spriteanim->framesTimeSize]);
         }
         duration = totalMs / 1000.0f;
     } else if (ParticlesComponent* parts = scene->findComponent<ParticlesComponent>(entity)) {
