@@ -57,6 +57,9 @@ void Animation::fadeIn(float duration){
     action.stopTrigger = false;
     action.pauseTrigger = false;
 
+    // one on its way out would only play what is left of it, a loop goes on
+    const bool playAgain = alreadyRunning && animation.stopOnFadeOut && animation.fadingOut && !animation.loop;
+
     animation.weight = std::clamp(animation.weight, 0.0f, 1.0f);
     animation.keepWeight = false;
 
@@ -66,7 +69,8 @@ void Animation::fadeIn(float duration){
         animation.fadeSpeed = 0.0f;
         animation.stopOnFadeOut = false;
     }else{
-        if (!alreadyRunning){
+        // the last pose of one that ended on its way out still has a weight
+        if (!alreadyRunning && !animation.stopOnFadeOut){
             animation.weight = 0.0f;
         }
 
@@ -75,7 +79,10 @@ void Animation::fadeIn(float duration){
         animation.stopOnFadeOut = false;
     }
 
-    if (!alreadyRunning){
+    // last, a callback can move the components
+    if (playAgain){
+        scene->getSystem<ActionSystem>()->animationRestart(entity);
+    }else if (!alreadyRunning){
         start();
     }
 }

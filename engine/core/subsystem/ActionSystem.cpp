@@ -589,6 +589,8 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
         animcomp->keepWeight = false;
     }
 
+    animcomp->fadingOut = animcomp->stopOnFadeOut;
+
     int totalActionsPassed = 0;
     float actionsEnd = 0; // last frame end, used to wrap a loop
     const bool backwards = action->speed * action->parentSpeed < 0;
@@ -674,7 +676,8 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
                     // one that loops goes round by itself, and only starts over with the
                     // animation if it is at another point of its cycle
                     const float cycle = emitter->loop ? getParticleCycleDuration(*emitter) : 0;
-                    const bool inStep = cycle > 0 && !restart && std::abs(std::remainder(time - iaction->timecount, cycle)) < 0.001f;
+                    const bool inStep = cycle > 0 && emitter->emitter && !restart &&
+                        std::abs(std::remainder(time - iaction->timecount, cycle)) < 0.001f;
                     if (newCycle && !inStep){
                         restartEmitter(*emitter, iaction->phase);
                     }else if (cycle > 0){
@@ -786,6 +789,39 @@ float ActionSystem::getNestedTime(Entity entity, const ActionComponent& action, 
         }
     }
     return time;
+}
+
+void ActionSystem::animationRestart(Entity entity){
+    ActionComponent* action = findAction(entity);
+    AnimationComponent* animcomp = action ? scene->findComponent<AnimationComponent>(entity) : nullptr;
+    if (!animcomp){
+        return;
+    }
+
+    // before the stop of its end, it keeps running
+    endedAnimations.erase(std::remove(endedAnimations.begin(), endedAnimations.end(), entity), endedAnimations.end());
+
+    action->timecount = action->phase;
+    for (ActionFrame& frame : animcomp->actions){
+        frame.time = -1;
+    }
+
+    // a snapshot, onStop may change the frames
+    for (Entity child : animationChildEntities(*animcomp)){
+        ActionComponent* iaction = findAction(child);
+        if (!iaction || iaction->state == ActionState::Stopped){
+            continue;
+        }
+        if (ParticlesComponent* particles = scene->findComponent<ParticlesComponent>(child)){
+            // the ones already born live on
+            particles->emitter = false;
+        }else if (scene->findComponent<AnimationComponent>(child)){
+            actionComponentStop(*iaction, false);
+            animationRestart(child);
+        }else{
+            actionStop(child);
+        }
+    }
 }
 
 void ActionSystem::processAnimation(double dt, Entity entity){

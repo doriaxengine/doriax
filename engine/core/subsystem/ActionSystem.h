@@ -197,6 +197,8 @@ namespace doriax{
 		FunctionSubscribe<void()> onPostAnimation;
 
 		void actionStart(Entity entity, bool newRun = true);
+		// a running one plays from its beginning, without events of its own
+		void animationRestart(Entity entity);
 		void actionStop(Entity entity, bool ended = false);
 		void actionPause(Entity entity);
 		void particleActionReset(Entity entity);
