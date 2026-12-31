@@ -383,6 +383,7 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
             action.phase = action.randomStart ? getDuration(entity) * (float)(rand() / (RAND_MAX + 1.0)) : action.startOffset;
         }
         action.timecount = action.phase;
+        action.ended = false;
         startTime = action.phase;
 
         if (AnimationComponent* animcomp = scene->findComponent<AnimationComponent>(entity)){
@@ -394,6 +395,14 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
         KeyframeTracksComponent* keyframe = scene->findComponent<KeyframeTracksComponent>(entity);
         if (keyframe && keyframe->relative){
             keyframe->hasBase = getRelativeTrackPose(action.target, keyframe->basePosition, keyframe->baseRotation, keyframe->baseScale);
+        }
+    }
+
+    // a cycle begins, unless it only holds its end
+    AnimationComponent* starting = scene->findComponent<AnimationComponent>(entity);
+    if (starting && action.state == ActionState::Stopped && !action.ended){
+        for (ActionFrame& frame : starting->actions){
+            frame.time = -1;
         }
     }
 
@@ -466,10 +475,7 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
                 particleActionStart(particles, points);
 
             }
-            // bursts before the start time are already past
-            while (particles.currentBurst < (int)particles.bursts.size() && particles.bursts[particles.currentBurst].time < startTime){
-                particles.currentBurst++;
-            }
+            restartEmitter(particles, startTime);
         }
     }
 }
@@ -478,10 +484,12 @@ void ActionSystem::actionComponentStart(ActionComponent& action){
     action.state = ActionState::Running;
     action.startTrigger = false;
 
-    action.onStart.call();
+    if (!action.ended){
+        action.onStart.call();
+    }
 }
 
-void ActionSystem::actionStop(Entity entity){
+void ActionSystem::actionStop(Entity entity, bool ended){
     if (entity == NULL_ENTITY || !scene->isEntityCreated(entity)){
         return;
     }
@@ -516,8 +524,8 @@ void ActionSystem::actionStop(Entity entity){
         spriteActionStop(*spriteanim);
     }
 
-    actionComponentStop(*action);
-    animationStopChildren(animationChildren);
+    actionComponentStop(*action, ended);
+    animationStopChildren(animationChildren, ended);
 
     if (!scene->isEntityCreated(entity)){
         return;
@@ -528,12 +536,14 @@ void ActionSystem::actionStop(Entity entity){
     }
 }
 
-void ActionSystem::actionComponentStop(ActionComponent& action){
+void ActionSystem::actionComponentStop(ActionComponent& action, bool ended){
     action.state = ActionState::Stopped;
     action.stopTrigger = false;
     action.timecount = 0;
 
-    action.onStop.call();
+    if (!std::exchange(action.ended, ended)){
+        action.onStop.call();
+    }
 }
 
 void ActionSystem::actionPause(Entity entity){
@@ -564,7 +574,7 @@ void ActionSystem::actionComponentPause(ActionComponent& action){
 }
 
 void ActionSystem::actionUpdate(double dt, ActionComponent& action){
-    action.timecount += dt * action.speed;
+    action.timecount += dt * action.speed * action.parentSpeed;
 
     action.onStep.call();
 }
@@ -581,6 +591,7 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
 
     int totalActionsPassed = 0;
     float actionsEnd = 0; // last frame end, used to wrap a loop
+    const bool backwards = action->speed * action->parentSpeed < 0;
 
     // Advance the blend weight toward its fade target. Child actions inherit this
     // weight so their sampled poses are combined by flushPoseBlend() into a smooth
@@ -622,6 +633,7 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
 
         if (isignature.test(scene->getComponentId<ActionComponent>())){
 
+            const float lastTime = std::exchange(animcomp->actions[i].time, timeDiff);
             if (timeDiff >= 0) {
                 const Entity child = animcomp->actions[i].action;
                 ActionComponent* iaction = &scene->getComponent<ActionComponent>(child);
@@ -630,7 +642,16 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
                 // it was already running, it keeps the start it had)
                 bool newRun = !animcomp->actions[i].started;
                 animcomp->actions[i].started = true;
-                if (iaction->state != ActionState::Running) {
+                // the animation came to it, or went round
+                const bool newCycle = lastTime < 0 || (timeDiff < lastTime && !backwards);
+                // its end of the cycle before is told in this update, it starts in the next
+                if (newCycle && animationEnded(child)){
+                    animcomp->actions[i].time = -1;
+                }
+                const bool restart = newCycle && std::exchange(iaction->ended, false);
+                // an emitter has no last value to hold
+                const bool isEmitter = isignature.test(scene->getComponentId<ParticlesComponent>());
+                if (restart || (iaction->state != ActionState::Running && !(isEmitter && iaction->ended))) {
                     actionStart(child, newRun);
 
                     // its onStart may destroy entities, add components that move
@@ -648,14 +669,26 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
                     }
                 }
 
-                iaction->timecount = iaction->phase + timeDiff * iaction->speed;
+                float time = iaction->phase + timeDiff * iaction->speed;
+                if (ParticlesComponent* emitter = isEmitter ? scene->findComponent<ParticlesComponent>(child) : nullptr){
+                    // one that loops goes round by itself, and only starts over with the
+                    // animation if it is at another point of its cycle
+                    const float cycle = emitter->loop ? getParticleCycleDuration(*emitter) : 0;
+                    const bool inStep = cycle > 0 && !restart && std::abs(std::remainder(time - iaction->timecount, cycle)) < 0.001f;
+                    if (newCycle && !inStep){
+                        restartEmitter(*emitter, iaction->phase);
+                    }else if (cycle > 0){
+                        time = iaction->timecount;
+                    }
+                }
+                iaction->timecount = time;
                 iaction->nextTime = 0;
                 iaction->weight = animcomp->weight;
                 iaction->parentSpeed = action->speed * action->parentSpeed;
 
                 const float duration = getFrameDuration(animcomp->actions[i]);
                 if (isignature.test(scene->getComponentId<AnimationComponent>())){
-                    setNestedTime(child, *iaction, duration);
+                    setNestedTime(child, *iaction, newCycle ? time : iaction->phase + lastTime * iaction->speed, duration);
                 }else if (isignature.test(scene->getComponentId<SpriteAnimationComponent>())){
                     // its onStart may have removed it
                     if (SpriteAnimationComponent* spriteanim = scene->findComponent<SpriteAnimationComponent>(child)){
@@ -711,7 +744,7 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
     }
 }
 
-void ActionSystem::setNestedTime(Entity entity, ActionComponent& action, float duration){
+void ActionSystem::setNestedTime(Entity entity, ActionComponent& action, float lastTime, float duration){
     AnimationComponent* animcomp = scene->findComponent<AnimationComponent>(entity);
     if (!animcomp){
         return;
@@ -722,7 +755,14 @@ void ActionSystem::setNestedTime(Entity entity, ActionComponent& action, float d
         nestedAnimations.push_back(entity);
     }
 
-    action.timecount = getNestedTime(entity, action, action.timecount, duration);
+    const float time = getNestedTime(entity, action, action.timecount, duration);
+    // it went round between two updates: as a loop of its own, it passes its end and shows the next cycle
+    if (action.timecount > lastTime && time < getNestedTime(entity, action, lastTime, duration)){
+        action.nextTime = time;
+        action.timecount = time + getDuration(entity);
+    }else{
+        action.timecount = time;
+    }
 }
 
 float ActionSystem::getNestedTime(Entity entity, const ActionComponent& action, float time, float duration){
@@ -832,7 +872,7 @@ void ActionSystem::stopEndedAnimations(){
 
         ActionComponent* action = findAction(entity);
         if (action && action->state == ActionState::Running){
-            actionStop(entity);
+            actionStop(entity, true);
         }
         endedAnimations.erase(std::remove(endedAnimations.begin(), endedAnimations.end(), entity), endedAnimations.end());
     }
@@ -842,7 +882,7 @@ bool ActionSystem::animationEnded(Entity entity) const{
     return std::find(endedAnimations.begin(), endedAnimations.end(), entity) != endedAnimations.end();
 }
 
-void ActionSystem::animationStopChildren(const std::vector<Entity>& children){
+void ActionSystem::animationStopChildren(const std::vector<Entity>& children, bool ended){
     // Child tracks are regular actions and are also visited by the system's
     // all-actions pass. The entity list is a pre-callback snapshot, so callbacks
     // may safely mutate or clear the parent's action frames while children stop.
@@ -857,7 +897,7 @@ void ActionSystem::animationStopChildren(const std::vector<Entity>& children){
         }
 
         if (childAction->state == ActionState::Running || childAction->state == ActionState::Paused){
-            actionStop(child);
+            actionStop(child, ended);
         }
     }
 }
@@ -928,10 +968,20 @@ void ActionSystem::spriteActionStop(SpriteAnimationComponent& spriteanim){
     spriteanim.spriteFrameCount = 0;
 }
 
-bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent& action, SpriteAnimationComponent& spriteanim){
+bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent& action, SpriteAnimationComponent& spriteanim, float nextTime){
     if (spriteanim.timeSet){
         spriteanim.timeSet = false;
-        return spriteActionSeek(entity, action, spriteanim);
+        const bool finished = spriteActionSeek(action, spriteanim);
+        if (nextTime > 0){
+            action.timecount = nextTime;
+            spriteActionSeek(action, spriteanim);
+        }
+        setTargetFrame(action.target, spriteanim);
+
+        if (finished){
+            actionStop(entity, true);
+        }
+        return finished;
     }
 
     // a negative speed holds the frame, zero time frames included
@@ -965,7 +1015,7 @@ bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent&
 
         // checked after the wrap so a single frame animation also stops
         if (!spriteanim.loop && spriteanim.frameIndex == spriteanim.framesSize - 1) {
-            actionStop(entity);
+            actionStop(entity, true);
             return true;
         }
 
@@ -978,7 +1028,7 @@ bool ActionSystem::spriteActionUpdate(double dt, Entity entity, ActionComponent&
 }
 
 // the frame of the action's time, which an animation can hold or take back
-bool ActionSystem::spriteActionSeek(Entity entity, ActionComponent& action, SpriteAnimationComponent& spriteanim){
+bool ActionSystem::spriteActionSeek(const ActionComponent& action, SpriteAnimationComponent& spriteanim){
     if (spriteanim.framesSize == 0 || spriteanim.framesTimeSize == 0){
         return false;
     }
@@ -1004,13 +1054,8 @@ bool ActionSystem::spriteActionSeek(Entity entity, ActionComponent& action, Spri
     spriteanim.frameIndex = frame;
     spriteanim.frameTimeIndex = frame % spriteanim.framesTimeSize;
     spriteanim.spriteFrameCount = (float)time;
-    setTargetFrame(action.target, spriteanim);
 
-    if (!spriteanim.loop && frame == spriteanim.framesSize - 1){
-        actionStop(entity);
-        return true;
-    }
-    return false;
+    return !spriteanim.loop && frame == spriteanim.framesSize - 1;
 }
 
 void ActionSystem::timedActionStop(TimedActionComponent& timedaction){
@@ -1600,6 +1645,16 @@ void ActionSystem::particleActionStart(ParticlesComponent& particles, PointsComp
     particles.currentBurst = 0;
 }
 
+void ActionSystem::restartEmitter(ParticlesComponent& particles, float startTime){
+    particles.emitter = true;
+    particles.lastUsedParticle = 0;
+    particles.currentBurst = 0;
+    // bursts before the start time are already past
+    while (particles.currentBurst < (int)particles.bursts.size() && particles.bursts[particles.currentBurst].time < startTime){
+        particles.currentBurst++;
+    }
+}
+
 void ActionSystem::particleActionReset(Entity entity){
     ActionComponent* action = scene->findComponent<ActionComponent>(entity);
     ParticlesComponent* particles = scene->findComponent<ParticlesComponent>(entity);
@@ -1737,7 +1792,7 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     }
 
     if (!existParticles && !particles.emitter){
-        actionStop(entity);
+        actionStop(entity, true);
         //onFinish.call(object);
         return true;
     } else if (particles.loop) {
@@ -1876,7 +1931,7 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     }
 
     if (!existParticles && !particles.emitter){
-        actionStop(entity);
+        actionStop(entity, true);
         //onFinish.call(object);
         return true;
     } else if (particles.loop) {
@@ -2321,7 +2376,7 @@ ActionComponent* ActionSystem::actionStateChange(Entity entity, ActionComponent&
 
     // Action stop, before the start so both together restart it
     if (current->stopTrigger == true && (current->state == ActionState::Running || current->state == ActionState::Paused)){
-        actionStop(entity);
+        actionStop(entity, current->ended);
 
         // onStop may destroy the entity or move its components
         current = findAction(entity);
@@ -2383,7 +2438,7 @@ void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponen
         if (hasFrames(targetSignature)){
             // a stop ran onStop, which may have moved, destroyed or restarted
             // this action: none of these references can be used after it
-            if (spriteActionUpdate(dt, entity, action, spriteanim)) return;
+            if (spriteActionUpdate(dt, entity, action, spriteanim, nextTime)) return;
         }
     }
 
@@ -2426,7 +2481,7 @@ void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponen
 
         // Stop after applying final values
         if (finished) {
-            actionStop(entity);
+            actionStop(entity, true);
             return;
         }
     }
@@ -2506,7 +2561,7 @@ void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponen
 
         // Stop after applying final values
         if (finished){
-            actionStop(entity);
+            actionStop(entity, true);
             //onFinish.call(object);
             return;
         }

@@ -14,6 +14,7 @@ namespace doriax{
         Entity action = NULL_ENTITY;
         uint32_t track = 0; // Used for editor timeline organization
         bool started = false; // the action already started in this run of the animation
+        float time = -1; // into the action in the last update, negative before its start
     };
 
     struct DORIAX_API AnimationComponent{

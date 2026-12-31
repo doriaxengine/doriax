@@ -87,19 +87,19 @@ namespace doriax{
 		ActionComponent* actionStateChange(Entity entity, ActionComponent& action);
 
 		void actionComponentStart(ActionComponent& action);
-		void actionComponentStop(ActionComponent& action);
+		void actionComponentStop(ActionComponent& action, bool ended);
 		void actionComponentPause(ActionComponent& action);
 		void actionUpdate(double dt, ActionComponent& action);
 
 		void animationUpdate(double dt, Entity entity, ActionComponent& actionRef, AnimationComponent& animRef);
 		std::vector<Entity> animationChildEntities(const AnimationComponent& animcomp);
-		void setNestedTime(Entity entity, ActionComponent& action, float duration);
+		void setNestedTime(Entity entity, ActionComponent& action, float lastTime, float duration);
 		float getNestedTime(Entity entity, const ActionComponent& action, float time, float duration);
 		void updateAnimations(double dt);
 		void processAnimation(double dt, Entity entity);
 		// a clip that ended while it faded out leaves the blend at the pace of its fade
 		void fadeLastPose(double dt, const ActionComponent& action, AnimationComponent& animcomp);
-		void animationStopChildren(const std::vector<Entity>& children);
+		void animationStopChildren(const std::vector<Entity>& children, bool ended = false);
 		void stopEndedAnimations();
 		bool animationEnded(Entity entity) const;
 		void animationPauseChildren(const std::vector<Entity>& children);
@@ -110,9 +110,9 @@ namespace doriax{
 		void spriteActionStart(Entity target, SpriteAnimationComponent& spriteanim);
 		void spriteActionStop(SpriteAnimationComponent& spriteanim);
 		// true when it stopped the action: onStop ran
-		bool spriteActionUpdate(double dt, Entity entity, ActionComponent& action, SpriteAnimationComponent& spriteanim);
+		bool spriteActionUpdate(double dt, Entity entity, ActionComponent& action, SpriteAnimationComponent& spriteanim, float nextTime);
 
-		bool spriteActionSeek(Entity entity, ActionComponent& action, SpriteAnimationComponent& spriteanim);
+		bool spriteActionSeek(const ActionComponent& action, SpriteAnimationComponent& spriteanim);
 
 		void timedActionStop(TimedActionComponent& timedaction);
 		// true when a non-looping action reached its end
@@ -171,6 +171,7 @@ namespace doriax{
 
 		void particleActionStart(ParticlesComponent& particles, InstancedMeshComponent& instmesh, MeshComponent& mesh);
 		void particleActionStart(ParticlesComponent& particles, PointsComponent& points);
+		void restartEmitter(ParticlesComponent& particles, float startTime);
 		// true when it stopped the action: onStop ran
 		bool particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, InstancedMeshComponent& instmesh);
 		bool particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, PointsComponent& points);
@@ -196,7 +197,7 @@ namespace doriax{
 		FunctionSubscribe<void()> onPostAnimation;
 
 		void actionStart(Entity entity, bool newRun = true);
-		void actionStop(Entity entity);
+		void actionStop(Entity entity, bool ended = false);
 		void actionPause(Entity entity);
 		void particleActionReset(Entity entity);
 

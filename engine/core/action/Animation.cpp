@@ -263,7 +263,10 @@ void Animation::setActionFrameEntity(unsigned int index, Entity action){
     AnimationComponent& animation = getComponent<AnimationComponent>();
 
     try{
-        animation.actions.at(index).action = action;
+        ActionFrame& frame = animation.actions.at(index);
+        frame.action = action;
+        frame.started = false;
+        frame.time = -1;
     }catch (const std::out_of_range& e){
         Log::error("Retrieving non-existent action: %s", e.what());
         throw;
