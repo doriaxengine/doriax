@@ -6441,7 +6441,7 @@ bool PhysicsSystem::prepareJoint3D(Joint3DComponent& joint, Entity bodyA, Entity
     return true;
 }
 
-// Rebuilds a joint from the frames it had, unless a body's center of mass moved
+// Rebuilds a joint from the frames it had
 bool PhysicsSystem::loadKeptJoint3D(Joint3DComponent& joint){
     Body3DComponent& bodyA = scene->getComponent<Body3DComponent>(joint.bodyA);
     Body3DComponent& bodyB = scene->getComponent<Body3DComponent>(joint.bodyB);
@@ -6452,14 +6452,15 @@ bool PhysicsSystem::loadKeptJoint3D(Joint3DComponent& joint){
 
     JPH::Body* lockBodyA = lock.GetBody(0);
     JPH::Body* lockBodyB = lock.GetBody(1);
-    if (!lockBodyA || !lockBodyB ||
-            getShapeCenterOfMass3D(lockBodyA) != joint.keptCenterOfMassA ||
-            getShapeCenterOfMass3D(lockBodyB) != joint.keptCenterOfMassB){
+    if (!lockBodyA || !lockBodyB){
         return false;
     }
 
     joint.joint = joint.keptSettings->Create(*lockBodyA, *lockBodyB);
     joint.keptSettings = nullptr;
+    // the frames are seen from the centers of mass, which may have moved
+    joint.joint->NotifyShapeChanged(bodyA.body, toJoltVector(getShapeCenterOfMass3D(lockBodyA) - joint.keptCenterOfMassA));
+    joint.joint->NotifyShapeChanged(bodyB.body, toJoltVector(getShapeCenterOfMass3D(lockBodyB) - joint.keptCenterOfMassB));
 
     world3D.AddConstraint(joint.joint);
     joint.needUpdateMotor = true; // fixedUpdate applies it
