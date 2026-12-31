@@ -457,7 +457,8 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
             }
         }
 
-        if (signature.test(scene->getComponentId<ParticlesComponent>())){
+        // a paused emitter keeps its particles and the bursts to come
+        if (!resume && signature.test(scene->getComponentId<ParticlesComponent>())){
             ParticlesComponent& particles = scene->getComponent<ParticlesComponent>(entity);
             if (targetSignature.test(scene->getComponentId<MeshComponent>())) {
                 MeshComponent& mesh = scene->getComponent<MeshComponent>(target);
