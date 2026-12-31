@@ -815,9 +815,6 @@ bool editor::CreateEntityCmd::execute(){
     addToBundle = addToBundle && !project->isScenePlaying(sceneId);
     if (addToBundle){
         project->addEntityToBundle(sceneId, std::vector<Entity>{entity}, parent, false);
-        for (const auto& child : childEntities){
-            project->addEntityToBundle(sceneId, std::vector<Entity>{child.entity}, child.parent, false);
-        }
     }
 
     if (!quiet){
@@ -832,9 +829,6 @@ void editor::CreateEntityCmd::undo(){
 
     if (sceneProject){
         if (addToBundle){
-            for (const auto& child : childEntities){
-                project->removeEntityFromBundle(sceneId, child.entity, false);
-            }
             project->removeEntityFromBundle(sceneId, entity, false);
         }
 
