@@ -97,7 +97,7 @@ namespace doriax {
         static bool loadingSceneReady;
         static double loadingStateTime;
         static size_t loadingCount;
-        static double loadingProgressTime;
+        static double loadingWait;
         static float loadingProgress;
         static int loadingHolds;
 
@@ -112,7 +112,7 @@ namespace doriax {
         static void raiseLoadingScene();
         static void startLoading(uint32_t id);
         static void resetLoadProgress();
-        static bool isLoadProgressing(size_t loaded, double now);
+        static bool isLoadProgressing(size_t loaded);
         static void getLoadCount(uint32_t id, size_t& loaded, size_t& total);
 
         static Preload* findPreload(uint32_t id);

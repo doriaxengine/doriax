@@ -38,7 +38,7 @@ bool SceneManager::loadingSceneShown = false;
 bool SceneManager::loadingSceneReady = false;
 double SceneManager::loadingStateTime = 0.0;
 size_t SceneManager::loadingCount = 0;
-double SceneManager::loadingProgressTime = 0.0;
+double SceneManager::loadingWait = 0.0;
 float SceneManager::loadingProgress = 0.0f;
 int SceneManager::loadingHolds = 0;
 
@@ -399,21 +399,22 @@ void SceneManager::startLoading(uint32_t id) {
 }
 
 void SceneManager::resetLoadProgress() {
-    loadingCount = 0;
-    loadingProgressTime = Engine::getSystemTime();
+    // no count yet, so the first check starts the clock
+    loadingCount = SIZE_MAX;
+    loadingWait = 0.0;
     loadingProgress = 0.0f;
 }
 
-bool SceneManager::isLoadProgressing(size_t loaded, double now) {
+bool SceneManager::isLoadProgressing(size_t loaded) {
     if (loaded != loadingCount || ResourceProgress::hasActiveBuilds()) {
         loadingCount = loaded;
-        loadingProgressTime = now;
+        loadingWait = 0.0;
     } else {
-        // the time spent loading on this thread is not a wait
-        loadingProgressTime += ResourceLoadingBudget::getUsed();
+        // neither loading on this thread nor a hidden page is a wait
+        loadingWait += std::max(0.0, Engine::getDeltatime() - ResourceLoadingBudget::getLastUsed());
     }
 
-    return now - loadingProgressTime < loadingTimeout;
+    return loadingWait < loadingTimeout;
 }
 
 void SceneManager::getLoadCount(uint32_t id, size_t& loaded, size_t& total) {
@@ -637,7 +638,7 @@ void SceneManager::updateLoading() {
             size_t loaded;
             size_t total;
             getLoadCount(loadingSceneId, loaded, total);
-            loadingSceneReady = loaded >= total || !isLoadProgressing(loaded, now);
+            loadingSceneReady = loaded >= total || !isLoadProgressing(loaded);
         }
         return;
     }
@@ -653,7 +654,7 @@ void SceneManager::updateLoading() {
         }
 
         if (loaded < total) {
-            if (isLoadProgressing(loaded, now)) return;
+            if (isLoadProgressing(loaded)) return;
             Log::warn("SceneManager: %zu of %zu resources of '%s' did not load",
                 total - loaded, total, getSceneName(currentId).c_str());
         }
