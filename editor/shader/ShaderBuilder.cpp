@@ -125,13 +125,12 @@ std::shared_ptr<const CustomSourceSnapshot> resolveCustomSources(editor::Project
     // edits copied under the lock, files read without it
     std::unordered_map<std::string, std::string> edits;
     const uint32_t generation = customShaderGeneration;
-    // cached sources are the editor's, exports and runs may skip them
-    bool saved = false;
+    // cached sources are the editor's: exports read the files again, runs may
+    const bool saved = use == editor::ShaderSourceUse::SAVED;
     bool direct = false;
     bool live = false;
     {
         std::lock_guard<std::mutex> lock(customSourceCacheMutex);
-        saved = use == editor::ShaderSourceUse::SAVED && (!graphSources.empty() || !liveGraphs.empty());
         direct = saved || (use == editor::ShaderSourceUse::RUN && liveGraphs.count(shader) > 0);
         if (!direct) {
             if (auto it = customSourceCache.find(cacheKey); it != customSourceCache.end())
