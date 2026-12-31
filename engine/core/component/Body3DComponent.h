@@ -10,6 +10,8 @@
 #include "math/Vector3.h"
 #include "util/HybridArray.h"
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 #ifdef DORIAX_PHYSICS_3D
 #include "Jolt/Jolt.h"
@@ -58,6 +60,11 @@ namespace doriax{
         Body3DAllowedDOF_All          = 0x3F
     };
 
+    struct Shape3DMesh{
+        std::vector<Vector3> vertices;
+        std::vector<uint16_t> indices;
+    };
+
     struct DORIAX_API Shape3D{
 #ifdef DORIAX_PHYSICS_3D
         JPH::ShapeRefC shape = NULL;
@@ -89,6 +96,8 @@ namespace doriax{
         uint16_t numVertices = 0;
         HybridArray<uint16_t, MAX_SHAPE_INDICES_3D> indices;
         uint16_t numIndices = 0;
+        // a raw mesh made by code that does not fit in the arrays
+        std::shared_ptr<const Shape3DMesh> largeMesh;
     };
 
     struct Body3DComponent{

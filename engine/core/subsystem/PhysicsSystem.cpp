@@ -25,6 +25,7 @@
 #include <map>
 #include <set>
 #include <tuple>
+#include <utility>
 
 
 using namespace doriax;
@@ -2144,17 +2145,26 @@ bool PhysicsSystem::createShape3DForIndex(Entity entity, Body3DComponent& body, 
         JPH::IndexedTriangleList jindices;
 
         if (shapeData.source == Shape3DSource::RAW_MESH){
-            jvertices.resize(shapeData.numVertices);
-            for (size_t i = 0; i < shapeData.numVertices; i++){
-                Vector3 vertex = shapeData.vertices[i] * entityScale;
+            const Shape3DMesh* large = shapeData.largeMesh.get();
+            const Vector3* vertices = large ? large->vertices.data() : std::as_const(shapeData.vertices).data();
+            const uint16_t* indices = large ? large->indices.data() : std::as_const(shapeData.indices).data();
+
+            jvertices.resize(large ? large->vertices.size() : shapeData.numVertices);
+            for (size_t i = 0; i < jvertices.size(); i++){
+                Vector3 vertex = vertices[i] * entityScale;
                 jvertices[i] = JPH::Float3(vertex.x, vertex.y, vertex.z);
             }
 
-            int indicesize = int(shapeData.numIndices / 3);
-            jindices.resize(indicesize);
-            for (int i = 0; i < indicesize; i++){
+            jindices.resize((large ? large->indices.size() : shapeData.numIndices) / 3);
+            for (size_t i = 0; i < jindices.size(); i++){
                 for (int j = 0; j < 3; j++){
-                    jindices[i].mIdx[j] = shapeData.indices[(3 * i) + j];
+                    const uint16_t indice = indices[(3 * i) + j];
+                    // Jolt would read past the end of the list
+                    if (indice >= jvertices.size()){
+                        error = "a triangle has vertex " + std::to_string(indice) + " of " + std::to_string(jvertices.size());
+                        return false;
+                    }
+                    jindices[i].mIdx[j] = indice;
                 }
             }
         }else if (shapeData.source == Shape3DSource::ENTITY_MESH){

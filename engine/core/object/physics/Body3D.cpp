@@ -11,6 +11,7 @@
 
 #include <iostream>
 #include <algorithm>
+#include <limits>
 
 using namespace doriax;
 
@@ -328,22 +329,21 @@ int Body3D::createMeshShape(Vector3 position, Quaternion rotation, std::vector<V
     shape.position = position;
     shape.rotation = rotation;
     shape.source = Shape3DSource::RAW_MESH;
+    // lists that the arrays or their counts cannot hold stay outside the component
+    auto fits = [](const auto& array, size_t count){
+        return count == 0 || (count <= std::numeric_limits<uint16_t>::max() && array.validIndex((int)count - 1));
+    };
+    if (!fits(shape.vertices, vertices.size()) || !fits(shape.indices, indices.size())){
+        shape.largeMesh = std::make_shared<Shape3DMesh>(Shape3DMesh{std::move(vertices), std::move(indices)});
+        return index;
+    }
+
     shape.numVertices = vertices.size();
-    for (size_t i = 0; i < shape.numVertices; i++){
-        if (!shape.vertices.validIndex(i)){
-            Log::warn("Mesh shape vertices truncated from %zu to %zu (MAX_SHAPE_VERTICES_3D)", shape.numVertices, i);
-            shape.numVertices = i;
-            break;
-        }
+    for (size_t i = 0; i < vertices.size(); i++){
         shape.vertices[i] = vertices[i];
     }
     shape.numIndices = indices.size();
-    for (size_t i = 0; i < shape.numIndices; i++){
-        if (!shape.indices.validIndex(i)){
-            Log::warn("Mesh shape indices truncated from %zu to %zu (MAX_SHAPE_INDICES_3D)", shape.numIndices, i);
-            shape.numIndices = i;
-            break;
-        }
+    for (size_t i = 0; i < indices.size(); i++){
         shape.indices[i] = indices[i];
     }
 
