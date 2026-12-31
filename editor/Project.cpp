@@ -7341,10 +7341,18 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
         // a box per child with a layout; numBoxes needs a UI update
         std::unordered_map<Entity, unsigned int> boxes;
         auto transforms = registry->getComponentArray<Transform>();
+        const auto layout = registry->getComponentId<UILayoutComponent>();
         for (size_t i = 0; i < transforms->size(); ++i) {
-            const Entity parent = transforms->getComponentFromIndex(i).parent;
-            if (parent != NULL_ENTITY && registry->getSignature(transforms->getEntity(i)).test(registry->getComponentId<UILayoutComponent>()) &&
-                    registry->getSignature(parent).test(registry->getComponentId<UIContainerComponent>())) {
+            if (!registry->getSignature(transforms->getEntity(i)).test(layout)) {
+                continue;
+            }
+            // as the UI does, up to the nearest one with a layout
+            Entity parent = transforms->getComponentFromIndex(i).parent;
+            while (parent != NULL_ENTITY && !registry->getSignature(parent).test(layout)) {
+                const Transform* transform = transforms->findComponent(parent);
+                parent = transform ? transform->parent : NULL_ENTITY;
+            }
+            if (parent != NULL_ENTITY && registry->getSignature(parent).test(registry->getComponentId<UIContainerComponent>())) {
                 maxValues.maxContainerBoxes = std::max(maxValues.maxContainerBoxes, ++boxes[parent]);
             }
         }
