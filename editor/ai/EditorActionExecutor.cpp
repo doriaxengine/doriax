@@ -786,14 +786,14 @@ void addMeshBounds(Json& data, Scene* scene, Entity entity) {
     };
 }
 
+// 0, which is none, for a value that is no id: it never stands for another one
+uint32_t readId(const Json& value) {
+    const int64_t id = value.is_number_integer() ? value.get<int64_t>() : 0;
+    return id > 0 && id <= std::numeric_limits<uint32_t>::max() ? static_cast<uint32_t>(id) : 0;
+}
+
 uint32_t resolveSceneId(Project* project, const Json& args) {
-    if (args.contains("scene_id") && args["scene_id"].is_number_unsigned()) {
-        return args["scene_id"].get<uint32_t>();
-    }
-    if (args.contains("scene_id") && args["scene_id"].is_number_integer()) {
-        int value = args["scene_id"].get<int>();
-        if (value >= 0) return static_cast<uint32_t>(value);
-    }
+    if (args.contains("scene_id") && !args["scene_id"].is_null()) return readId(args["scene_id"]);
     return project ? project->getSelectedSceneId() : NULL_PROJECT_SCENE;
 }
 
@@ -801,19 +801,10 @@ Entity resolveEntity(SceneProject* sceneProject, const Json& args) {
     if (!sceneProject || !sceneProject->scene) return NULL_ENTITY;
     // Scripts can destroy entities during Play
     Scene* scene = sceneProject->scene;
-    if (args.contains("entity_id") && args["entity_id"].is_number_unsigned()) {
-        Entity entity = args["entity_id"].get<Entity>();
+    if (args.contains("entity_id")) {
+        const Entity entity = readId(args["entity_id"]);
         for (Entity existing : sceneProject->entities) {
             if (existing == entity && scene->isEntityCreated(entity)) return entity;
-        }
-    }
-    if (args.contains("entity_id") && args["entity_id"].is_number_integer()) {
-        int64_t raw = args["entity_id"].get<int64_t>();
-        if (raw >= 0) {
-            Entity entity = static_cast<Entity>(raw);
-            for (Entity existing : sceneProject->entities) {
-                if (existing == entity && scene->isEntityCreated(entity)) return entity;
-            }
         }
     }
     if (args.contains("entity_name") && args["entity_name"].is_string()) {
@@ -2166,20 +2157,16 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
                 return nullptr;
             }
             return new PropertyCmd<Entity>(project, sceneId, entity, component, propertyName,
-                                           static_cast<Entity>(std::max(0, args["entity_value"].get<int>())), onChanged);
+                                           readId(args["entity_value"]), onChanged);
         case PropertyType::EntityReference: {
             if (!valueFieldPresent(args, "entity_value") || !args["entity_value"].is_number_integer()) {
                 error = "Property requires entity_value.";
                 return nullptr;
             }
             EntityReference ref;
-            ref.entity = static_cast<Entity>(std::max(0, args["entity_value"].get<int>()));
-            // the same scene is stored as 0, like the Properties panel does; scene ids use all 32 bits
-            uint32_t refSceneId = 0;
-            if (args.contains("entity_scene_id") && args["entity_scene_id"].is_number_integer()) {
-                int64_t value = args["entity_scene_id"].get<int64_t>();
-                if (value > 0 && value <= UINT32_MAX) refSceneId = static_cast<uint32_t>(value);
-            }
+            ref.entity = readId(args["entity_value"]);
+            // the same scene is stored as 0, like the Properties panel does
+            const uint32_t refSceneId = args.contains("entity_scene_id") ? readId(args["entity_scene_id"]) : 0;
             ref.sceneId = (refSceneId == sceneId) ? 0 : refSceneId;
             return new PropertyCmd<EntityReference>(project, sceneId, entity, component, propertyName, ref, onChanged);
         }
@@ -3642,7 +3629,7 @@ ActionResult EditorActionExecutor::bindSkin2D(const Json& arguments) {
     Skin2DComponent* skin = scene->findComponent<Skin2DComponent>(entity);
     Entity skeleton = skin ? skin->skeleton : NULL_ENTITY;
     if (arguments.contains("skeleton_id") && arguments["skeleton_id"].is_number_integer()) {
-        skeleton = arguments["skeleton_id"].get<Entity>();
+        skeleton = readId(arguments["skeleton_id"]);
     }
     if (skeleton == NULL_ENTITY || !scene->findComponent<Transform>(skeleton)) {
         return failResult("skeleton_id must be the entity the 2D bones are under.");
@@ -4300,7 +4287,7 @@ ActionResult EditorActionExecutor::controlPlayMode(const Json& arguments) {
 
 ActionResult EditorActionExecutor::addChildScene(const Json& arguments) {
     uint32_t sceneId = resolveSceneId(project, arguments);
-    const uint32_t childSceneId = static_cast<uint32_t>(arguments.value("child_scene_id", 0));
+    const uint32_t childSceneId = readId(arguments["child_scene_id"]);
     if (!project->getScene(sceneId) || !project->getScene(childSceneId)) return failResult("Parent or child scene not found.");
     if (!project->getScene(sceneId)->scene) return failResult(kClosedParentScene);
     if (sceneId == childSceneId) return failResult("A scene cannot be its own child.");
@@ -4321,7 +4308,7 @@ ActionResult EditorActionExecutor::addChildScene(const Json& arguments) {
 
 ActionResult EditorActionExecutor::removeChildScene(const Json& arguments) {
     uint32_t sceneId = resolveSceneId(project, arguments);
-    const uint32_t childSceneId = static_cast<uint32_t>(arguments.value("child_scene_id", 0));
+    const uint32_t childSceneId = readId(arguments["child_scene_id"]);
     if (!project->getScene(sceneId)) return failResult("Scene not found.");
     if (!project->getScene(sceneId)->scene) return failResult(kClosedParentScene);
     if (!project->hasChildScene(sceneId, childSceneId)) return failResult("Child scene is not attached to this scene.");
@@ -4332,7 +4319,7 @@ ActionResult EditorActionExecutor::removeChildScene(const Json& arguments) {
 
 ActionResult EditorActionExecutor::setChildSceneStartActive(const Json& arguments) {
     uint32_t sceneId = resolveSceneId(project, arguments);
-    const uint32_t childSceneId = static_cast<uint32_t>(arguments.value("child_scene_id", 0));
+    const uint32_t childSceneId = readId(arguments["child_scene_id"]);
     if (!project->getScene(sceneId)) return failResult("Scene not found.");
     if (!project->getScene(sceneId)->scene) return failResult(kClosedParentScene);
     if (!project->hasChildScene(sceneId, childSceneId)) return failResult("Child scene is not attached to this scene.");
@@ -4343,7 +4330,7 @@ ActionResult EditorActionExecutor::setChildSceneStartActive(const Json& argument
 }
 
 ActionResult EditorActionExecutor::loadChildSceneInline(const Json& arguments) {
-    const uint32_t childSceneId = static_cast<uint32_t>(arguments.value("child_scene_id", 0));
+    const uint32_t childSceneId = readId(arguments["child_scene_id"]);
     const SceneProject* childScene = project->getScene(childSceneId);
     if (!childScene) return failResult("Child scene not found.");
 
@@ -6019,7 +6006,8 @@ ActionResult EditorActionExecutor::exportProject(const Json& arguments, const st
     // Stored references are relative to these roots, so they are not overridable
     config.assetsDir = project->getAssetsPath();
     config.luaDir = project->getLuaPath();
-    config.startSceneId = static_cast<uint32_t>(arguments.value("start_scene_id", static_cast<int>(project->getStartSceneId())));
+    config.startSceneId = arguments.contains("start_scene_id") ? readId(arguments["start_scene_id"]) : project->getStartSceneId();
+    if (arguments.contains("start_scene_id") && !project->getScene(config.startSceneId)) return failResult("Start scene not found.");
     config.packNativeResources = project->shouldPackNativeResources();
     config.overwriteTarget = arguments.value("overwrite", false);
     // the overrides saved with the project, as the Export window applies them
@@ -8457,9 +8445,9 @@ ActionResult EditorActionExecutor::saveProject(const Json& arguments) {
 ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
     // Checked before anything changes, a rejected request keeps the project as it was
     if (arguments.contains("loading_scene_id")) {
-        const uint32_t loadingSceneId = arguments["loading_scene_id"].get<uint32_t>();
-        if (loadingSceneId != NULL_PROJECT_SCENE && !project->getScene(loadingSceneId)) {
-            return failResult("loading_scene_id " + std::to_string(loadingSceneId) + " is not a scene of this project.");
+        const Json& loadingSceneId = arguments["loading_scene_id"];
+        if (loadingSceneId != 0 && !project->getScene(readId(loadingSceneId))) {
+            return failResult("loading_scene_id " + loadingSceneId.dump() + " is not a scene of this project.");
         }
     }
     const bool hasScaling = arguments.contains("scaling_mode") && arguments["scaling_mode"].is_string();
@@ -8553,7 +8541,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
     if (arguments.contains("vsync")) project->setVSyncEnabled(arguments["vsync"].get<bool>());
 
     LoadingSettings& loading = project->getLoadingSettings();
-    if (arguments.contains("loading_scene_id")) loading.sceneId = arguments["loading_scene_id"].get<uint32_t>();
+    if (arguments.contains("loading_scene_id")) loading.sceneId = readId(arguments["loading_scene_id"]);
     if (arguments.contains("loading_delay")) loading.delay = arguments["loading_delay"].get<float>();
     if (arguments.contains("loading_timeout")) loading.timeout = arguments["loading_timeout"].get<float>();
     if (arguments.contains("async_loading")) loading.asyncLoading = arguments["async_loading"].get<bool>();
@@ -8922,11 +8910,7 @@ ActionResult EditorActionExecutor::setEntitiesProperties(const Json& arguments) 
     const std::unordered_set<Entity> authored(sceneProject->entities.begin(), sceneProject->entities.end());
     std::vector<Entity> entities;
     for (const Json& id : arguments["entity_ids"]) {
-        // the whole number, before it is cut to an entity's size
-        const bool fits = (id.is_number_unsigned() && id.get<uint64_t>() <= std::numeric_limits<Entity>::max())
-            || (id.is_number_integer() && !id.is_number_unsigned() && id.get<int64_t>() >= 0
-                && static_cast<uint64_t>(id.get<int64_t>()) <= std::numeric_limits<Entity>::max());
-        const Entity entity = fits ? static_cast<Entity>(id.get<uint64_t>()) : NULL_ENTITY;
+        const Entity entity = readId(id);
         if (entity == NULL_ENTITY || !authored.count(entity) || !scene->isEntityCreated(entity)) {
             return failResult("Entity not found: " + id.dump() + ". Nothing was changed.");
         }
@@ -9116,12 +9100,9 @@ ActionResult EditorActionExecutor::addAnimationAction(const Json& arguments) {
     frame.startTime = arguments.value("start_time", 0.0f);
     frame.duration = arguments.value("duration", 0.0f); // 0 = auto (the action's own duration)
     frame.track = static_cast<uint32_t>(std::max(0, arguments.value("track", 0)));
-    if (arguments.contains("action_entity_id")) {
-        frame.action = static_cast<Entity>(std::max(0, arguments.value("action_entity_id", 0)));
-    } else if (arguments.contains("action_entity_name")) {
-        Json tmp = Json::object();
-        tmp["entity_name"] = arguments["action_entity_name"];
-        frame.action = resolveEntity(sceneProject, tmp);
+    if (arguments.contains("action_entity_id") || arguments.contains("action_entity_name")) {
+        frame.action = resolveEntityByKeys(sceneProject, arguments, "action_entity_id", "action_entity_name");
+        if (frame.action == NULL_ENTITY) return failResult("Action entity not found.");
     }
 
     ActionSystem* actionSystem = sceneProject->scene->getSystem<ActionSystem>().get();
