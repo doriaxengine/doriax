@@ -282,8 +282,10 @@ int Body3D::createConvexHullShape(Vector3 position, Quaternion rotation, std::ve
     if (index < 0) return index;
 
     Shape3D& shape = body.shapes[index];
-    if (!vertices.empty() && !shape.vertices.validIndex((int)vertices.size() - 1)){
-        vertices = outerPoints(vertices, shape.vertices.size());
+    if (vertices.size() > MAX_SHAPE_VERTICES_3D){
+        // the editor has room for every one of them
+        const bool fits = shape.vertices.validIndex((int)vertices.size() - 1);
+        vertices = outerPoints(vertices, fits ? vertices.size() : shape.vertices.size());
     }
     shape.type = Shape3DType::CONVEX_HULL;
     shape.position = position;

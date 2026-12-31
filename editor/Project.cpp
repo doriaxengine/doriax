@@ -5579,20 +5579,10 @@ bool editor::Project::isPhysics3DEnabled() const{
 
 void editor::Project::setCapacities(const SceneMaxValues& capacities){
     // only what is raised above the engine default is kept
-    auto raised = [](unsigned int value, unsigned int engineDefault) { return value > engineDefault ? value : 0u; };
-    this->capacities.maxSubmeshes = raised(capacities.maxSubmeshes, MAX_SUBMESHES);
-    this->capacities.maxTilemapTilesRect = raised(capacities.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT);
-    this->capacities.maxTilemapTiles = raised(capacities.maxTilemapTiles, MAX_TILEMAP_TILES);
-    this->capacities.maxTilemapFrames = raised(capacities.maxTilemapFrames, MAX_TILEMAP_FRAMES);
-    this->capacities.maxExternalBuffers = raised(capacities.maxExternalBuffers, MAX_EXTERNAL_BUFFERS);
-    this->capacities.maxSpriteFrames = raised(capacities.maxSpriteFrames, MAX_SPRITE_FRAMES);
-    this->capacities.maxContainerBoxes = raised(capacities.maxContainerBoxes, MAX_CONTAINER_BOXES);
-    this->capacities.maxBones = raised(capacities.maxBones, MAX_BONES);
-    this->capacities.maxShapes2D = raised(capacities.maxShapes2D, MAX_SHAPES_2D);
-    this->capacities.maxShapePoints2D = raised(capacities.maxShapePoints2D, MAX_SHAPE_POINTS_2D);
-    this->capacities.maxShapes3D = raised(capacities.maxShapes3D, MAX_SHAPES_3D);
-    this->capacities.maxShapeVertices3D = raised(capacities.maxShapeVertices3D, MAX_SHAPE_VERTICES_3D);
-    this->capacities.maxShapeIndices3D = raised(capacities.maxShapeIndices3D, MAX_SHAPE_INDICES_3D);
+    for (const Capacity& row : capacityRows) {
+        const unsigned int value = capacities.*row.value;
+        this->capacities.*row.value = value > row.engineDefault ? value : 0u;
+    }
 }
 
 const editor::SceneMaxValues& editor::Project::getCapacities() const{
@@ -7231,7 +7221,69 @@ editor::SceneMaxValues editor::Project::getBundleMaxValues() const {
     return maxValues;
 }
 
-void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMaxValues& maxValues) const {
+// The most that the scenes, the bundles and the project's capacities hold, and at least
+// the engine default: the count of a scene misses what scripts make, and can miss a model's
+editor::SceneMaxValues editor::Project::getExportCapacities() const {
+    // a script can spawn a bundle that no scene places
+    SceneMaxValues sizes = getBundleMaxValues();
+    auto merge = [&sizes](const SceneMaxValues& values) {
+        for (const Capacity& row : capacityRows) {
+            sizes.*row.value = std::max(sizes.*row.value, values.*row.value);
+        }
+        sizes.maxSpriteAnimationFrames = std::max(sizes.maxSpriteAnimationFrames, values.maxSpriteAnimationFrames);
+    };
+    for (const SceneProject& sceneProject : scenes) {
+        merge(sceneProject.maxValues);
+    }
+    merge(capacities);
+
+    for (const Capacity& row : capacityRows) {
+        sizes.*row.value = std::max(sizes.*row.value, row.engineDefault);
+    }
+    // an animation can play every frame of a sprite
+    sizes.maxSpriteAnimationFrames = std::max(sizes.maxSpriteAnimationFrames, sizes.maxSpriteFrames);
+    return sizes;
+}
+
+void editor::Project::warnPlayCapacities() {
+    const auto now = std::chrono::steady_clock::now();
+    if (!isPlaySessionActive() || now < playCapacitiesCheck) {
+        return;
+    }
+    playCapacitiesCheck = now + std::chrono::seconds(1);
+
+    std::vector<PlayRuntimeScene> runtimeScenes;
+    {
+        std::scoped_lock lock(playSessionMutex);
+        if (activePlaySession && activePlaySession->started) {
+            runtimeScenes = activePlaySession->runtimeScenes;
+        }
+    }
+    SceneMaxValues made;
+    for (const PlayRuntimeScene& entry : runtimeScenes) {
+        if (entry.initialized && entry.runtime && entry.runtime->scene) {
+            calculateMaxValues(entry.runtime->scene, made, true);
+        }
+    }
+
+    // an animation holds at least the frames of a sprite, and has no row of its own
+    const unsigned int animationHolds = std::max(playCapacities.maxSpriteAnimationFrames, playCapacities.maxSpriteFrames);
+    if (made.maxSpriteAnimationFrames > animationHolds) {
+        made.maxSpriteFrames = std::max(made.maxSpriteFrames, made.maxSpriteAnimationFrames);
+        playCapacities.maxSpriteFrames = animationHolds;
+    }
+    for (const Capacity& row : capacityRows) {
+        unsigned int& holds = playCapacities.*row.value;
+        if (made.*row.value > holds) {
+            Out::warning("%s: Play made %u and an export holds %u. Raise it in Project Settings > Build > Capacities",
+                row.label, made.*row.value, holds);
+            // once in a Play
+            holds = std::numeric_limits<unsigned int>::max();
+        }
+    }
+}
+
+void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMaxValues& maxValues, bool inPlay) const {
     if (!registry) {
         return;
     }
@@ -7251,7 +7303,7 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
 
     // models are not loaded on a command line export
     auto addModelFile = [&](const std::string& filename, bool merged) {
-        if (filename.empty()) {
+        if (filename.empty() || inPlay) {
             return;
         }
         fs::path path = resolveAssetPath(FileUtils::pathFromUtf8(filename));
@@ -7279,14 +7331,22 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
         }
     }
 
-    // a box per child with a layout; numBoxes needs a UI update
-    std::unordered_map<Entity, unsigned int> boxes;
-    auto transforms = registry->getComponentArray<Transform>();
-    for (size_t i = 0; i < transforms->size(); ++i) {
-        const Entity parent = transforms->getComponentFromIndex(i).parent;
-        if (parent != NULL_ENTITY && registry->getSignature(transforms->getEntity(i)).test(registry->getComponentId<UILayoutComponent>()) &&
-                registry->getSignature(parent).test(registry->getComponentId<UIContainerComponent>())) {
-            maxValues.maxContainerBoxes = std::max(maxValues.maxContainerBoxes, ++boxes[parent]);
+    if (inPlay) {
+        // a hidden child has no box
+        auto containers = registry->getComponentArray<UIContainerComponent>();
+        for (size_t i = 0; i < containers->size(); ++i) {
+            maxValues.maxContainerBoxes = std::max(maxValues.maxContainerBoxes, containers->getComponentFromIndex(i).numBoxes);
+        }
+    } else {
+        // a box per child with a layout; numBoxes needs a UI update
+        std::unordered_map<Entity, unsigned int> boxes;
+        auto transforms = registry->getComponentArray<Transform>();
+        for (size_t i = 0; i < transforms->size(); ++i) {
+            const Entity parent = transforms->getComponentFromIndex(i).parent;
+            if (parent != NULL_ENTITY && registry->getSignature(transforms->getEntity(i)).test(registry->getComponentId<UILayoutComponent>()) &&
+                    registry->getSignature(parent).test(registry->getComponentId<UIContainerComponent>())) {
+                maxValues.maxContainerBoxes = std::max(maxValues.maxContainerBoxes, ++boxes[parent]);
+            }
         }
     }
 
@@ -7313,9 +7373,11 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
     }
 
     // a script can animate every frame of an image
-    auto images = registry->getComponentArray<ImageComponent>();
-    for (size_t i = 0; i < images->size(); ++i) {
-        maxValues.maxSpriteAnimationFrames = std::max(maxValues.maxSpriteAnimationFrames, (unsigned int)images->getComponentFromIndex(i).frames.size());
+    if (!inPlay) {
+        auto images = registry->getComponentArray<ImageComponent>();
+        for (size_t i = 0; i < images->size(); ++i) {
+            maxValues.maxSpriteAnimationFrames = std::max(maxValues.maxSpriteAnimationFrames, (unsigned int)images->getComponentFromIndex(i).frames.size());
+        }
     }
 
     auto tilemaps = registry->getComponentArray<TilemapComponent>();
@@ -7340,6 +7402,10 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
         const Body3DComponent& body = bodies3d->getComponentFromIndex(i);
         maxValues.maxShapes3D = std::max(maxValues.maxShapes3D, static_cast<unsigned int>(body.numShapes));
         for (size_t s = 0; s < body.numShapes; ++s) {
+            // an export keeps the lists of a mesh that a script makes outside the arrays
+            if (inPlay && body.shapes[s].source == Shape3DSource::RAW_MESH) {
+                continue;
+            }
             maxValues.maxShapeVertices3D = std::max(maxValues.maxShapeVertices3D, static_cast<unsigned int>(body.shapes[s].numVertices));
             maxValues.maxShapeIndices3D = std::max(maxValues.maxShapeIndices3D, static_cast<unsigned int>(body.shapes[s].numIndices));
         }
@@ -7915,6 +7981,9 @@ Entity editor::Project::getSceneCamera(const SceneProject* sceneProject) const {
 // camera, poses and boxes before init(), as an export has them
 void editor::Project::prepareRuntimeScripts(const PlayRuntimeScene& entry) {
     if (entry.initialized || entry.initializing || !entry.runtime || !entry.runtime->scene) return;
+
+    // what the scene holds before its scripts, saved or not, is what an export counts
+    calculateMaxValues(entry.runtime->scene, playCapacities);
 
     // the edited scene keeps its editor camera for now
     if (entry.ownedRuntime) {
@@ -16115,6 +16184,7 @@ void editor::Project::startPlay(uint32_t sceneId) {
 
     auto session = std::make_shared<PlaySession>();
     session->mainSceneId = sceneId;
+    playCapacities = getExportCapacities();
 
     doriax::FunctionSubscribeGlobal::getCrashHandler() = 
         [this, session, sceneId](const std::string& tag, const std::string& errorInfo) {

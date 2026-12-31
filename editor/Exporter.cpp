@@ -3855,59 +3855,13 @@ std::string editor::Exporter::buildScriptDirIncludes() const {
 }
 
 std::vector<std::pair<std::string, unsigned int>> editor::Exporter::getSceneMaxValues() const {
-    // Aggregate the per-scene maxima into a single project-wide capacity for each
-    // HybridArray. SceneProject::maxValues is refreshed for every scene during
-    // loadAndSaveAllScenes(), which always runs before copyEngine().
-    SceneMaxValues agg;
-    auto merge = [&agg](const SceneMaxValues& values) {
-        agg.maxSubmeshes        = std::max(agg.maxSubmeshes, values.maxSubmeshes);
-        agg.maxTilemapTilesRect = std::max(agg.maxTilemapTilesRect, values.maxTilemapTilesRect);
-        agg.maxTilemapTiles     = std::max(agg.maxTilemapTiles, values.maxTilemapTiles);
-        agg.maxTilemapFrames    = std::max(agg.maxTilemapFrames, values.maxTilemapFrames);
-        agg.maxExternalBuffers  = std::max(agg.maxExternalBuffers, values.maxExternalBuffers);
-        agg.maxSpriteFrames     = std::max(agg.maxSpriteFrames, values.maxSpriteFrames);
-        agg.maxSpriteAnimationFrames = std::max(agg.maxSpriteAnimationFrames, values.maxSpriteAnimationFrames);
-        agg.maxContainerBoxes     = std::max(agg.maxContainerBoxes, values.maxContainerBoxes);
-        agg.maxBones            = std::max(agg.maxBones, values.maxBones);
-        agg.maxShapes2D         = std::max(agg.maxShapes2D, values.maxShapes2D);
-        agg.maxShapePoints2D    = std::max(agg.maxShapePoints2D, values.maxShapePoints2D);
-        agg.maxShapes3D         = std::max(agg.maxShapes3D, values.maxShapes3D);
-        agg.maxShapeVertices3D  = std::max(agg.maxShapeVertices3D, values.maxShapeVertices3D);
-        agg.maxShapeIndices3D   = std::max(agg.maxShapeIndices3D, values.maxShapeIndices3D);
-    };
-    for (const SceneProject& sceneProject : project->getScenes()) {
-        merge(sceneProject.maxValues);
+    const SceneMaxValues sizes = project->getExportCapacities();
+    std::vector<std::pair<std::string, unsigned int>> values;
+    for (const Capacity& row : capacityRows) {
+        values.emplace_back(row.macro, sizes.*row.value);
     }
-    // a script can spawn a bundle that no scene places
-    merge(project->getBundleMaxValues());
-    // what scripts make beyond that, as the project declares
-    merge(project->getCapacities());
-
-    // Floor each capacity at the engine default declared in core/Engine.h: growing past the
-    // default sizes big models correctly, while never shrinking below the known-safe baseline.
-    // This matters because the editor-time calc can undercount model-backed meshes (e.g.
-    // numExternalBuffers is regenerated at runtime, not serialized) and cannot see content
-    // created dynamically by scripts. Passing the macros themselves as the floor keeps these in
-    // lockstep with the engine defaults (string literals are not macro-expanded; the bare macro
-    // arguments are).
-    auto capacity = [](unsigned int value, unsigned int engineDefault) { return std::max(value, engineDefault); };
-    return {
-        {"MAX_SUBMESHES", capacity(agg.maxSubmeshes, MAX_SUBMESHES)},
-        {"MAX_TILEMAP_TILESRECT", capacity(agg.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT)},
-        {"MAX_TILEMAP_TILES", capacity(agg.maxTilemapTiles, MAX_TILEMAP_TILES)},
-        {"MAX_TILEMAP_FRAMES", capacity(agg.maxTilemapFrames, MAX_TILEMAP_FRAMES)},
-        {"MAX_SPRITE_FRAMES", capacity(agg.maxSpriteFrames, MAX_SPRITE_FRAMES)},
-        // an animation can play every frame of a sprite
-        {"MAX_SPRITE_ANIMATION_FRAMES", capacity(std::max(agg.maxSpriteAnimationFrames, agg.maxSpriteFrames), MAX_SPRITE_FRAMES)},
-        {"MAX_CONTAINER_BOXES", capacity(agg.maxContainerBoxes, MAX_CONTAINER_BOXES)},
-        {"MAX_EXTERNAL_BUFFERS", capacity(agg.maxExternalBuffers, MAX_EXTERNAL_BUFFERS)},
-        {"MAX_BONES", capacity(agg.maxBones, MAX_BONES)},
-        {"MAX_SHAPES_2D", capacity(agg.maxShapes2D, MAX_SHAPES_2D)},
-        {"MAX_SHAPE_POINTS_2D", capacity(agg.maxShapePoints2D, MAX_SHAPE_POINTS_2D)},
-        {"MAX_SHAPES_3D", capacity(agg.maxShapes3D, MAX_SHAPES_3D)},
-        {"MAX_SHAPE_VERTICES_3D", capacity(agg.maxShapeVertices3D, MAX_SHAPE_VERTICES_3D)},
-        {"MAX_SHAPE_INDICES_3D", capacity(agg.maxShapeIndices3D, MAX_SHAPE_INDICES_3D)},
-    };
+    values.emplace_back("MAX_SPRITE_ANIMATION_FRAMES", sizes.maxSpriteAnimationFrames);
+    return values;
 }
 
 std::string editor::Exporter::buildSceneMaxValuesDefinitions() const {

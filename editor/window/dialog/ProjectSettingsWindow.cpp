@@ -1646,22 +1646,12 @@ void ProjectSettingsWindow::drawBuildSettings() {
 
         if (ImGui::CollapsingHeader("Capacities")) {
             drawSectionNote("Exports size these from what the scenes and bundles hold. Raise one when a script "
-                "makes more at runtime, like a body with six shapes. Play has no such limits.");
+                "makes more at runtime, like a body with six shapes. Play has no such limits and tells in the Output what passes them.");
             if (beginSettingsTable("##CapacitiesSettingsTable")) {
-                SceneMaxValues& c = m_capacities;
-                drawCapacitySetting("Submeshes per Mesh", "##MaxSubmeshes", c.maxSubmeshes, MAX_SUBMESHES, "MAX_SUBMESHES");
-                drawCapacitySetting("Tilemap Rects", "##MaxTilemapTilesRect", c.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT, "MAX_TILEMAP_TILESRECT");
-                drawCapacitySetting("Tiles per Tilemap", "##MaxTilemapTiles", c.maxTilemapTiles, MAX_TILEMAP_TILES, "MAX_TILEMAP_TILES");
-                drawCapacitySetting("Tilemap Frames", "##MaxTilemapFrames", c.maxTilemapFrames, MAX_TILEMAP_FRAMES, "MAX_TILEMAP_FRAMES");
-                drawCapacitySetting("Sprite Frames", "##MaxSpriteFrames", c.maxSpriteFrames, MAX_SPRITE_FRAMES, "MAX_SPRITE_FRAMES");
-                drawCapacitySetting("Container Boxes", "##MaxContainerBoxes", c.maxContainerBoxes, MAX_CONTAINER_BOXES, "MAX_CONTAINER_BOXES");
-                drawCapacitySetting("External Buffers", "##MaxExternalBuffers", c.maxExternalBuffers, MAX_EXTERNAL_BUFFERS, "MAX_EXTERNAL_BUFFERS");
-                drawCapacitySetting("Bones per Skin", "##MaxBones", c.maxBones, MAX_BONES, "MAX_BONES");
-                drawCapacitySetting("Shapes per 2D Body", "##MaxShapes2D", c.maxShapes2D, MAX_SHAPES_2D, "MAX_SHAPES_2D");
-                drawCapacitySetting("Points per 2D Shape", "##MaxShapePoints2D", c.maxShapePoints2D, MAX_SHAPE_POINTS_2D, "MAX_SHAPE_POINTS_2D");
-                drawCapacitySetting("Shapes per 3D Body", "##MaxShapes3D", c.maxShapes3D, MAX_SHAPES_3D, "MAX_SHAPES_3D");
-                drawCapacitySetting("Vertices per 3D Shape", "##MaxShapeVertices3D", c.maxShapeVertices3D, MAX_SHAPE_VERTICES_3D, "MAX_SHAPE_VERTICES_3D");
-                drawCapacitySetting("Indices per 3D Shape", "##MaxShapeIndices3D", c.maxShapeIndices3D, MAX_SHAPE_INDICES_3D, "MAX_SHAPE_INDICES_3D");
+                for (const Capacity& row : capacityRows) {
+                    const std::string id = std::string("##") + row.macro;
+                    drawCapacitySetting(row.label, id.c_str(), m_capacities.*row.value, row.engineDefault, row.macro);
+                }
                 ImGui::EndTable();
             }
         }

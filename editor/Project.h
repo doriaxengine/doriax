@@ -97,6 +97,30 @@ namespace doriax::editor{
         unsigned int maxShapeIndices3D = 0;
     };
 
+    // An array of fixed size in exports: its row in Project Settings and the macro that sizes it
+    struct Capacity {
+        const char* label;
+        const char* macro;
+        unsigned int SceneMaxValues::* value;
+        unsigned int engineDefault;
+    };
+
+    inline constexpr Capacity capacityRows[] = {
+        {"Submeshes per Mesh", "MAX_SUBMESHES", &SceneMaxValues::maxSubmeshes, MAX_SUBMESHES},
+        {"Tilemap Rects", "MAX_TILEMAP_TILESRECT", &SceneMaxValues::maxTilemapTilesRect, MAX_TILEMAP_TILESRECT},
+        {"Tiles per Tilemap", "MAX_TILEMAP_TILES", &SceneMaxValues::maxTilemapTiles, MAX_TILEMAP_TILES},
+        {"Tilemap Frames", "MAX_TILEMAP_FRAMES", &SceneMaxValues::maxTilemapFrames, MAX_TILEMAP_FRAMES},
+        {"Sprite Frames", "MAX_SPRITE_FRAMES", &SceneMaxValues::maxSpriteFrames, MAX_SPRITE_FRAMES},
+        {"Container Boxes", "MAX_CONTAINER_BOXES", &SceneMaxValues::maxContainerBoxes, MAX_CONTAINER_BOXES},
+        {"External Buffers", "MAX_EXTERNAL_BUFFERS", &SceneMaxValues::maxExternalBuffers, MAX_EXTERNAL_BUFFERS},
+        {"Bones per Skin", "MAX_BONES", &SceneMaxValues::maxBones, MAX_BONES},
+        {"Shapes per 2D Body", "MAX_SHAPES_2D", &SceneMaxValues::maxShapes2D, MAX_SHAPES_2D},
+        {"Points per 2D Shape", "MAX_SHAPE_POINTS_2D", &SceneMaxValues::maxShapePoints2D, MAX_SHAPE_POINTS_2D},
+        {"Shapes per 3D Body", "MAX_SHAPES_3D", &SceneMaxValues::maxShapes3D, MAX_SHAPES_3D},
+        {"Vertices per 3D Shape", "MAX_SHAPE_VERTICES_3D", &SceneMaxValues::maxShapeVertices3D, MAX_SHAPE_VERTICES_3D},
+        {"Indices per 3D Shape", "MAX_SHAPE_INDICES_3D", &SceneMaxValues::maxShapeIndices3D, MAX_SHAPE_INDICES_3D},
+    };
+
     struct ChildSceneRef {
         uint32_t id = NULL_PROJECT_SCENE;
         bool startActive = true;
@@ -427,6 +451,8 @@ namespace doriax::editor{
         std::map<std::string, std::string> libraryPlugins;  // plugin library ones it uses, by version
         bool physics3DEnabled;  // Jolt in exported builds; Play always has it
         SceneMaxValues capacities;  // export floors, for what scripts make at runtime
+        SceneMaxValues playCapacities; // what an export would hold of the scenes that play
+        std::chrono::steady_clock::time_point playCapacitiesCheck;
         bool packNativeResources;
         bool compressImages;
         int imageQuality; // 100 keeps every pixel
@@ -680,7 +706,8 @@ namespace doriax::editor{
 
         Entity createNewEntity(uint32_t sceneId, std::string entityName);
         bool createNewComponent(uint32_t sceneId, Entity entity, ComponentType component);
-        void calculateMaxValues(const EntityRegistry* registry, SceneMaxValues& maxValues) const;
+        // inPlay: only what the arrays hold now, not what a model file or a script can add
+        void calculateMaxValues(const EntityRegistry* registry, SceneMaxValues& maxValues, bool inPlay = false) const;
         void resetEngineConfigs(bool executeViewChanged);
         void resetConfigs();
 
@@ -1391,6 +1418,10 @@ namespace doriax::editor{
         std::map<std::filesystem::path, const EntityBundle*> getEntityBundles(uint32_t sceneId) const;
         // largest capacities the exported bundles use, also the ones only scripts spawn
         SceneMaxValues getBundleMaxValues() const;
+        // The size an export gives each array
+        SceneMaxValues getExportCapacities() const;
+        // Play has no fixed arrays: tells what was made in it that an export would cut
+        void warnPlayCapacities();
         std::filesystem::path findEntityBundlePathFor(uint32_t sceneId, Entity entity) const;
 
         YAML::Node encodeEntityBundleNode(const std::filesystem::path& filepath) const;
