@@ -155,6 +155,11 @@ float shadowCascadedCalculationPCF(int shadowMapIndex, int numShadowCascades, fl
                     }
                 }
 
+                // no line where the shadows end
+                float endFade = uShadows.shadowParams[index].z;
+                if (endFade > 0.0)
+                    shadow *= 1.0 - smoothstep(nearFar.y - endFade, nearFar.y, viewDepth);
+
                 return shadow;
             }
         }

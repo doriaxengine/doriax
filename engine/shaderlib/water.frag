@@ -112,7 +112,7 @@ uniform sampler u_waterWake_smp;
     // as in mesh.frag; shadows.glsl projects v_position here
     uniform u_fs_shadows {
         mat4 lightVPMatrix[MAX_SHADOW_ATLAS_SLOTS];
-        vec4 shadowParams[MAX_SHADOW_ATLAS_SLOTS]; // normalBias in .x, splitBlend in .y
+        vec4 shadowParams[MAX_SHADOW_ATLAS_SLOTS]; // normalBias in .x, splitBlend in .y, endFade in .z
         vec4 bias_texSize_nearFar[MAX_SHADOW_ATLAS_SLOTS];
         vec4 atlasRect[MAX_SHADOW_ATLAS_SLOTS];
         vec4 pointBias_texSize_nearFar[MAX_POINT_SHADOW_ATLAS_SLOTS];

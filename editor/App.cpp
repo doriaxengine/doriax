@@ -3577,7 +3577,8 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v139: neither do the edges of points.
     // v140: vertex hooks read the axes of the object.
     // v141: the foam of the water has a size, and a texture of its own.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v141";
+    // v143: the shadows of a directional light fade out at their end.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v143";
 }
 
 void editor::App::pushTabNotificationStyle(){

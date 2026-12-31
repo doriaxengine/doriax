@@ -182,7 +182,7 @@ uniform u_fs_pbrParams {
     // all shadows in one block, point lights last
     uniform u_fs_shadows {
         mat4 lightVPMatrix[MAX_SHADOW_ATLAS_SLOTS];
-        vec4 shadowParams[MAX_SHADOW_ATLAS_SLOTS]; // normalBias in .x, splitBlend in .y
+        vec4 shadowParams[MAX_SHADOW_ATLAS_SLOTS]; // normalBias in .x, splitBlend in .y, endFade in .z
         vec4 bias_texSize_nearFar[MAX_SHADOW_ATLAS_SLOTS];
         vec4 atlasRect[MAX_SHADOW_ATLAS_SLOTS];
         #ifndef DIRECTIONAL_LIGHTS_ONLY

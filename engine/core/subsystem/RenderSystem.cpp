@@ -1524,7 +1524,11 @@ void RenderSystem::processLights(int numLights, CameraComponent& camera, Transfo
                         float projScale = std::max(std::abs(light.cameras[c].lightProjectionMatrix[0][0]),
                                                    std::abs(light.cameras[c].lightProjectionMatrix[1][1]));
                         float texelSizeWorld = (projScale > 0.0f) ? 2.0f / (projScale * (float)shadowAtlasSlotResolution) : 0.0f;
-                        fs_shadows.shadowParams[light.shadowMapIndex+c] = Vector4(light.shadowNormalBias * texelSizeWorld, light.cameras[c].splitBlend, 0.0, 0.0);
+                        // the last cascade fades out, unless the view ends with it
+                        float endFade = 0.0f;
+                        if (light.type == LightType::DIRECTIONAL && c + 1 == (int)numMaps && light.shadowCameraNearFar.y < getCameraNearFar(camera).y)
+                            endFade = std::min(0.1f * light.cameras[c].nearFar.y, light.cameras[c].nearFar.y - light.cameras[c].nearFar.x);
+                        fs_shadows.shadowParams[light.shadowMapIndex+c] = Vector4(light.shadowNormalBias * texelSizeWorld, light.cameras[c].splitBlend, endFade, 0.0);
 
                         fs_shadows.bias_texSize_nearFar[light.shadowMapIndex+c] = Vector4(
                             light.shadowBias,

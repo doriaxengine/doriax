@@ -113,7 +113,7 @@ namespace doriax{
 	// all shadows of the frame, point lights last
 	typedef struct fs_shadows_t {
 	    Matrix4 lightViewProjectionMatrix[MAX_SHADOW_ATLAS_SLOTS];
-	    Vector4 shadowParams[MAX_SHADOW_ATLAS_SLOTS]; // normalBias in .x, splitBlend in .y
+	    Vector4 shadowParams[MAX_SHADOW_ATLAS_SLOTS]; // normalBias in .x, splitBlend in .y, endFade in .z
         Vector4 bias_texSize_nearFar[MAX_SHADOW_ATLAS_SLOTS];
         // xy = atlas origin, zw = atlas scale (directional/spot)
         Vector4 atlasRect[MAX_SHADOW_ATLAS_SLOTS];
