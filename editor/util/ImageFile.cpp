@@ -96,8 +96,10 @@ std::vector<unsigned char> editor::ImageFile::toWebP(const std::vector<unsigned 
 
     std::vector<unsigned char> smallest = encodeWebP(pixels.get(), width, height, 100);
     if (quality < 100) {
+        // flat art would lose its edges for little
+        const size_t exact = smallest.empty() ? bytes.size() : std::min(smallest.size(), bytes.size());
         std::vector<unsigned char> lossy = encodeWebP(pixels.get(), width, height, quality);
-        if (!lossy.empty() && (smallest.empty() || lossy.size() < smallest.size())) smallest = std::move(lossy);
+        if (!lossy.empty() && lossy.size() * 3 <= exact * 2) smallest = std::move(lossy);
     }
     return smallest.size() < bytes.size() ? smallest : std::vector<unsigned char>();
 }
