@@ -40,7 +40,7 @@ namespace doriax{
         bool isOwnedActions() const;
         void setOwnedActions(bool ownedActions);
 
-        const float &getDuration() const;
+        float getDuration() const;
         void setDuration(const float &duration);
 
         void addActionFrame(float startTime, float duration, Entity action, Entity target);

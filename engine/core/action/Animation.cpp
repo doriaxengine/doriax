@@ -170,10 +170,8 @@ void Animation::setOwnedActions(bool ownedActions){
     animation.ownedActions = ownedActions;
 }
 
-const float &Animation::getDuration() const{
-    AnimationComponent& animation = getComponent<AnimationComponent>();
-
-    return animation.duration;
+float Animation::getDuration() const{
+    return scene->getSystem<ActionSystem>()->getDuration(entity);
 }
 
 void Animation::setDuration(const float &duration){

@@ -2168,11 +2168,15 @@ float ActionSystem::getDuration(Entity entity, int depth) {
     if (TimedActionComponent* timed = scene->findComponent<TimedActionComponent>(entity)) {
         duration = timed->pingPong ? timed->duration * 2 : timed->duration;
     } else if (AnimationComponent* anim = scene->findComponent<AnimationComponent>(entity)) {
-        if (anim->duration > 0) {
+        if (anim->duration >= 0) {
             duration = anim->duration;
         } else {
             for (const ActionFrame& frame : anim->actions) {
                 float frameDuration = (frame.duration > 0) ? frame.duration : getDuration(frame.action, depth + 1);
+                const ActionComponent* action = findAction(frame.action);
+                if (action && action->speed > 0) {
+                    frameDuration /= action->speed;
+                }
                 duration = std::max(duration, frame.startTime + frameDuration);
             }
         }
