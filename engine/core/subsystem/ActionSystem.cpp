@@ -408,9 +408,10 @@ void ActionSystem::actionStart(Entity entity, bool newRun){
     if (signature.test(scene->getComponentId<AnimationComponent>())){
         AnimationComponent& animcomp = scene->getComponent<AnimationComponent>(entity);
         // a resume keeps its weight, and onStart can still set one
-        if (!resume && animcomp.fadeSpeed <= 0.0f && !animcomp.keepWeight){
+        if (!resume && (animcomp.fadeSpeed <= 0.0f || animcomp.stopOnFadeOut) && !animcomp.keepWeight){
             animcomp.weight = 1.0f;
             animcomp.fadeTarget = 1.0f;
+            animcomp.fadeSpeed = 0.0f;
             animcomp.stopOnFadeOut = false;
         }
         animcomp.keepWeight = false;
@@ -497,12 +498,15 @@ void ActionSystem::actionStop(Entity entity){
 
         // Reset runtime fade state before callbacks. A callback may deliberately
         // start/fade the animation again, in which case its newer state is kept.
-        animcomp->fadeSpeed = 0.0f;
-        animcomp->stopOnFadeOut = false;
-        // a weight set for the next start stays
-        if (!animcomp->keepWeight){
-            animcomp->weight = 0.0f;
-            animcomp->fadeTarget = 0.0f;
+        // One that ended while it faded out goes on with its last pose.
+        if (!animcomp->stopOnFadeOut || !animationEnded(entity)){
+            animcomp->fadeSpeed = 0.0f;
+            animcomp->stopOnFadeOut = false;
+            // a weight set for the next start stays
+            if (!animcomp->keepWeight){
+                animcomp->weight = 0.0f;
+                animcomp->fadeTarget = 0.0f;
+            }
         }
     }
 
@@ -732,6 +736,29 @@ void ActionSystem::processAnimation(double dt, Entity entity){
     AnimationComponent* animcomp = action ? scene->findComponent<AnimationComponent>(entity) : nullptr;
     if (animcomp && action->state == ActionState::Running){
         animationUpdate(dt, entity, *action, *animcomp);
+    }else if (animcomp && action->state == ActionState::Stopped){
+        fadeLastPose(dt, *action, *animcomp);
+    }
+}
+
+void ActionSystem::fadeLastPose(double dt, const ActionComponent& action, AnimationComponent& animcomp){
+    if (!animcomp.stopOnFadeOut){
+        return;
+    }
+    animcomp.weight -= animcomp.fadeSpeed * dt;
+    if (animcomp.weight <= 0.0f || action.stopTrigger){
+        animcomp.weight = 0.0f;
+        animcomp.fadeSpeed = 0.0f;
+        animcomp.stopOnFadeOut = false;
+        return;
+    }
+
+    for (const ActionFrame& frame : animcomp.actions){
+        ActionComponent* action = frame.started ? findAction(frame.action) : nullptr;
+        KeyframeTracksComponent* keyframe = action ? scene->findComponent<KeyframeTracksComponent>(frame.action) : nullptr;
+        if (keyframe && scene->isEntityCreated(action->target)){
+            tracksUpdate(frame.action, scene->getSignature(frame.action), scene->getSignature(action->target), *keyframe, action->target, animcomp.weight);
+        }
     }
 }
 
@@ -780,12 +807,12 @@ void ActionSystem::stopEndedAnimations(){
     // taken one at a time: an onStop may start one that is still listed
     while (!endedAnimations.empty()){
         Entity entity = endedAnimations.front();
-        endedAnimations.erase(endedAnimations.begin());
 
         ActionComponent* action = findAction(entity);
         if (action && action->state == ActionState::Running){
             actionStop(entity);
         }
+        endedAnimations.erase(std::remove(endedAnimations.begin(), endedAnimations.end(), entity), endedAnimations.end());
     }
 }
 
@@ -2291,6 +2318,23 @@ ActionComponent* ActionSystem::actionStateChange(Entity entity, ActionComponent&
     return current;
 }
 
+void ActionSystem::tracksUpdate(Entity entity, const Signature& signature, const Signature& targetSignature, KeyframeTracksComponent& keyframe, Entity target, float weight){
+    if (targetSignature.test(scene->getComponentId<Transform>())){
+        if (signature.test(scene->getComponentId<TranslateTracksComponent>())){
+            translateTracksUpdate(keyframe, scene->getComponent<TranslateTracksComponent>(entity), target, weight);
+        }
+        if (signature.test(scene->getComponentId<RotateTracksComponent>())){
+            rotateTracksUpdate(keyframe, scene->getComponent<RotateTracksComponent>(entity), target, weight);
+        }
+        if (signature.test(scene->getComponentId<ScaleTracksComponent>())){
+            scaleTracksUpdate(keyframe, scene->getComponent<ScaleTracksComponent>(entity), target, weight);
+        }
+    }
+    if (signature.test(scene->getComponentId<MorphTracksComponent>()) && targetSignature.test(scene->getComponentId<MeshComponent>())){
+        morphTracksUpdate(keyframe, scene->getComponent<MorphTracksComponent>(entity), target, weight);
+    }
+}
+
 void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponent& action){
     Signature signature = scene->getSignature(entity);
     Signature targetSignature;
@@ -2343,37 +2387,7 @@ void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponen
             keyframe.index = keyframe.times.size() - 1;
         }
 
-        if (signature.test(scene->getComponentId<TranslateTracksComponent>())){
-            TranslateTracksComponent& translatetracks = scene->getComponent<TranslateTracksComponent>(entity);
-
-            if (targetSignature.test(scene->getComponentId<Transform>())){
-                translateTracksUpdate(keyframe, translatetracks, action.target, action.weight);
-            }
-        }
-
-        if (signature.test(scene->getComponentId<RotateTracksComponent>())){
-            RotateTracksComponent& rotatetracks = scene->getComponent<RotateTracksComponent>(entity);
-
-            if (targetSignature.test(scene->getComponentId<Transform>())){
-                rotateTracksUpdate(keyframe, rotatetracks, action.target, action.weight);
-            }
-        }
-
-        if (signature.test(scene->getComponentId<ScaleTracksComponent>())){
-            ScaleTracksComponent& scaletracks = scene->getComponent<ScaleTracksComponent>(entity);
-
-            if (targetSignature.test(scene->getComponentId<Transform>())){
-                scaleTracksUpdate(keyframe, scaletracks, action.target, action.weight);
-            }
-        }
-
-        if (signature.test(scene->getComponentId<MorphTracksComponent>())){
-            MorphTracksComponent& morpthtracks = scene->getComponent<MorphTracksComponent>(entity);
-
-            if (targetSignature.test(scene->getComponentId<MeshComponent>())){
-                morphTracksUpdate(keyframe, morpthtracks, action.target, action.weight);
-            }
-        }
+        tracksUpdate(entity, signature, targetSignature, keyframe, action.target, action.weight);
 
         // Stop after applying final values
         if (!keyframe.times.empty() && action.timecount >= keyframe.times.back()) {
@@ -2494,7 +2508,9 @@ void ActionSystem::updateAnimationPreview(double dt, const std::vector<Entity>& 
         if (!animcomp){
             return;
         }
-        if (action->state == ActionState::Running){
+        if (action->state == ActionState::Stopped){
+            fadeLastPose(dt, *action, *animcomp);
+        }else if (action->state == ActionState::Running){
             animationUpdate(dt, animationEntity, *action, *animcomp);
 
             // children's callbacks may have moved these

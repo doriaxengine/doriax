@@ -88,7 +88,8 @@ void Animation::fadeOut(float duration){
 
     // A clip that has not reached the action-system tick yet can still have a
     // pending start. Cancel it directly instead of allowing both clips to start.
-    if (action.state == ActionState::Stopped){
+    // The last pose of one that ended while it faded out goes on with the new fade.
+    if (action.state == ActionState::Stopped && (!animation.stopOnFadeOut || duration <= 0.0f)){
         action.startTrigger = false;
         action.stopTrigger = false;
         action.pauseTrigger = false;

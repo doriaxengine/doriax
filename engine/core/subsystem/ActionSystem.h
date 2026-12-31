@@ -96,6 +96,8 @@ namespace doriax{
 		void setNestedTime(Entity entity, ActionComponent& action, float duration);
 		void updateAnimations(double dt);
 		void processAnimation(double dt, Entity entity);
+		// a clip that ended while it faded out leaves the blend at the pace of its fade
+		void fadeLastPose(double dt, const ActionComponent& action, AnimationComponent& animcomp);
 		void animationStopChildren(const std::vector<Entity>& children);
 		void stopEndedAnimations();
 		bool animationEnded(Entity entity) const;
@@ -178,6 +180,7 @@ namespace doriax{
 		void scaleTracksUpdate(KeyframeTracksComponent& keyframe, ScaleTracksComponent& scaletracks, Entity target, float weight);
 		void rotateTracksUpdate(KeyframeTracksComponent& keyframe, RotateTracksComponent& rotatetracks, Entity target, float weight);
 		void morphTracksUpdate(KeyframeTracksComponent& keyframe, MorphTracksComponent& morpthtracks, Entity target, float weight);
+		void tracksUpdate(Entity entity, const Signature& signature, const Signature& targetSignature, KeyframeTracksComponent& keyframe, Entity target, float weight);
 
 		void processRunningAction(double dt, Entity entity, ActionComponent& action);
 
