@@ -42,6 +42,11 @@ namespace doriax{
         // Set by the owning AnimationComponent each update. Runtime-only (not serialized).
         float parentSpeed = 1;
 
+        // Time to show when the owning animation goes round in this update: the action
+        // ends its cycle and shows the next one already. 0 is none.
+        // Runtime-only (not serialized).
+        float nextTime = 0;
+
         FunctionSubscribe<void()> onStart;
         FunctionSubscribe<void()> onPause;
         FunctionSubscribe<void()> onStop;

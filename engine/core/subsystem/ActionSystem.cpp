@@ -17,6 +17,7 @@
 #include <cmath>
 #include <functional>
 #include <unordered_set>
+#include <utility>
 
 using namespace doriax;
 
@@ -648,6 +649,7 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
                 }
 
                 iaction->timecount = iaction->phase + timeDiff * iaction->speed;
+                iaction->nextTime = 0;
                 iaction->weight = animcomp->weight;
                 iaction->parentSpeed = action->speed * action->parentSpeed;
 
@@ -676,6 +678,8 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
     bool actionsPassed = totalActionsPassed == animcomp->actions.size();
     // timecount already runs at the action's speed
     bool durationPassed = animcomp->duration >= 0 && action->timecount >= animcomp->duration;
+    // goes round with the animation it is in
+    float nextTime = std::exchange(action->nextTime, 0.0f);
 
     if (actionsPassed || durationPassed) {
         if (!animcomp->loop) {
@@ -687,8 +691,21 @@ void ActionSystem::animationUpdate(double dt, Entity entity, ActionComponent& ac
             // keep the overshoot, or the cycle gets longer at lower frame rates
             if (loopDuration > 0 && action->timecount >= loopDuration){
                 action->timecount = std::fmod(action->timecount, loopDuration);
+                if (nextTime <= 0) nextTime = action->timecount;
             }else{
                 action->timecount = 0;
+            }
+        }
+    }
+
+    // its actions end now but show the next cycle, or the last pose would show twice.
+    // One that starts later in it would mix its last pose with the new ones
+    if (nextTime > 0 && std::all_of(animcomp->actions.begin(), animcomp->actions.end(),
+            [nextTime](const ActionFrame& frame){ return nextTime > frame.startTime; })){
+        for (const ActionFrame& frame : animcomp->actions){
+            if (ActionComponent* iaction = findAction(frame.action)){
+                const float time = iaction->phase + (nextTime - frame.startTime) * iaction->speed;
+                iaction->nextTime = getNestedTime(frame.action, *iaction, time, getFrameDuration(frame));
             }
         }
     }
@@ -705,17 +722,22 @@ void ActionSystem::setNestedTime(Entity entity, ActionComponent& action, float d
         nestedAnimations.push_back(entity);
     }
 
-    if (!animcomp->loop || action.speed < 0){
-        return;
+    action.timecount = getNestedTime(entity, action, action.timecount, duration);
+}
+
+float ActionSystem::getNestedTime(Entity entity, const ActionComponent& action, float time, float duration){
+    AnimationComponent* animcomp = scene->findComponent<AnimationComponent>(entity);
+    if (!animcomp || !animcomp->loop || action.speed < 0){
+        return time;
     }
 
     float cycle = getDuration(entity);
     if (cycle <= 0){
-        return;
+        return time;
     }
 
     // a loop repeats inside its frame, at least once, and holds where the frame ends
-    float time = std::min(action.timecount, std::max(action.phase + duration, cycle));
+    time = std::min(time, std::max(action.phase + duration, cycle));
     if (time > cycle){
         time = std::fmod(time, cycle);
         // whole cycles end on the last pose
@@ -723,7 +745,7 @@ void ActionSystem::setNestedTime(Entity entity, ActionComponent& action, float d
             time = cycle;
         }
     }
-    action.timecount = time;
+    return time;
 }
 
 void ActionSystem::processAnimation(double dt, Entity entity){
@@ -996,7 +1018,7 @@ void ActionSystem::timedActionStop(TimedActionComponent& timedaction){
     timedaction.value = 0;
 }
 
-bool ActionSystem::timedActionUpdate(double dt, Entity entity, ActionComponent& action, TimedActionComponent& timedaction){
+bool ActionSystem::timedActionTime(ActionComponent& action, TimedActionComponent& timedaction){
     // timecount already runs at the action's speed
     float duration = timedaction.duration;
     // ping-pong comes back to time 0 in twice the duration
@@ -1026,9 +1048,6 @@ bool ActionSystem::timedActionUpdate(double dt, Entity entity, ActionComponent& 
         timedaction.time = timedaction.pingPong ? 0 : 1;
         finished = !timedaction.loop;
     }
-
-    timedaction.value = timedaction.function.call(timedaction.time);
-    //Log::debug("step time %f value %f \n", timedaction.time, timedaction.value);
 
     return finished;
 }
@@ -1873,6 +1892,20 @@ bool ActionSystem::particlesActionUpdate(double dt, Entity entity, Entity target
     return false;
 }
 
+bool ActionSystem::keyframeTime(ActionComponent& action, const KeyframeTracksComponent& keyframe){
+    if (keyframe.times.empty()){
+        return false;
+    }
+
+    // a looping track starts over, keeping the overshoot
+    const float end = keyframe.times.back();
+    if (keyframe.loop && end > 0 && action.timecount >= end){
+        action.timecount = std::fmod(action.timecount, end);
+    }
+
+    return action.timecount >= end;
+}
+
 void ActionSystem::keyframeUpdate(double dt, ActionComponent& action, KeyframeTracksComponent& keyframe){
     if (keyframe.times.size() == 0)
         return;
@@ -2336,6 +2369,7 @@ void ActionSystem::tracksUpdate(Entity entity, const Signature& signature, const
 }
 
 void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponent& action){
+    const float nextTime = std::exchange(action.nextTime, 0.0f);
     Signature signature = scene->getSignature(entity);
     Signature targetSignature;
     // a destroyed target leaves an empty signature, without an error each frame
@@ -2373,9 +2407,10 @@ void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponen
     if (signature.test(scene->getComponentId<KeyframeTracksComponent>())){
         KeyframeTracksComponent& keyframe = scene->getComponent<KeyframeTracksComponent>(entity);
 
-        // a looping track starts over, keeping the overshoot
-        if (keyframe.loop && !keyframe.times.empty() && keyframe.times.back() > 0 && action.timecount >= keyframe.times.back()){
-            action.timecount = std::fmod(action.timecount, keyframe.times.back());
+        const bool finished = keyframeTime(action, keyframe);
+        if (nextTime > 0) {
+            action.timecount = nextTime;
+            keyframeTime(action, keyframe);
         }
 
         keyframeUpdate(dt, action, keyframe);
@@ -2390,7 +2425,7 @@ void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponen
         tracksUpdate(entity, signature, targetSignature, keyframe, action.target, action.weight);
 
         // Stop after applying final values
-        if (!keyframe.times.empty() && action.timecount >= keyframe.times.back()) {
+        if (finished) {
             actionStop(entity);
             return;
         }
@@ -2400,7 +2435,12 @@ void ActionSystem::processRunningAction(double dt, Entity entity, ActionComponen
     if (signature.test(scene->getComponentId<TimedActionComponent>())){
         TimedActionComponent& timedaction = scene->getComponent<TimedActionComponent>(entity);
 
-        bool finished = timedActionUpdate(dt, entity, action, timedaction);
+        const bool finished = timedActionTime(action, timedaction);
+        if (nextTime > 0) {
+            action.timecount = nextTime;
+            timedActionTime(action, timedaction);
+        }
+        timedaction.value = timedaction.function.call(timedaction.time);
         if (action.state != ActionState::Running) return;
 
         //Transform animation

@@ -94,6 +94,7 @@ namespace doriax{
 		void animationUpdate(double dt, Entity entity, ActionComponent& actionRef, AnimationComponent& animRef);
 		std::vector<Entity> animationChildEntities(const AnimationComponent& animcomp);
 		void setNestedTime(Entity entity, ActionComponent& action, float duration);
+		float getNestedTime(Entity entity, const ActionComponent& action, float time, float duration);
 		void updateAnimations(double dt);
 		void processAnimation(double dt, Entity entity);
 		// a clip that ended while it faded out leaves the blend at the pace of its fade
@@ -115,7 +116,7 @@ namespace doriax{
 
 		void timedActionStop(TimedActionComponent& timedaction);
 		// true when a non-looping action reached its end
-		bool timedActionUpdate(double dt, Entity entity, ActionComponent& action, TimedActionComponent& timedaction);
+		bool timedActionTime(ActionComponent& action, TimedActionComponent& timedaction);
 
 		void positionActionUpdate(double dt, ActionComponent& action, TimedActionComponent& timedaction, PositionActionComponent& posaction, Transform& transform);
 		void rotationActionUpdate(double dt, ActionComponent& action, TimedActionComponent& timedaction, RotationActionComponent& rotaction, Transform& transform);
@@ -175,6 +176,7 @@ namespace doriax{
 		bool particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, PointsComponent& points);
 
 		//Keyframe
+		bool keyframeTime(ActionComponent& action, const KeyframeTracksComponent& keyframe);
 		void keyframeUpdate(double dt, ActionComponent& action, KeyframeTracksComponent& keyframe);
 		void translateTracksUpdate(KeyframeTracksComponent& keyframe, TranslateTracksComponent& translatetracks, Entity target, float weight);
 		void scaleTracksUpdate(KeyframeTracksComponent& keyframe, ScaleTracksComponent& scaletracks, Entity target, float weight);
