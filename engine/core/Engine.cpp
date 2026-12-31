@@ -1604,6 +1604,7 @@ void Engine::systemViewDestroyed(){
         oneTimeScenes.clear();
     }
 
+    RenderSystem::destroyEmptyTextures();
     SystemRender::shutdown();
 
     compositeFramebuffer.destroy();

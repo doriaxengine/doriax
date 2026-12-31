@@ -744,14 +744,6 @@ void RenderSystem::destroy(){
         destroyMirrorCamera(mirrorCameras.begin()->first);
     }
 
-    // cannot destroy static textures because it affects other scenes
-    //emptyWhite.destroyTexture();
-    //emptyBlack.destroyTexture();
-    //emptyCubeBlack.destroyTexture();
-    //emptyNormal.destroyTexture();
-
-    emptyTexturesCreated = false;
-
     destroyFroxels();
     instanceComputes.clear();
     skinCaches.clear();
@@ -976,6 +968,18 @@ void RenderSystem::createEmptyTextures(){
             TextureFilter::NEAREST, TextureFilter::NEAREST,
             TextureWrap::CLAMP_TO_BORDER, TextureWrap::CLAMP_TO_BORDER);
     }
+}
+
+// every scene uses them, so they go with the view
+void RenderSystem::destroyEmptyTextures(){
+    for (TextureRender* texture : {&emptyWhite, &emptyArrayWhite, &emptyBlack, &emptyCubeBlack, &emptyCubeWhite, &emptyNormal, &emptyShadowDepth}){
+        texture->destroyTexture();
+    }
+    for (TextureRender& sampler : shaderSamplers){
+        sampler.destroyTexture();
+    }
+
+    emptyTexturesCreated = false;
 }
 
 // a light without a range reaches everything

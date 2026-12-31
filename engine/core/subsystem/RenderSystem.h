@@ -1496,6 +1496,8 @@ namespace doriax{
 		bool hasPendingTextures() const;
 		void getLoadCount(size_t& loaded, size_t& total) const;
 		bool hasPendingMeshLods() const;
+
+		static void destroyEmptyTextures();
 	
 		void load() override;
 		void draw() override;
