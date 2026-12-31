@@ -10068,10 +10068,15 @@ namespace {
             return crest;
         };
 
-        for (size_t s = 1; s < exclusion.wakeHistory.size(); s++){
+        const Vector2 center(exclusion.wakeLastPosition.x, exclusion.wakeLastPosition.z);
+        const bool churning = crossing && speed > 0.05f;
+        // ends the track, so waves grow with the hull instead of a sample at a time
+        const WaterWakeSample bow = {center + direction * halfLength, direction, speed, exclusion.wakeTime, waterEntity};
+        const size_t samples = exclusion.wakeHistory.size();
+        for (size_t s = 1; s < samples + (churning ? 1 : 0); s++){
             const WaterWakeSample& a = exclusion.wakeHistory[s - 1];
-            const WaterWakeSample& b = exclusion.wakeHistory[s];
-            if (a.water != waterEntity || b.water != waterEntity || (b.position - a.position).length() > std::max(3.0f, halfLength))
+            const WaterWakeSample& b = (s < samples) ? exclusion.wakeHistory[s] : bow;
+            if (a.last || a.water != waterEntity || b.water != waterEntity || (b.position - a.position).length() > std::max(3.0f, halfLength))
                 continue;
 
             const Crest crestA = getCrest(a);
@@ -10109,11 +10114,10 @@ namespace {
             }
         }
 
-        if (!crossing || speed <= 0.05f)
+        if (!churning)
             return;
 
         const float ratio = speed / hullSpeed;
-        const Vector2 center(exclusion.wakeLastPosition.x, exclusion.wakeLastPosition.z);
         const Vector2 across(-direction.y, direction.x);
         const Vector2 stern = center - direction * halfLength;
         const Vector2 from = (exclusion.wakeSternValid && (stern - exclusion.wakeLastStern).length() < 3.0f) ? exclusion.wakeLastStern : stern;
@@ -11491,6 +11495,7 @@ void RenderSystem::updateWaterWakes(double dt, const CameraComponent& camera, co
             }
         }else{
             exclusion.wakeSternValid = false;
+            if (!exclusion.wakeHistory.empty()) exclusion.wakeHistory.back().last = true;
         }
         size_t expired = 0;
         while (exclusion.wakeHistory.size() - expired > 256 || (expired < exclusion.wakeHistory.size() && exclusion.wakeTime - exclusion.wakeHistory[expired].time > 60.0f)){
