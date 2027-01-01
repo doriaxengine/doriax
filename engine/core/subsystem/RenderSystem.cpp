@@ -1185,6 +1185,7 @@ unsigned int RenderSystem::getShadowCascades(const LightComponent& light) const{
     if (camera && camera->type != CameraType::CAMERA_PERSPECTIVE)
         return 1;
 
+    static_assert(MAX_SHADOWCASCADES >= 1 && MAX_SHADOWCASCADES <= 6, "A light has a camera for up to 6 cascades");
     return std::clamp(light.numShadowCascades, 1u, (unsigned int)MAX_SHADOWCASCADES);
 }
 

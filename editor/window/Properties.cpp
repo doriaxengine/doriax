@@ -90,6 +90,7 @@
 #include <algorithm>
 #include <unordered_set>
 #include <memory>
+#include <numeric>
 
 using namespace doriax;
 
@@ -585,7 +586,11 @@ static std::vector<editor::EnumEntry> entriesJoint3DType = {
     { (int)Joint3DType::PULLEY, "Pulley" }
 };
 
-static std::vector<int> cascadeValues = { 1, 2, 3, 4, 5, 6 };
+static std::vector<int> cascadeValues = []{
+    std::vector<int> values(MAX_SHADOWCASCADES);
+    std::iota(values.begin(), values.end(), 1);
+    return values;
+}();
 static std::vector<int> po2Values = { 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384 };
 // reflection probe captures are clamped to [16, 1024] in RenderSystem
 static std::vector<int> probeResolutionValues = { 16, 32, 64, 128, 256, 512, 1024 };
