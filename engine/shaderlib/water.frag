@@ -44,7 +44,7 @@ uniform u_fs_waterParams {
 uniform u_fs_lighting {
     vec4 direction_range[MAX_LIGHTS]; //direction.xyz and range.w
     vec4 color_intensity[MAX_LIGHTS]; //color.xyz and intensity.w
-    vec4 position_type[MAX_LIGHTS]; //position.xyz and type.w
+    vec4 position_type[MAX_LIGHTS]; //position.xyz (directional: where the first cascades end) and type.w
     vec4 inCone_ouCone_shadows_cascades[MAX_LIGHTS]; //innerConeCos.x, outerConeCos.y, shadowMapIndex.z, numCascades.w
     vec4 spotUp_maskAspect[MAX_LIGHTS]; //spot projection up.xyz; mask width/height in .w (0 = default circle)
     vec4 eyePos; //eyePos.xyz
@@ -52,7 +52,7 @@ uniform u_fs_lighting {
     vec4 globalIllum; //globalColor.xyz and globalIntensity.w
     vec4 envColor; //environment color.rgb (linear) and environment rotation.w (radians)
     vec4 viewportInfo; //1.0/viewportSize.xy in .xy, rendering-flipped flag in .w
-    vec4 viewportOrigin; //where the color pass starts in gl_FragCoord.xy
+    vec4 viewportOrigin; //where the color pass starts in gl_FragCoord.xy, number of lights in .z
 } lighting;
 
 uniform texture2D u_waterNormalTexture;
@@ -516,7 +516,7 @@ float getShadowVisibility(Light light, vec3 pointToLight){
     if (light.type == LightType_Directional){
         // cascades are fitted to the main camera
         float viewDepth = dot(lighting.cameraDir.xyz, lighting.eyePos.xyz - v_position);
-        return 1.0 - shadowCascadedCalculationPCF(light.shadowMapIndex, light.numShadowCascades, viewDepth, NdotL);
+        return 1.0 - shadowCascadedCalculationPCF(light.shadowMapIndex, light.numShadowCascades, light.position, viewDepth, NdotL);
     }
     return 1.0 - shadowCubeCalculationPCF(light.shadowMapIndex, -pointToLight, NdotL);
 }
@@ -628,6 +628,7 @@ void main(){
         // first, or the surf would need more registers than some GPUs have
         float visibility[MAX_LIGHTS];
         for (int i = 0; i < MAX_LIGHTS; ++i){
+            if (i >= int(lighting.viewportOrigin.z)) break;
             Light light = getSceneLight(i);
             visibility[i] = 1.0;
             if (water.flags.x > 0.5 && light.intensity > 0.0){
@@ -762,6 +763,7 @@ void main(){
 
     if (water.flags.x > 0.5){
         for (int i = 0; i < MAX_LIGHTS; ++i){
+            if (i >= int(lighting.viewportOrigin.z)) break;
             Light light = getSceneLight(i);
 
             if (light.intensity <= 0.0){

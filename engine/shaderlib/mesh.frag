@@ -126,7 +126,7 @@ uniform u_fs_pbrParams {
     uniform u_fs_lighting {
         vec4 direction_range[MAX_LIGHTS]; //direction.xyz and range.w
         vec4 color_intensity[MAX_LIGHTS]; //color.xyz and intensity.w
-        vec4 position_type[MAX_LIGHTS]; //position.xyz and type.w
+        vec4 position_type[MAX_LIGHTS]; //position.xyz (directional: where the first cascades end) and type.w
         vec4 inCone_ouCone_shadows_cascades[MAX_LIGHTS]; //innerConeCos.x, outerConeCos.y, shadowMapIndex.z (-1.0 if no shadow), numCascades.w
         vec4 spotUp_maskAspect[MAX_LIGHTS]; //spot projection up.xyz; mask width/height in .w (0 = default circle)
         vec4 eyePos; //eyePos.xyz and perspective.w
@@ -134,7 +134,7 @@ uniform u_fs_pbrParams {
         vec4 globalIllum; //globalColor.xyz and globalIntensity.w
         vec4 envColor; //environment color.rgb (linear) and environment rotation.w (radians)
         vec4 viewportInfo; //1.0/viewportSize.xy in .xy
-        vec4 viewportOrigin; //where the color pass starts in gl_FragCoord.xy
+        vec4 viewportOrigin; //where the color pass starts in gl_FragCoord.xy, number of lights in .z
     } lighting;
 #endif
 
@@ -566,6 +566,7 @@ void main() {
         // Apply light sources
         #ifdef USE_PUNCTUAL
             for (int i = 0; i < MAX_LIGHTS; ++i){
+                if (i >= int(lighting.viewportOrigin.z)) break;
                 Light light = Light(
                     #ifdef DIRECTIONAL_LIGHTS_ONLY
                     LightType_Directional, // constant: the point and spot paths compile out
@@ -616,7 +617,7 @@ void main() {
                                 shadow = 1.0 - shadowCalculationPCF(light.shadowMapIndex, NdotL);
                             }else if(light.type == LightType_Directional){
                                 float viewDepth = dot(lighting.cameraDir.xyz, toEye);
-                                shadow = 1.0 - shadowCascadedCalculationPCF(light.shadowMapIndex, light.numShadowCascades, viewDepth, NdotL);
+                                shadow = 1.0 - shadowCascadedCalculationPCF(light.shadowMapIndex, light.numShadowCascades, light.position, viewDepth, NdotL);
                             #ifndef DIRECTIONAL_LIGHTS_ONLY
                             }else if(light.type == LightType_Point){
                                 shadow = 1.0 - shadowCubeCalculationPCF(light.shadowMapIndex, -pointToLight, NdotL);

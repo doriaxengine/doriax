@@ -24,6 +24,7 @@
 #define SHADOW_CUBE_FACES 6
 #endif
 
+// no more than 4, the shaders take three splits
 #ifndef MAX_SHADOWCASCADES
 #define MAX_SHADOWCASCADES 4
 #endif

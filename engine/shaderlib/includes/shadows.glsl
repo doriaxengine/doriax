@@ -2,7 +2,7 @@
 // the engine can set: a loop the GPU cannot bound is a device hang, not a glitch.
 #ifdef IS_HLSL
 // HLSL unrolls any loop holding a texture lookup, so the PCF bound has to be a
-// constant and its taps multiply with the light and cascade loops around it.
+// constant and its taps multiply with the light loop around it.
 // Capping keeps that compilable: MEDIUM and HIGH quality render as LOW here.
 const int MAX_PCF_RADIUS = 1;   // 3x3 kernel
 const int MAX_PCF_RINGS = 1;    // center + 1 ring
@@ -59,12 +59,8 @@ Shadow getShadowCubeConf(int baseIndex){
 float shadowCompare(int shadowMapIndex, float currentDepth, float bias, vec2 texCoords){
     vec4 rect = uShadows.atlasRect[shadowMapIndex];
     vec3 atlasPos = vec3(getShadowAtlasUV(rect, texCoords), currentDepth - bias);
-    #ifdef IS_HLSL
-        // without a gradient the loops stay loops, which compiles 5x faster
-        float visibility = textureLod(sampler2DShadow(u_shadowAtlas, u_shadowAtlas_smp), atlasPos, 0.0);
-    #else
-        float visibility = texture(sampler2DShadow(u_shadowAtlas, u_shadowAtlas_smp), atlasPos);
-    #endif
+    // no gradient, for which Direct3D unrolls the loops around it
+    float visibility = textureLod(sampler2DShadow(u_shadowAtlas, u_shadowAtlas_smp), atlasPos, 0.0);
     return 1.0 - visibility;
 }
 
@@ -90,15 +86,28 @@ float shadowCalculationAux(int shadowMapIndex, Shadow shadowConf, float NdotL){
     // so quality changes need no shader rebuild: 0 = 1 tap, 1 = 3x3, 2 = 5x5, 3 = 7x7
     int pcfRadius = clamp(int(lighting.cameraDir.w), 0, MAX_PCF_RADIUS);
 
-    if (pcfRadius > 0){
+    // the (2r+1)^2 box of bilinear taps weighs texels [1-f, 1, .., 1, f] per axis;
+    // one bilinear fetch per texel pair, placed by the weights, gives the same result
+    vec2 texelPos = proj_coords.xy * shadowConf.mapSize - 0.5;
+    vec2 base = floor(texelPos);
+    vec2 f = texelPos - base;
 
-        // the (2r+1)^2 box of bilinear taps weighs texels [1-f, 1, .., 1, f] per axis;
-        // one bilinear fetch per texel pair, placed by the weights, gives the same result
-        vec2 texelPos = proj_coords.xy * shadowConf.mapSize - 0.5;
-        vec2 base = floor(texelPos);
-        vec2 f = texelPos - base;
+    if (pcfRadius == 1){
 
-        // constant bound: HLSL unrolls any loop holding a texture lookup
+        // the default, without the loops below: they cost more than its four taps
+        vec2 w0 = 2.0 - f;
+        vec2 w1 = 1.0 + f;
+        vec2 uv0 = clamp((base - 0.5 + 1.0 / w0) * texel_size, slotMin, slotMax);
+        vec2 uv1 = clamp((base + 1.5 + f / w1) * texel_size, slotMin, slotMax);
+        shadow += w0.x * w0.y * shadowCompare(shadowMapIndex, currentDepth, bias, uv0);
+        shadow += w1.x * w0.y * shadowCompare(shadowMapIndex, currentDepth, bias, vec2(uv1.x, uv0.y));
+        shadow += w0.x * w1.y * shadowCompare(shadowMapIndex, currentDepth, bias, vec2(uv0.x, uv1.y));
+        shadow += w1.x * w1.y * shadowCompare(shadowMapIndex, currentDepth, bias, uv1);
+        shadow /= 9.0;
+
+    #ifndef IS_HLSL
+    } else if (pcfRadius > 1){
+
         for (int kx = 0; kx <= MAX_PCF_RADIUS; ++kx) {
             if (kx > pcfRadius) break;
             float wx0 = (kx == 0) ? 1.0 - f.x : 1.0;
@@ -117,6 +126,7 @@ float shadowCalculationAux(int shadowMapIndex, Shadow shadowConf, float NdotL){
         }
         float pcfTaps = float(2 * pcfRadius + 1);
         shadow /= pcfTaps * pcfTaps;
+    #endif
 
     } else {
 
@@ -138,34 +148,30 @@ float shadowCalculationPCF(int shadowMapIndex, float NdotL) {
 }
 
 // Past a split the finer cascade still covers a band (its shadowParams.y) where the next one fades in.
-float shadowCascadedCalculationPCF(int shadowMapIndex, int numShadowCascades, float viewDepth, float NdotL) {
-    for (int c = 0; c < MAX_SHADOWCASCADES; c++){
-        if (c < numShadowCascades){
-            int index = shadowMapIndex + c;
-            vec2 nearFar = uShadows.bias_texSize_nearFar[index].zw;
-            if ((viewDepth >= nearFar.x) && (viewDepth <= nearFar.y)){
-                float shadow = shadowCalculationAux(index, getShadow2DConf(index), NdotL);
+float shadowCascadedCalculationPCF(int shadowMapIndex, int numShadowCascades, vec3 splits, float viewDepth, float NdotL) {
+    int c = min(int(viewDepth > splits.x) + int(viewDepth > splits.y) + int(viewDepth > splits.z), numShadowCascades - 1);
+    int index = shadowMapIndex + c;
+    vec2 nearFar = uShadows.bias_texSize_nearFar[index].zw;
+    if (viewDepth < nearFar.x || viewDepth > nearFar.y)
+        return 0.0;
 
-                if (c > 0){
-                    float band = uShadows.shadowParams[index - 1].y;
-                    float t = (band > 0.0) ? (viewDepth - nearFar.x) / band : 1.0;
-                    if (t < 1.0){
-                        float finer = shadowCalculationAux(index - 1, getShadow2DConf(index - 1), NdotL);
-                        shadow = mix(finer, shadow, smoothstep(0.0, 1.0, t));
-                    }
-                }
+    float shadow = shadowCalculationAux(index, getShadow2DConf(index), NdotL);
 
-                // no line where the shadows end
-                float endFade = uShadows.shadowParams[index].z;
-                if (endFade > 0.0)
-                    shadow *= 1.0 - smoothstep(nearFar.y - endFade, nearFar.y, viewDepth);
-
-                return shadow;
-            }
+    if (c > 0){
+        float band = uShadows.shadowParams[index - 1].y;
+        float t = (band > 0.0) ? (viewDepth - nearFar.x) / band : 1.0;
+        if (t < 1.0){
+            float finer = shadowCalculationAux(index - 1, getShadow2DConf(index - 1), NdotL);
+            shadow = mix(finer, shadow, smoothstep(0.0, 1.0, t));
         }
     }
 
-    return 0.0;
+    // no line where the shadows end
+    float endFade = uShadows.shadowParams[index].z;
+    if (endFade > 0.0)
+        shadow *= 1.0 - smoothstep(nearFar.y - endFade, nearFar.y, viewDepth);
+
+    return shadow;
 }
 
 #ifndef DIRECTIONAL_LIGHTS_ONLY

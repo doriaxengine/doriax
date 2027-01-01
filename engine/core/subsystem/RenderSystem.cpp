@@ -1119,7 +1119,13 @@ void RenderSystem::setLightSlot(int slot, size_t index){
     auto lights = scene->getComponentArray<LightComponent>();
     const LightComponent& light = lights->getComponentFromIndex(index);
     Transform* transform = scene->findComponent<Transform>(lights->getEntity(index));
-    const Vector3 worldPosition = transform ? transform->worldPosition : Vector3::ZERO;
+    Vector3 position = transform ? transform->worldPosition : Vector3::ZERO;
+    // no position, so where its first cascades end
+    if (light.type == LightType::DIRECTIONAL){
+        const int last = (int)getShadowCascades(light) - 1;
+        for (int c = 0; c < 3; c++)
+            position[c] = light.cameras[std::min(c, last)].nearFar.y;
+    }
 
     int type = 0;
     if (light.type == LightType::POINT)
@@ -1129,7 +1135,7 @@ void RenderSystem::setLightSlot(int slot, size_t index){
 
     fs_lighting.direction_range[slot] = Vector4(light.worldDirection.x, light.worldDirection.y, light.worldDirection.z, light.range);
     fs_lighting.color_intensity[slot] = Vector4(light.color.x, light.color.y, light.color.z, light.intensity);
-    fs_lighting.position_type[slot] = Vector4(worldPosition.x, worldPosition.y, worldPosition.z, (float)type);
+    fs_lighting.position_type[slot] = Vector4(position.x, position.y, position.z, (float)type);
     fs_lighting.inCon_ouCon_shadows_cascades[slot] = Vector4(light.innerConeCos, light.outerConeCos, light.shadowMapIndex, getShadowCascades(light));
     fs_lighting.spotUp_maskAspect[slot] = Vector4(
         light.worldUp.x,
@@ -1579,6 +1585,7 @@ void RenderSystem::processLights(int numLights, CameraComponent& camera, Transfo
     }
 
     // Setting intensity of other lights to zero
+    fs_lighting.viewportOrigin.z = (float)numLights;
     for (int i = numLights; i < MAX_LIGHTS; i++){
         fs_lighting.color_intensity[i].w = 0.0;
         fs_lighting.spotUp_maskAspect[i].w = 0.0;
@@ -15894,7 +15901,8 @@ void RenderSystem::draw(){
         fs_lighting.viewportInfo = Vector4(passWidth > 0.0f ? 1.0f / passWidth : 0.0f, passHeight > 0.0f ? 1.0f / passHeight : 0.0f,
                                            (isMainCamera && scene->isGTAODebug()) ? 1.0f : 0.0f, isRenderingFlipped(camera) ? 1.0f : 0.0f);
         // bars are centered: same origin from the top or bottom
-        fs_lighting.viewportOrigin = Vector4(colorPassViewport.getX(), colorPassViewport.getY(), 0.0f, 0.0f);
+        fs_lighting.viewportOrigin.x = colorPassViewport.getX();
+        fs_lighting.viewportOrigin.y = colorPassViewport.getY();
 
 
         //---------Draw opaque meshes and UI----------
