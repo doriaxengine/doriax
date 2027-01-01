@@ -910,6 +910,98 @@ void Body3D::setAngularVelocityClamped(Vector3 angularVelocity){
     }
 }
 
+float Body3D::getMaxAngularVelocity() const {
+    Body3DComponent& body = getComponent<Body3DComponent>();
+
+    checkBody(body);
+
+    return getBodyInterface().GetMaxAngularVelocity(body.body);
+}
+
+void Body3D::setMaxAngularVelocity(float velocity) {
+    Body3DComponent& body = getComponent<Body3DComponent>();
+
+    checkBody(body);
+
+    getBodyInterface().SetMaxAngularVelocity(body.body, velocity);
+}
+
+float Body3D::getMaxLinearVelocity() const {
+    Body3DComponent& body = getComponent<Body3DComponent>();
+
+    checkBody(body);
+
+    return getBodyInterface().GetMaxLinearVelocity(body.body);
+}
+
+void Body3D::setMaxLinearVelocity(float velocity) {
+    Body3DComponent& body = getComponent<Body3DComponent>();
+
+    checkBody(body);
+
+    getBodyInterface().SetMaxLinearVelocity(body.body, velocity);
+}
+
+float Body3D::getLinearDamping() const {
+    Body3DComponent& body = getComponent<Body3DComponent>();
+
+    checkBody(body);
+
+    if (!body.body.IsInvalid()){
+        const JPH::Body& jbody = getJoltBody();
+        const JPH::MotionProperties* motionProperties = jbody.GetMotionPropertiesUnchecked();
+        if (motionProperties){
+            return motionProperties->GetLinearDamping();
+        }
+    }
+    
+    return 0.0f;
+}
+
+void Body3D::setLinearDamping(float damping) {
+    Body3DComponent& body = getComponent<Body3DComponent>();
+
+    checkBody(body);
+
+    if (!body.body.IsInvalid()){
+        JPH::Body& jbody = getJoltBodyWrite();
+        JPH::MotionProperties* motionProperties = jbody.GetMotionPropertiesUnchecked();
+        if (motionProperties){
+            motionProperties->SetLinearDamping(damping);
+        }
+    }
+}
+
+float Body3D::getAngularDamping() const {
+    Body3DComponent& body = getComponent<Body3DComponent>();
+
+    checkBody(body);
+
+    if (!body.body.IsInvalid()){
+        const JPH::Body& jbody = getJoltBody();
+        const JPH::MotionProperties* motionProperties = jbody.GetMotionPropertiesUnchecked();
+        if (motionProperties){
+            return motionProperties->GetAngularDamping();
+        }
+    }
+
+    return 0.0f;
+}
+
+void Body3D::setAngularDamping(float damping) {
+    Body3DComponent& body = getComponent<Body3DComponent>();
+
+    checkBody(body);
+
+    if (!body.body.IsInvalid()){
+        JPH::Body& jbody = getJoltBodyWrite();
+        JPH::MotionProperties* motionProperties = jbody.GetMotionPropertiesUnchecked();
+        if (motionProperties){
+            motionProperties->SetAngularDamping(damping);
+        }
+    }
+}
+
 Vector3 Body3D::getPointVelocityCOM(Vector3 pointRelativeToCOM) const{
     JPH::Vec3 vec = getJoltBody().GetPointVelocityCOM(JPH::Vec3(pointRelativeToCOM.x, pointRelativeToCOM.y, pointRelativeToCOM.z));
 

@@ -163,6 +163,15 @@ namespace doriax{
         void setAngularVelocity(Vector3 angularVelocity);
         void setAngularVelocityClamped(Vector3 angularVelocity);
 
+		float getMaxAngularVelocity() const;
+		void setMaxAngularVelocity(float velocity);
+		float getMaxLinearVelocity() const;
+		void setMaxLinearVelocity(float velocity);
+		float getLinearDamping() const;
+		void setLinearDamping(float damping);
+		float getAngularDamping() const;
+		void setAngularDamping(float damping);
+
         // center of mass
         Vector3 getPointVelocityCOM(Vector3 pointRelativeToCOM) const;
         Vector3 getPointVelocity(Vector3 point) const;
