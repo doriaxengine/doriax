@@ -3557,7 +3557,7 @@ ActionResult EditorActionExecutor::findVehicle3DWheels(const Json& arguments) {
     const bool bodyAdded = !scene->findComponent<Body3DComponent>(entity);
     auto multiCmd = std::make_unique<MultiPropertyCmd>();
     if (!ProjectUtils::addVehicle3DCmds(project, sceneId, entity, multiCmd.get())) {
-        return failResult("No wheel was found: they are the meshes under the entity with wheel, tire or tyre in the name. Name them so, or set the axles with set_component_property.");
+        return failResult("No wheel was found: they are the meshes under the entity with wheel, tire or tyre in the name. Name them so and try again, or ask the user to press Add Axle in the Properties of the vehicle.");
     }
     CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd.release());
 
