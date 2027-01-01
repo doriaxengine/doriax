@@ -854,9 +854,9 @@ void Body3D::setLinearVelocity(Vector3 linearVelocity){
 
     checkBody(body);
     getBodyInterface().SetLinearVelocity(body.body, JPH::Vec3(linearVelocity.x, linearVelocity.y, linearVelocity.z));
-    // kept by a move or turn to its Transform
+    // kept by a move or turn to its Transform, as its limit left it
     body.followingPosition = false;
-    body.keptVelocity = linearVelocity;
+    body.keptVelocity = getLinearVelocity();
 }
 
 void Body3D::setLinearVelocityClamped(Vector3 linearVelocity){
