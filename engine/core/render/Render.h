@@ -209,6 +209,7 @@ namespace doriax{
         SPOTMASKATLAS,       // projected spot masks, one horizontal tile per 3D light slot
         BONES,
         WATERNORMAL,         // water ripple normal map
+        WATERFOAM,           // where the foam of a water stays the longest
         WATERREFLECTION,     // water planar reflection camera target
         WATERREFRACTION,     // copy of the scene drawn before the water
         WATEREXCLUSION,      // hull maps of the volumes keeping the water out

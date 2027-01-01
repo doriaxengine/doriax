@@ -48,6 +48,7 @@ namespace doriax::editor{
         static std::string formatVector4(const Vector4& v);
         static std::string formatShaderUniforms(const ShaderUniformValues& uniforms);
         static std::string formatRect(const Rect& r);
+        static std::string formatSpriteFrame(const SpriteFrameData& frame);
         static std::string formatPrimitiveType(PrimitiveType type);
         static std::string formatEaseType(EaseType type);
         static std::string formatEase(const Ease& ease);
@@ -186,6 +187,7 @@ namespace doriax::editor{
         static std::string createCharacter2DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName = "", std::string entityName = "", bool assignExisting = false);
         static std::string createSoftBody3DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName = "", std::string entityName = "", bool assignExisting = false);
         static std::string createRagdoll3DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName = "", std::string entityName = "", bool assignExisting = false);
+        static std::string createVehicle3DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName = "", std::string entityName = "", bool assignExisting = false, const std::unordered_map<Entity, std::string>* entityVarNames = nullptr);
         static std::string createBone2DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName = "", std::string entityName = "", bool assignExisting = false);
         static std::string createIK2DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName = "", std::string entityName = "", bool assignExisting = false, const std::unordered_map<Entity, std::string>* entityVarNames = nullptr);
         static std::string createRagdoll2DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName = "", std::string entityName = "", bool assignExisting = false);

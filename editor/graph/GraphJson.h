@@ -55,9 +55,9 @@ namespace doriax::editor {
             if (ownPins && ownPins(node, inputs, outputs)) {
                 item["pins"] = {{"inputs", nlohmann::json::array()}, {"outputs", nlohmann::json::array()}};
                 for (const NodePin& pin : inputs)
-                    item["pins"]["inputs"].push_back({{"name", pin.name}, {"type", pin.type}});
+                    item["pins"]["inputs"].push_back({{"name", pin.name}, {"type", pin.kind == PinKind::EXECUTION ? "execution" : pin.type}});
                 for (const NodePin& pin : outputs)
-                    item["pins"]["outputs"].push_back({{"name", pin.name}, {"type", pin.type}});
+                    item["pins"]["outputs"].push_back({{"name", pin.name}, {"type", pin.kind == PinKind::EXECUTION ? "execution" : pin.type}});
             }
             out["nodes"].push_back(item);
         }

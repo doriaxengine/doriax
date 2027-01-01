@@ -60,7 +60,7 @@ namespace doriax{
 		Vector4 globalIllum; //global illumination
 		Vector4 envColor; //environment color.rgb (linear) and environment rotation.w (radians)
 		Vector4 viewportInfo; //1.0/viewportSize.xy in .xy (used by USE_GTAO)
-		Vector4 viewportOrigin; //where the color pass starts in gl_FragCoord.xy (used by USE_GTAO)
+		Vector4 viewportOrigin; //where the color pass starts in gl_FragCoord.xy (used by USE_GTAO), number of lights in .z
 	} fs_lighting_t;
 
 	typedef struct fs_lighting2d_t {
@@ -113,7 +113,7 @@ namespace doriax{
 	// all shadows of the frame, point lights last
 	typedef struct fs_shadows_t {
 	    Matrix4 lightViewProjectionMatrix[MAX_SHADOW_ATLAS_SLOTS];
-	    Vector4 shadowParams[MAX_SHADOW_ATLAS_SLOTS]; // normalBias in .x, splitBlend in .y
+	    Vector4 shadowParams[MAX_SHADOW_ATLAS_SLOTS]; // normalBias in .x, splitBlend in .y, endFade in .z
         Vector4 bias_texSize_nearFar[MAX_SHADOW_ATLAS_SLOTS];
         // xy = atlas origin, zw = atlas scale (directional/spot)
         Vector4 atlasRect[MAX_SHADOW_ATLAS_SLOTS];
@@ -246,7 +246,7 @@ namespace doriax{
 		Vector4 flags;         // x = scene lights on, y = IBL ambient available, z = planar reflection, w = eye inside the water
 		Vector4 refraction;    // x = distortion, y = 1 when this pass has the scene copy
 		Vector4 refractionRect; // xy = view origin, zw = view size, in scene copy uv
-		Vector4 caustics;      // x = strength, y = 1 / cell size
+		Vector4 caustics;      // x = strength, y = 1 / cell size, z = 1 / foam tile size
 		Vector4 waves[WATER_WAVE_COUNT]; // as in vs_water_t
 		Vector4 waveScale;     // x = longest wavelength
 		Vector4 waveParams;    // x = crest steepness, y = water level
@@ -1076,7 +1076,7 @@ namespace doriax{
 		void updateAxisPlanes(const CameraComponent& camera);
 		void drawSettledSprite(int settled, size_t index, const Transform& transform);
 		void flushSpriteSegment();
-		Rect getScissorRect(UILayoutComponent& layout, const ImageComponent& img, Transform& transform, const Rect& passViewport);
+		Rect getScissorRect(UILayoutComponent& layout, const PatchBorder& border, Transform& transform, const Rect& passViewport);
 
 		// mesh LOD
 		struct LodAttribute{
@@ -1496,6 +1496,8 @@ namespace doriax{
 		bool hasPendingTextures() const;
 		void getLoadCount(size_t& loaded, size_t& total) const;
 		bool hasPendingMeshLods() const;
+
+		static void destroyEmptyTextures();
 	
 		void load() override;
 		void draw() override;

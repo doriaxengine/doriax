@@ -11,6 +11,7 @@
 
 #include <iostream>
 #include <algorithm>
+#include <limits>
 
 using namespace doriax;
 
@@ -101,14 +102,19 @@ Body3D& Body3D::operator=(const Body3D& rhs){
 }
 
 void Body3D::checkBody(const Body3DComponent& body) const{
-    if (body.body.IsInvalid()){
-        // a script's init runs before the scene's first load
-        scene->getSystem<PhysicsSystem>()->loadAndPlaceBody3D(entity);
+    if (!body.body.IsInvalid() && !body.needReloadBody && !body.needUpdateShapes){
+        return;
+    }
 
-        if (body.body.IsInvalid()){
-            Log::error("Body3D is not loaded");
-            throw std::runtime_error("Body3D is not loaded");
-        }
+    // a script's init runs before the scene's first load, or the reload of a Play
+    PhysicsSystem* physics = scene->getSystem<PhysicsSystem>().get();
+    if (body.body.IsInvalid() || !physics->isSteppingWorld3D()){
+        physics->loadAndPlaceBody3D(entity);
+    }
+
+    if (body.body.IsInvalid()){
+        Log::error("Body3D is not loaded");
+        throw std::runtime_error("Body3D is not loaded");
     }
 }
 
@@ -151,9 +157,8 @@ JPH::Body* Body3D::getJoltBodyNoLock() const{
 }
 
 void Body3D::load(){
-    Body3DComponent& body = getComponent<Body3DComponent>();
-    body.needReloadBody = true;
-    body.needUpdateShapes = true;
+    // not needReloadBody, which would stop a moving body
+    getComponent<Body3DComponent>().needUpdateShapes = true;
 
     scene->getSystem<PhysicsSystem>()->loadAndPlaceBody3D(entity);
 }
@@ -277,8 +282,10 @@ int Body3D::createConvexHullShape(Vector3 position, Quaternion rotation, std::ve
     if (index < 0) return index;
 
     Shape3D& shape = body.shapes[index];
-    if (!vertices.empty() && !shape.vertices.validIndex((int)vertices.size() - 1)){
-        vertices = outerPoints(vertices, shape.vertices.size());
+    if (vertices.size() > MAX_SHAPE_VERTICES_3D){
+        // the editor has room for every one of them
+        const bool fits = shape.vertices.validIndex((int)vertices.size() - 1);
+        vertices = outerPoints(vertices, fits ? vertices.size() : shape.vertices.size());
     }
     shape.type = Shape3DType::CONVEX_HULL;
     shape.position = position;
@@ -324,22 +331,21 @@ int Body3D::createMeshShape(Vector3 position, Quaternion rotation, std::vector<V
     shape.position = position;
     shape.rotation = rotation;
     shape.source = Shape3DSource::RAW_MESH;
+    // lists that the arrays or their counts cannot hold stay outside the component
+    auto fits = [](const auto& array, size_t count){
+        return count == 0 || (count <= std::numeric_limits<uint16_t>::max() && array.validIndex((int)count - 1));
+    };
+    if (!fits(shape.vertices, vertices.size()) || !fits(shape.indices, indices.size())){
+        shape.largeMesh = std::make_shared<Shape3DMesh>(Shape3DMesh{std::move(vertices), std::move(indices)});
+        return index;
+    }
+
     shape.numVertices = vertices.size();
-    for (size_t i = 0; i < shape.numVertices; i++){
-        if (!shape.vertices.validIndex(i)){
-            Log::warn("Mesh shape vertices truncated from %zu to %zu (MAX_SHAPE_VERTICES_3D)", shape.numVertices, i);
-            shape.numVertices = i;
-            break;
-        }
+    for (size_t i = 0; i < vertices.size(); i++){
         shape.vertices[i] = vertices[i];
     }
     shape.numIndices = indices.size();
-    for (size_t i = 0; i < shape.numIndices; i++){
-        if (!shape.indices.validIndex(i)){
-            Log::warn("Mesh shape indices truncated from %zu to %zu (MAX_SHAPE_INDICES_3D)", shape.numIndices, i);
-            shape.numIndices = i;
-            break;
-        }
+    for (size_t i = 0; i < indices.size(); i++){
         shape.indices[i] = indices[i];
     }
 
@@ -390,10 +396,11 @@ void Body3D::setShapeDensity(size_t index, float density){
 
     if (index >= 0 && index < body.numShapes){
         body.shapes[index].density = density;
-        if (body.shapes[index].shape && body.shapes[index].shape->GetType() == JPH::EShapeType::Convex){
-            JPH::ConvexShape* convexShape = (JPH::ConvexShape*)body.shapes[index].shape.GetPtr();
+        const JPH::ShapeRefC& shape = body.shapes[index].shape;
+        if (shape && shape->GetType() == JPH::EShapeType::Convex){
+            JPH::ConvexShape* convexShape = (JPH::ConvexShape*)shape.GetPtr();
             convexShape->SetDensity(density);
-        }else{
+        }else if (shape){
             Log::warn("The shape %i does not have density", index);
         }
     }else{
@@ -469,6 +476,12 @@ void Body3D::setType(BodyType type){
     body.type = type;
 
     if (!body.body.IsInvalid()){
+        // one made static has no mass in Jolt, it is made again
+        if (type != BodyType::STATIC && !getJoltBodyNoLock()->GetMotionPropertiesUnchecked()){
+            body.needUpdateShapes = true;
+            return;
+        }
+
         JPH::EActivation activation = JPH::EActivation::DontActivate;
 
         if (type != BodyType::STATIC){
@@ -534,8 +547,9 @@ void Body3D::setIsSensor(bool sensor){
     Body3DComponent& body = getComponent<Body3DComponent>();
     body.sensor = sensor;
 
-    if (!body.body.IsInvalid()){
-        getJoltBodyWrite().SetIsSensor(sensor);
+    if (!body.body.IsInvalid() && getBodyInterface().IsSensor(body.body) != sensor){
+        scene->getSystem<PhysicsSystem>()->wakeRestingOn3D(body.body);
+        getBodyInterface().SetIsSensor(body.body, sensor);
     }
 }
 
@@ -557,10 +571,9 @@ void Body3D::applyAllowedDOFs(JPH::EAllowedDOFs allowedDOFs){
     body.allowedDOFs = static_cast<uint8_t>(allowedDOFs);
 
     if (!body.body.IsInvalid()){
-        JPH::Body& jbody = getJoltBodyWrite();
-        JPH::MotionProperties* motionProperties = jbody.GetMotionPropertiesUnchecked();
-        if (motionProperties){
-            motionProperties->SetMassProperties(allowedDOFs, jbody.GetShape()->GetMassProperties());
+        JPH::BodyLockWrite lock(getBodyLockInterface(), body.body);
+        if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()){
+            lock.GetBody().GetMotionPropertiesUnchecked()->SetMassProperties(allowedDOFs, lock.GetBody().GetShape()->GetMassProperties());
         }
     }
 }
@@ -632,13 +645,35 @@ void Body3D::setOverrideMassAndInertia(Vector3 solidBoxSize, float solidBoxDensi
     body.overrideMassProperties = true;
 
     if (!body.body.IsInvalid()){
-        JPH::MotionProperties* motionProperties = getJoltBodyWrite().GetMotionPropertiesUnchecked();
-        if (motionProperties){
+        JPH::BodyLockWrite lock(getBodyLockInterface(), body.body);
+        if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()){
+            JPH::MotionProperties* motionProperties = lock.GetBody().GetMotionPropertiesUnchecked();
             JPH::MassProperties massProperties;
             massProperties.SetMassAndInertiaOfSolidBox(JPH::Vec3(solidBoxSize.x, solidBoxSize.y, solidBoxSize.z), solidBoxDensity);
             motionProperties->SetMassProperties(motionProperties->GetAllowedDOFs(), massProperties);
         }
     }
+}
+
+Vector3 Body3D::getCenterOfMass() const{
+    JPH::Vec3 center = getJoltBody().GetShape()->GetCenterOfMass();
+    const Body3DComponent& body = getComponent<Body3DComponent>();
+    Vector3 local;
+    for (int i = 0; i < 3; i++){
+        // a flattened axis can't tell
+        local[i] = body.loadedScale[i] != 0.0f ? center[i] / body.loadedScale[i] : body.centerOfMass[i];
+    }
+    return local;
+}
+
+void Body3D::setCenterOfMass(Vector3 centerOfMass){
+    Body3DComponent& body = getComponent<Body3DComponent>();
+    if (body.overrideCenterOfMass && body.centerOfMass == centerOfMass){
+        return;
+    }
+    body.centerOfMass = centerOfMass;
+    body.overrideCenterOfMass = true;
+    body.needUpdateShapes = true;
 }
 
 float Body3D::getGravityFactor() const{
@@ -650,10 +685,7 @@ void Body3D::setGravityFactor(float gravityFactor){
     body.gravityFactor = gravityFactor;
 
     if (!body.body.IsInvalid()){
-        JPH::MotionProperties* motionProperties = getJoltBodyWrite().GetMotionPropertiesUnchecked();
-        if (motionProperties){
-            motionProperties->SetGravityFactor(gravityFactor);
-        }
+        getBodyInterface().SetGravityFactor(body.body, gravityFactor);
     }
 }
 
@@ -710,10 +742,14 @@ uint32_t Body3D::getCollisionGroupID() const{
 }
 
 void Body3D::setCollisionGroupID(uint32_t group){
+    if (getCollisionGroupID() == group){
+        return;
+    }
     JPH::Ref<JPH::GroupFilterTable> group_filter = new JPH::GroupFilterTable(2);
-    group_filter->DisableCollision(0, 0);
 
-    getJoltBodyWrite().SetCollisionGroup(JPH::CollisionGroup(group_filter, group, 0));
+    JPH::Body& jbody = getJoltBodyWrite();
+    scene->getSystem<PhysicsSystem>()->wakeRestingOn3D(jbody.GetID());
+    jbody.SetCollisionGroup(JPH::CollisionGroup(group_filter, group, 0));
 }
 
 bool Body3D::isAllowSleeping() const{
@@ -772,7 +808,9 @@ Vector3 Body3D::getPosition() const{
 void Body3D::setPosition(Vector3 position){
     Body3DComponent& body = getComponent<Body3DComponent>();
 
-    checkBody(body);
+    if (getPosition() != position){
+        scene->getSystem<PhysicsSystem>()->wakeRestingOn3D(body.body);
+    }
     getBodyInterface().SetPosition(body.body, JPH::Vec3(position.x, position.y, position.z), JPH::EActivation::Activate);
     // jumps, not interpolated
     body.previousPosition = getPosition();
@@ -793,7 +831,9 @@ void Body3D::setRotation(Quaternion rotation){
     Body3DComponent& body = getComponent<Body3DComponent>();
     std::shared_ptr<PhysicsSystem> physicsSystem = scene->getSystem<PhysicsSystem>();
 
-    checkBody(body);
+    if (getRotation() != rotation){
+        physicsSystem->wakeRestingOn3D(body.body);
+    }
     getBodyInterface().SetRotation(body.body, physicsSystem->toValidatedJoltRotation(rotation, entity, -1), JPH::EActivation::Activate);
     body.previousRotation = getRotation();
 
@@ -814,9 +854,9 @@ void Body3D::setLinearVelocity(Vector3 linearVelocity){
 
     checkBody(body);
     getBodyInterface().SetLinearVelocity(body.body, JPH::Vec3(linearVelocity.x, linearVelocity.y, linearVelocity.z));
-    // kept by a move or turn to its Transform
+    // kept by a move or turn to its Transform, as its limit left it
     body.followingPosition = false;
-    body.keptVelocity = linearVelocity;
+    body.keptVelocity = getLinearVelocity();
 }
 
 void Body3D::setLinearVelocityClamped(Vector3 linearVelocity){
@@ -864,6 +904,64 @@ void Body3D::setAngularVelocityClamped(Vector3 angularVelocity){
             jbody.SetLinearVelocityClamped(JPH::Vec3(body.keptVelocity.x, body.keptVelocity.y, body.keptVelocity.z));
         }
         body.followingRotation = false;
+    }
+}
+
+float Body3D::getLinearDamping() const{
+    return getComponent<Body3DComponent>().linearDamping;
+}
+
+void Body3D::setLinearDamping(float linearDamping){
+    Body3DComponent& body = getComponent<Body3DComponent>();
+    body.linearDamping = std::max(0.0f, linearDamping);
+
+    if (!body.body.IsInvalid()){
+        JPH::BodyLockWrite lock(getBodyLockInterface(), body.body);
+        if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()){
+            lock.GetBody().GetMotionPropertiesUnchecked()->SetLinearDamping(body.linearDamping);
+        }
+    }
+}
+
+float Body3D::getAngularDamping() const{
+    return getComponent<Body3DComponent>().angularDamping;
+}
+
+void Body3D::setAngularDamping(float angularDamping){
+    Body3DComponent& body = getComponent<Body3DComponent>();
+    body.angularDamping = std::max(0.0f, angularDamping);
+
+    if (!body.body.IsInvalid()){
+        JPH::BodyLockWrite lock(getBodyLockInterface(), body.body);
+        if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()){
+            lock.GetBody().GetMotionPropertiesUnchecked()->SetAngularDamping(body.angularDamping);
+        }
+    }
+}
+
+float Body3D::getMaxLinearVelocity() const{
+    return getComponent<Body3DComponent>().maxLinearVelocity;
+}
+
+void Body3D::setMaxLinearVelocity(float maxLinearVelocity){
+    Body3DComponent& body = getComponent<Body3DComponent>();
+    body.maxLinearVelocity = std::max(0.0f, maxLinearVelocity);
+
+    if (!body.body.IsInvalid()){
+        getBodyInterface().SetMaxLinearVelocity(body.body, body.maxLinearVelocity);
+    }
+}
+
+float Body3D::getMaxAngularVelocity() const{
+    return getComponent<Body3DComponent>().maxAngularVelocity;
+}
+
+void Body3D::setMaxAngularVelocity(float maxAngularVelocity){
+    Body3DComponent& body = getComponent<Body3DComponent>();
+    body.maxAngularVelocity = std::max(0.0f, maxAngularVelocity);
+
+    if (!body.body.IsInvalid()){
+        getBodyInterface().SetMaxAngularVelocity(body.body, body.maxAngularVelocity);
     }
 }
 

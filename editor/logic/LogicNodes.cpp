@@ -8,7 +8,9 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cmath>
 #include <set>
+#include <sstream>
 
 using namespace doriax;
 
@@ -42,6 +44,9 @@ namespace {
     editor::NodePin execOut(const char* name = "out", const char* label = "") {
         return execIn(name, label);
     }
+
+    // of the contact events, whose contacts they run for
+    const char* const ownContacts = "This Entity";
 
     editor::NodeSetting choice(const char* name, const char* label, std::vector<std::string> options) {
         editor::NodeSetting setting;
@@ -177,6 +182,24 @@ namespace {
         return it != symbols.end() ? &it->second : nullptr;
     }
 
+    // the events that run a node, by id
+    std::set<int> findEvents(const editor::GraphDocument& graph, const editor::GraphNode& node) {
+        std::set<int> events;
+        std::vector<int> found = {node.id};
+        for (size_t i = 0; i < found.size(); i++) {
+            const editor::GraphNode* at = graph.findNode(found[i]);
+            const editor::LogicNodeType* type = at ? editor::LogicNodes::get().find(at->type) : nullptr;
+            if (type && type->flow == editor::LogicFlow::EVENT)
+                events.insert(at->id);
+            for (const editor::GraphLink& link : graph.links) {
+                const editor::NodePin* pin = type && link.toNode == at->id ? type->findInput(link.toPin) : nullptr;
+                if (pin && pin->kind == editor::PinKind::EXECUTION && std::find(found.begin(), found.end(), link.fromNode) == found.end())
+                    found.push_back(link.fromNode);
+            }
+        }
+        return events;
+    }
+
 }
 
 std::string editor::LogicNodes::getTitle(const std::string& name) {
@@ -212,7 +235,9 @@ bool editor::LogicNodes::isCppKeyword(const std::string& word) {
         "int", "long", "mutable", "namespace", "new", "noexcept", "not", "not_eq", "nullptr", "operator", "or", "or_eq", "private",
         "protected", "public", "register", "reinterpret_cast", "requires", "return", "short", "signed", "sizeof", "static",
         "static_assert", "static_cast", "struct", "switch", "template", "this", "thread_local", "throw", "true", "try", "typedef", "typeid",
-        "typename", "union", "unsigned", "using", "virtual", "void", "volatile", "wchar_t", "while", "xor", "xor_eq"};
+        "typename", "union", "unsigned", "using", "virtual", "void", "volatile", "wchar_t", "while", "xor", "xor_eq",
+        // macros
+        "errno", "linux", "unix"};
     return keywords.count(word) > 0;
 }
 
@@ -241,7 +266,7 @@ const std::string* editor::LogicNodes::findHeader(const std::string& type) {
 }
 
 bool editor::LogicNodes::isPointerClass(const std::string& type) {
-    return type == "Scene" || (type.size() > 6 && type.compare(type.size() - 6, 6, "System") == 0);
+    return type == "Scene" || type == "EntityRegistry" || (type.size() > 6 && type.compare(type.size() - 6, 6, "System") == 0);
 }
 
 bool editor::LogicNodes::isEngineType(const std::string& id) {
@@ -316,6 +341,53 @@ std::string editor::LogicNodes::getVariablePinType(const std::string& variableTy
     return "any";
 }
 
+bool editor::LogicNodes::getMethod(const GraphNode& node, LogicMethod& method) {
+    method = LogicMethod();
+    auto setting = node.settings.find("method");
+    const std::string text = setting != node.settings.end() ? setting->second.text : std::string();
+    const size_t open = text.find('(');
+    const size_t close = text.rfind(')');
+    method.listed = open != std::string::npos;
+    if ((method.listed || close != std::string::npos) && (close == std::string::npos || close < open || !trim(text.substr(close + 1)).empty()))
+        return false;
+
+    // a name, with its type before it
+    auto read = [](const std::string& words, std::string& type, std::string& name) {
+        const std::string item = trim(words);
+        const size_t space = item.find_last_of(" \t");
+        name = item.substr(space == std::string::npos ? 0 : space + 1);
+        if (space == std::string::npos)
+            return !name.empty();
+        type = trim(item.substr(0, space));
+        const std::vector<std::string>& types = getVariableTypes();
+        return std::find(types.begin(), types.end(), type) != types.end();
+    };
+    if (!read(text.substr(0, open), method.result, method.name))
+        return false;
+    const std::string inputs = method.listed ? trim(text.substr(open + 1, close - open - 1)) : std::string();
+    if (!inputs.empty() && inputs.back() == ',')
+        return false;
+    std::istringstream list(inputs);
+    for (std::string item; std::getline(list, item, ',');) {
+        std::pair<std::string, std::string> param;
+        if (!read(item, param.first, param.second) || param.first.empty())
+            return false;
+        method.params.push_back(param);
+    }
+    return true;
+}
+
+const editor::GraphNode* editor::LogicNodes::findMethod(const GraphDocument& graph, const std::string& name, LogicMethod& method) {
+    for (const GraphNode& node : graph.nodes)
+        if (node.type == "event/method" && getMethod(node, method) && method.name == name)
+            return &node;
+    return nullptr;
+}
+
+std::string editor::LogicNodes::getMethodPinType(const std::string& variableType) {
+    return variableType == "entity" ? "Entity" : getVariablePinType(variableType);
+}
+
 const std::vector<std::string>& editor::LogicNodes::getEnumMembers(const std::string& type) {
     static const std::vector<std::string> none;
     const ApiClasses& classes = apiClasses();
@@ -334,6 +406,11 @@ bool editor::LogicNodes::isEntityCast(const std::string& fromType, const std::st
     return (general(fromType) || isEntityClass(fromType)) && (general(toType) || isEntityClass(toType));
 }
 
+bool editor::LogicNodes::isBits(const GraphValue& value) {
+    const float bits = value.number();
+    return value.numbers.size() == 1 && bits >= 0.0f && bits <= 65535.0f && bits == std::floor(bits);
+}
+
 bool editor::LogicNodes::canLink(const std::string& fromType, const std::string& toType) {
     if (fromType == toType || fromType == "any" || toType == "any")
         return true;
@@ -345,7 +422,7 @@ bool editor::LogicNodes::canLink(const std::string& fromType, const std::string&
     return derives(fromType, toType) || isEntityCast(fromType, toType);
 }
 
-void editor::LogicNodes::getPins(const GraphDocument& graph, const GraphNode& node, const LogicNodeType& type, std::vector<NodePin>& inputs, std::vector<NodePin>& outputs) {
+bool editor::LogicNodes::getPins(const GraphDocument& graph, const GraphNode& node, const LogicNodeType& type, std::vector<NodePin>& inputs, std::vector<NodePin>& outputs) {
     inputs = type.inputs;
     outputs = type.outputs;
 
@@ -363,7 +440,48 @@ void editor::LogicNodes::getPins(const GraphDocument& graph, const GraphNode& no
         auto setting = node.settings.find("class");
         if (setting != node.settings.end() && !setting->second.text.empty())
             outputs[0].type = setting->second.text;
+    } else if (LogicMethod method; node.type == "event/method" || node.type == "utility/call") {
+        // what the method takes and gives
+        if (!getMethod(node, method))
+            return false;
+        const bool event = node.type == "event/method";
+        if (!event && !method.result.empty())
+            outputs.back().type = getMethodPinType(method.result);
+        // by its name alone, A and B stay
+        if (!event && method.listed) {
+            inputs.resize(2);
+            if (method.result.empty())
+                outputs.pop_back();
+        } else if (LogicMethod own; !event && method.result.empty() && !graph.findLinkInto(node.id, "self")) {
+            if (findMethod(graph, method.name, own) && !own.result.empty())
+                outputs.back().type = getMethodPinType(own.result);
+        }
+        for (const auto& [paramType, name] : method.params)
+            (event ? outputs : inputs).push_back(in(name.c_str(), getTitle(name).c_str(), getMethodPinType(paramType)));
+    } else if (type.flow == LogicFlow::RETURN) {
+        // takes any value until an event leads to it
+        const std::set<int> events = findEvents(graph, node);
+        if (events.empty())
+            inputs.back().type = "any";
+        for (int id : events) {
+            const GraphNode* event = graph.findNode(id);
+            if (event->type != "event/method" || !getMethod(*event, method) || method.result.empty() || method.result == "bool")
+                continue;
+            inputs.back() = in("value", "Result", getMethodPinType(method.result));
+            break;
+        }
+    } else if (type.event >= 0) {
+        // A and B of its own contacts
+        auto setting = node.settings.find("bodies");
+        if (setting == node.settings.end() || setting->second.text != ownContacts)
+            return true;
+        for (NodePin& pin : outputs) {
+            const std::string side = pin.label.size() > 2 ? pin.label.substr(pin.label.size() - 2) : std::string();
+            if (side == " A" || side == " B")
+                pin.label = (side == " A" ? "Own " : "Other ") + pin.label.substr(0, pin.label.size() - 2);
+        }
     }
+    return true;
 }
 
 editor::LogicNodeType& editor::LogicNodes::add(const std::string& id, const std::string& name, const std::string& category, const std::string& description,
@@ -385,6 +503,12 @@ editor::LogicNodeType& editor::LogicNodes::add(const std::string& id, const std:
 void editor::LogicNodes::addEvents() {
     LogicNodeType& start = add("event/start", "On Start", "Events", "Once, when the script starts on its entity.", {}, {execOut()}, {});
     start.flow = LogicFlow::EVENT;
+
+    LogicNodeType& call = add("event/method", "On Call", "Events",
+        "When another script calls the method, with what it takes and gives written as addScore(float points) or bool held(string what). Return gives the result.",
+        {}, {execOut()}, {});
+    call.settings = {setting("method", "Method", "text")};
+    call.flow = LogicFlow::EVENT;
 
     const std::vector<ScriptEvent>& events = ScriptEvents::getEvents();
     for (size_t i = 0; i < events.size(); i++) {
@@ -412,6 +536,25 @@ void editor::LogicNodes::addEvents() {
                                   std::string(event.description) + ".", {}, std::move(outputs), {});
         type.flow = LogicFlow::EVENT;
         type.event = static_cast<int>(i);
+
+        // a filter asks the first script only, so it takes all
+        if (event.returnsBool)
+            continue;
+        if (type.findOutput("bodyA")) {
+            type.settings = {choice("bodies", "Bodies", {"Any", ownContacts})};
+            type.description += std::string(" With ") + ownContacts + ", A is the script's entity and B the other.";
+        } else if (type.findOutput("sensorBody")) {
+            type.settings = {choice("bodies", "Bodies", {"Any", "This Sensor", "This Visitor"})};
+        } else if (type.findOutput("action")) {
+            type.settings = {setting("action", "Action", "action")};
+            type.description += " With no Action chosen, it runs for all of them.";
+        }
+        // Contact keeps the engine's order, which may be the reverse of A and B
+        if (type.findOutput("contact")) {
+            type.outputs.push_back(out("normal", "Normal", "Vector3"));
+            type.outputs.push_back(out("swapped", "Swapped", "bool"));
+            type.description += " Contact keeps the engine's order: Swapped tells that its first side is B.";
+        }
     }
 }
 
@@ -420,6 +563,13 @@ void editor::LogicNodes::addEngineApi() {
     // what their functions return is a value, with nothing to run
     static const std::set<std::string> valueClasses = {"Vector2", "Vector3", "Vector4", "Quaternion", "Matrix2", "Matrix3", "Matrix4",
                                                        "Rect", "AABB", "OBB", "Ray", "Plane", "Sphere", "Angle", "Color", "Base64"};
+
+    // lists and events are not in it
+    static const std::unordered_map<std::string, std::string> held = getEnginePropertyTypes();
+    auto heldType = [](const std::string& property, const std::string& other) {
+        auto it = held.find(property);
+        return it != held.end() ? pinType(it->second) : other;
+    };
 
     std::vector<std::string> keys;
 
@@ -515,6 +665,11 @@ void editor::LogicNodes::addEngineApi() {
                 type.cpp = {cppCall + cppArguments + (parent == "Log" && !method ? ").c_str())" : ")")};
                 type.result = cppResult;
             }
+            // C++ knows a script by its class
+            if (type.id == "call/EntityRegistry.findScript") {
+                type.cpp = {"{self}.findScript<{name}>({entity})"};
+                type.result = CppResult::POINTER;
+            }
         } else if (kind == "Property") {
             // an event is registered for, through its event node
             static const std::unordered_set<std::string> events = getEngineEventProperties();
@@ -523,11 +678,7 @@ void editor::LogicNodes::addEngineApi() {
             // a type a class declares, which the table lists with its members
             if (std::isupper(static_cast<unsigned char>(name[0])) && !isConstantName(name))
                 continue;
-            const size_t arrow = detail.find("->");
-            const std::string type = arrow == std::string::npos ? std::string("any") : pinType(detail.substr(arrow + 2));
-            // the table leaves bool properties untyped
-            static const std::unordered_set<std::string> bools = getEngineBoolProperties();
-            const std::string valueType = bools.count(parent + "." + name) ? std::string("bool") : (type.empty() ? std::string("any") : type);
+            const std::string valueType = heldType(parent + "." + name, "any");
             static const std::unordered_set<std::string> statics = getEngineStaticProperties();
             const bool shared = statics.count(parent + "." + name) > 0;
 
@@ -574,7 +725,7 @@ void editor::LogicNodes::addEngineApi() {
                     set.cpp = {*write == "=" ? target + *read + " = {value}" : target + *write + "({value})"};
             }
         } else if (kind == "Constant") {
-            LogicNodeType& constant = add("const/" + parent + "." + name, parent + "." + name, parent, detail, {}, {out("value", "", parent)}, {parent + "." + name});
+            LogicNodeType& constant = add("const/" + parent + "." + name, parent + "." + name, parent, detail, {}, {out("value", "", heldType(parent + "." + name, parent))}, {parent + "." + name});
             constant.atomic = true;
             if (const std::string* read = findCppSymbol("prop/" + parent + "." + name))
                 constant.cpp = {*read};
@@ -632,7 +783,7 @@ editor::LogicNodes::LogicNodes() {
             {execIn()}, {execOut("a", "A"), execOut("b", "B"), out("isA", "Is A", "bool")}, {});
         flip.flow = LogicFlow::FLIP_FLOP;
 
-        LogicNodeType& stop = add("flow/return", "Return", "Flow", "Ends the event here. Result answers an event that asks, as Should Collide.",
+        LogicNodeType& stop = add("flow/return", "Return", "Flow", "Ends the event here. Result answers an event that asks, as Should Collide, or is what an On Call gives.",
             {execIn(), in("value", "Result", "bool", 1.0f)}, {}, {});
         stop.flow = LogicFlow::RETURN;
     }
@@ -698,6 +849,8 @@ editor::LogicNodes::LogicNodes() {
         add("value/splitVector4", "Split Vector4", "Values", "The numbers of a vector.",
             {in("vector", "Vector", "Vector4")}, {out("x", "X", "number"), out("y", "Y", "number"), out("z", "Z", "number"), out("w", "W", "number")},
             {"{vector}.x", "{vector}.y", "{vector}.z", "{vector}.w"}).atomic = true;
+        add("value/ray", "Ray", "Values", "A ray from a point, as long as its direction.",
+            {in("origin", "Origin", "Vector3"), in("direction", "Direction", "Vector3")}, {out("value", "", "Ray")}, {"Ray({origin}, {direction})"}).atomic = true;
     }
 
     // math, on numbers and on what the engine gives operators, as vectors
@@ -786,9 +939,23 @@ editor::LogicNodes::LogicNodes() {
             {execIn(), in("a", "A", "any"), in("b", "B", "any"), in("c", "C", "any"), in("d", "D", "any")}, {execOut(), out("value", "", "any")}, {});
         statement.settings = {setting("body", "Code", "text")};
 
-        add("utility/call", "Call Method", "Utility", "Calls a method of a Lua script by name, one written in a Code node or by another script.",
+        add("utility/call", "Call Method", "Utility",
+            "Calls a method of the script Find Script gives, or of this one: what an On Call names, or one written in code. Written as addScore(float points), it has those inputs; by its name alone, A and B.",
             {execIn(), in("self", "Target", "any"), in("a", "A", "any"), in("b", "B", "any")}, {execOut(), out("result", "", "any")},
-            {"{self}:{method}({a}, {b})"}).settings = {setting("method", "Method", "text")};
+            {}).settings = {setting("method", "Method", "text")};
+    }
+
+    // physics
+    {
+        LogicNodeType& raycast = add("physics/raycast", "Raycast", "Physics",
+            "What a ray meets first in the scene: 2D bodies, 3D bodies, or the bounds of meshes. It passes through Ignore, the script's own entity when unlinked. Fraction is where along the ray, from 0 to 1. Only Static and the collision bits Category and Mask leave bodies out, not bounds.",
+            {execIn(), in("self", "Ray", "Ray"), in("ignore", "Ignore", "Entity"), in("onlyStatic", "Only Static", "bool"), in("categoryBits", "Category", "number", 65535.0f), in("maskBits", "Mask", "number", 65535.0f)},
+            {execOut(), out("hit", "Hit", "bool"), out("body", "Entity", "Entity"), out("point", "Point", "Vector3"), out("normal", "Normal", "Vector3"), out("distance", "Fraction", "number")},
+            {"{self}:intersects(self.scene, RayFilter.{filter}, {onlyStatic}, {categoryBits}, {maskBits}, {ignore})"});
+        for (NodePin& pin : raycast.inputs)
+            pin.bits = pin.name == "categoryBits" || pin.name == "maskBits";
+        raycast.settings = {choice("filter", "Finds", getEnumMembers("RayFilter"))};
+        raycast.settings[0].value = "BODY_3D";
     }
 
     addEngineApi();
@@ -830,7 +997,7 @@ editor::LogicNodes::LogicNodes() {
         {"text/length", {"nodes::length({a})"}},
         {"text/format", {"nodes::format({format}, {a}, {b}, {c})"}},
         {"utility/print", {"Log::print(\"%s\", nodes::text({text}).c_str())"}},
-        {"utility/call", {}}};
+        {"physics/raycast", {"{self}.intersects(scene, RayFilter::{filter}, {onlyStatic}, {categoryBits}, {maskBits}, Entity({ignore}))"}}};
     for (const auto& type : types) {
         if (isEngineType(type->id) || !type->cpp.empty())
             continue;

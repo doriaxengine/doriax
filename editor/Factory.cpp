@@ -211,6 +211,10 @@ std::string editor::Factory::formatRect(const Rect& r) {
     return "Rect(" + formatFloat(r.getX()) + ", " + formatFloat(r.getY()) + ", " + formatFloat(r.getWidth()) + ", " + formatFloat(r.getHeight()) + ")";
 }
 
+std::string editor::Factory::formatSpriteFrame(const SpriteFrameData& frame) {
+    return "{" + formatString(frame.name) + ", " + formatRect(frame.rect) + ", " + formatRect(frame.region) + "}";
+}
+
 std::string editor::Factory::formatPrimitiveType(PrimitiveType type) {
     switch (type) {
         case PrimitiveType::TRIANGLES: return "PrimitiveType::TRIANGLES";
@@ -1114,6 +1118,12 @@ std::string editor::Factory::createButtonComponent(int indentSpaces, EntityRegis
     code << formatTexture(indentSpaces, button.textureHovered, "button.textureHovered", projectPath, defaults.textureHovered);
     code << formatTexture(indentSpaces, button.texturePressed, "button.texturePressed", projectPath, defaults.texturePressed);
     code << formatTexture(indentSpaces, button.textureDisabled, "button.textureDisabled", projectPath, defaults.textureDisabled);
+    if (button.frameHovered != defaults.frameHovered)
+        code << ind << "button.frameHovered = " << formatSpriteFrame(button.frameHovered) << ";\n";
+    if (button.framePressed != defaults.framePressed)
+        code << ind << "button.framePressed = " << formatSpriteFrame(button.framePressed) << ";\n";
+    if (button.frameDisabled != defaults.frameDisabled)
+        code << ind << "button.frameDisabled = " << formatSpriteFrame(button.frameDisabled) << ";\n";
     code << ind << "button.colorNormal = " << formatVector4(button.colorNormal) << ";\n";
     code << ind << "button.colorHovered = " << formatVector4(button.colorHovered) << ";\n";
     code << ind << "button.colorPressed = " << formatVector4(button.colorPressed) << ";\n";
@@ -1296,6 +1306,7 @@ std::string editor::Factory::createUILayoutComponent(int indentSpaces, EntityReg
     code << ind << "layout.pivot = " << formatVector2(layout.pivot) << ";\n";
     code << ind << "layout.anchorPreset = " << formatAnchorPreset(layout.anchorPreset) << ";\n";
     code << ind << "layout.usingAnchors = " << formatBool(layout.usingAnchors) << ";\n";
+    code << ind << "layout.safeArea = " << formatBool(layout.safeArea) << ";\n";
     code << ind << "layout.ignoreScissor = " << formatBool(layout.ignoreScissor) << ";\n";
     code << ind << "layout.ignoreEvents = " << formatBool(layout.ignoreEvents) << ";\n";
     code << ind << "layout.expand = " << formatBool(layout.expand) << ";\n";
@@ -1371,7 +1382,7 @@ std::string editor::Factory::createTextComponent(int indentSpaces, EntityRegistr
     if (!text.rich->iconTexture.empty())
         code << formatTexture(indentSpaces, text.rich->iconTexture, "text.rich.edit().iconTexture", projectPath, defaults.rich->iconTexture);
     for (const SpriteFrameData& icon : text.rich->icons){
-        code << ind << "text.rich.edit().icons.push_back({" << formatString(icon.name) << ", " << formatRect(icon.rect) << ", " << formatRect(icon.region) << "});\n";
+        code << ind << "text.rich.edit().icons.push_back(" << formatSpriteFrame(icon) << ");\n";
     }
     addComponentCode(code, ind, sceneName, entityName, entity, "TextComponent", "text", assignExisting);
     return code.str();
@@ -1387,7 +1398,16 @@ std::string editor::Factory::createImageComponent(int indentSpaces, EntityRegist
     code << ind << "image.patchMarginRight = " << formatUInt(image.patchMarginRight) << ";\n";
     code << ind << "image.patchMarginTop = " << formatUInt(image.patchMarginTop) << ";\n";
     code << ind << "image.patchMarginBottom = " << formatUInt(image.patchMarginBottom) << ";\n";
+    if (image.patchScale != 1.0f) {
+        code << ind << "image.patchScale = " << formatFloat(image.patchScale) << ";\n";
+    }
     code << ind << "image.textureScaleFactor = " << formatFloat(image.textureScaleFactor) << ";\n";
+    if (image.frame != ImageComponent().frame) {
+        code << ind << "image.frame = " << formatSpriteFrame(image.frame) << ";\n";
+    }
+    for (const SpriteFrameData& frame : image.frames) {
+        code << ind << "image.frames.push_back(" << formatSpriteFrame(frame) << ");\n";
+    }
     if (image.fillAmount != 1.0f || image.fillDirection != ImageFillDirection::LEFT_TO_RIGHT){
         code << ind << "image.fillAmount = " << formatFloat(image.fillAmount) << ";\n";
         code << ind << "image.fillDirection = " << formatImageFillDirection(image.fillDirection) << ";\n";
@@ -1410,19 +1430,19 @@ std::string editor::Factory::createSpriteComponent(int indentSpaces, EntityRegis
     if (sprite.pivotPreset == PivotPreset::CUSTOM)
         code << ind << "sprite.pivot = " << formatVector2(sprite.pivot) << ";\n";
     code << ind << "sprite.textureScaleFactor = " << formatFloat(sprite.textureScaleFactor) << ";\n";
-    float texW = 0.0f, texH = 0.0f;
+    unsigned int texW = 0, texH = 0;
     MeshComponent* meshComp = scene->findComponent<MeshComponent>(entity);
     if (meshComp && meshComp->numSubmeshes > 0) {
-        texW = (float)meshComp->submeshes[0].material.baseColorTexture.getWidth();
-        texH = (float)meshComp->submeshes[0].material.baseColorTexture.getHeight();
+        texW = meshComp->submeshes[0].material.baseColorTexture.getWidth();
+        texH = meshComp->submeshes[0].material.baseColorTexture.getHeight();
     }
     for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
         if (!sprite.framesRect[i].name.empty()) {
             code << ind << "sprite.framesRect[" << i << "].name = " << formatString(sprite.framesRect[i].name) << ";\n";
         }
         Rect rect = sprite.framesRect[i].rect;
-        if (!rect.isNormalized() && texW > 0.0f && texH > 0.0f) {
-            rect = Rect(rect.getX() / texW, rect.getY() / texH, rect.getWidth() / texW, rect.getHeight() / texH);
+        if (texW > 0 && texH > 0) {
+            rect = rect.normalized(texW, texH);
         }
         code << ind << "sprite.framesRect[" << i << "].rect = " << formatRect(rect) << ";\n";
         if (sprite.framesRect[i].region != Rect()) {
@@ -1563,8 +1583,13 @@ std::string editor::Factory::createTerrainComponent(int indentSpaces, EntityRegi
         code << ind << var << ".seed = " << formatUInt(layer.seed) << ";\n";
         code << ind << var << ".castShadows = " << formatBool(layer.castShadows) << ";\n";
         code << ind << var << ".windSway = " << formatFloat(layer.windSway) << ";\n";
+        code << ind << var << ".collisionRadius = " << formatFloat(layer.collisionRadius) << ";\n";
+        code << ind << var << ".collisionHeight = " << formatFloat(layer.collisionHeight) << ";\n";
+        code << ind << var << ".lodBias = " << formatFloat(layer.lodBias) << ";\n";
         if (!layer.shader.empty())
             code << ind << var << ".shader = " << formatString(layer.shader) << ";\n";
+        if (!layer.shaderUniforms.empty())
+            code << ind << var << ".shaderUniforms = " << formatShaderUniforms(layer.shaderUniforms) << ";\n";
         code << ind << "terrain.foliageLayers.push_back(" << var << ");\n";
     }
     code << ind << "terrain.needUpdateTerrain = true;\n";
@@ -1902,6 +1927,8 @@ std::string editor::Factory::createWaterComponent(int indentSpaces, EntityRegist
     code << ind << "water.specularIntensity = " << formatFloat(water.specularIntensity) << ";\n";
     code << ind << "water.roughness = " << formatFloat(water.roughness) << ";\n";
     code << ind << "water.foamColor = " << formatVector3(water.foamColor) << ";\n";
+    code << formatTexture(indentSpaces, water.foamTexture, "water.foamTexture", projectPath);
+    code << ind << "water.foamScale = " << formatFloat(water.foamScale) << ";\n";
     code << ind << "water.shoreFoam = " << formatFloat(water.shoreFoam) << ";\n";
     code << ind << "water.crestFoam = " << formatFloat(water.crestFoam) << ";\n";
     code << ind << "water.receiveShadows = " << formatBool(water.receiveShadows) << ";\n";
@@ -2173,6 +2200,10 @@ std::string editor::Factory::createBody3DComponent(int indentSpaces, EntityRegis
     code << ind << "body3d.gravityFactor = " << formatFloat(body.gravityFactor) << ";\n";
     code << ind << "body3d.friction = " << formatFloat(body.friction) << ";\n";
     code << ind << "body3d.restitution = " << formatFloat(body.restitution) << ";\n";
+    code << ind << "body3d.linearDamping = " << formatFloat(body.linearDamping) << ";\n";
+    code << ind << "body3d.angularDamping = " << formatFloat(body.angularDamping) << ";\n";
+    code << ind << "body3d.maxLinearVelocity = " << formatFloat(body.maxLinearVelocity) << ";\n";
+    code << ind << "body3d.maxAngularVelocity = " << formatFloat(body.maxAngularVelocity) << ";\n";
     code << ind << "body3d.buoyancy = " << formatFloat(body.buoyancy) << ";\n";
     code << ind << "body3d.waterDrag = " << formatFloat(body.waterDrag) << ";\n";
     code << ind << "body3d.waterAngularDrag = " << formatFloat(body.waterAngularDrag) << ";\n";
@@ -2188,6 +2219,8 @@ std::string editor::Factory::createBody3DComponent(int indentSpaces, EntityRegis
     code << ind << "body3d.overrideMassProperties = " << formatBool(body.overrideMassProperties) << ";\n";
     code << ind << "body3d.solidBoxSize = " << formatVector3(body.solidBoxSize) << ";\n";
     code << ind << "body3d.solidBoxDensity = " << formatFloat(body.solidBoxDensity) << ";\n";
+    code << ind << "body3d.overrideCenterOfMass = " << formatBool(body.overrideCenterOfMass) << ";\n";
+    code << ind << "body3d.centerOfMass = " << formatVector3(body.centerOfMass) << ";\n";
     code << ind << "body3d.numShapes = " << body.numShapes << ";\n";
 
     auto sanitizeSourceForType = [](Shape3DType type, Shape3DSource source) {
@@ -2386,6 +2419,9 @@ std::string editor::Factory::createSoftBody3DComponent(int indentSpaces, EntityR
     code << ind << "softbody3d.friction = " << formatFloat(softBody.friction) << ";\n";
     code << ind << "softbody3d.restitution = " << formatFloat(softBody.restitution) << ";\n";
     code << ind << "softbody3d.gravityFactor = " << formatFloat(softBody.gravityFactor) << ";\n";
+    code << ind << "softbody3d.windFactor = " << formatFloat(softBody.windFactor) << ";\n";
+    code << ind << "softbody3d.windVelocity = " << formatVector3(softBody.windVelocity) << ";\n";
+    code << ind << "softbody3d.windTurbulence = " << formatFloat(softBody.windTurbulence) << ";\n";
     code << ind << "softbody3d.categoryBits = " << softBody.categoryBits << ";\n";
     code << ind << "softbody3d.maskBits = " << softBody.maskBits << ";\n";
     code << ind << "softbody3d.vertexRadius = " << formatFloat(softBody.vertexRadius) << ";\n";
@@ -2560,6 +2596,41 @@ std::string editor::Factory::createRagdoll3DComponent(int indentSpaces, EntityRe
         code << ind << "}\n";
     }
     addComponentCode(code, ind, sceneName, entityName, entity, "Ragdoll3DComponent", "ragdoll3d", assignExisting);
+    return code.str();
+}
+
+std::string editor::Factory::createVehicle3DComponent(int indentSpaces, EntityRegistry* scene, Entity entity, std::string sceneName, std::string entityName, bool assignExisting, const std::unordered_map<Entity, std::string>* entityVarNames) {
+    if (!scene->findComponent<Vehicle3DComponent>(entity)) return "";
+    Vehicle3DComponent& vehicle = scene->getComponent<Vehicle3DComponent>(entity);
+    std::ostringstream code;
+    const std::string ind = indentation(indentSpaces);
+    code << ind << "Vehicle3DComponent vehicle3d;\n";
+    code << ind << "vehicle3d.topSpeed = " << formatFloat(vehicle.topSpeed) << ";\n";
+    code << ind << "vehicle3d.acceleration = " << formatFloat(vehicle.acceleration) << ";\n";
+    code << ind << "vehicle3d.braking = " << formatFloat(vehicle.braking) << ";\n";
+    code << ind << "vehicle3d.gears = " << formatInt(vehicle.gears) << ";\n";
+    code << ind << "vehicle3d.grip = " << formatFloat(vehicle.grip) << ";\n";
+    code << ind << "vehicle3d.steerTime = " << formatFloat(vehicle.steerTime) << ";\n";
+    code << ind << "vehicle3d.bodyRoll = " << formatFloat(vehicle.bodyRoll) << ";\n";
+    code << ind << "vehicle3d.assist = " << formatFloat(vehicle.assist) << ";\n";
+    for (const Vehicle3DAxle& axle : vehicle.axles) {
+        code << ind << "{\n";
+        code << ind << "    Vehicle3DAxle axle;\n";
+        code << ind << "    axle.leftWheel = " << formatEntity(axle.leftWheel, entityVarNames) << ";\n";
+        code << ind << "    axle.rightWheel = " << formatEntity(axle.rightWheel, entityVarNames) << ";\n";
+        code << ind << "    axle.wheelRadius = " << formatFloat(axle.wheelRadius) << ";\n";
+        code << ind << "    axle.wheelWidth = " << formatFloat(axle.wheelWidth) << ";\n";
+        code << ind << "    axle.steerAngle = " << formatFloat(axle.steerAngle) << ";\n";
+        code << ind << "    axle.driven = " << formatBool(axle.driven) << ";\n";
+        code << ind << "    axle.handbrake = " << formatBool(axle.handbrake) << ";\n";
+        code << ind << "    axle.grip = " << formatFloat(axle.grip) << ";\n";
+        code << ind << "    axle.suspensionTravel = " << formatFloat(axle.suspensionTravel) << ";\n";
+        code << ind << "    axle.suspensionFrequency = " << formatFloat(axle.suspensionFrequency) << ";\n";
+        code << ind << "    axle.suspensionDamping = " << formatFloat(axle.suspensionDamping) << ";\n";
+        code << ind << "    vehicle3d.axles.push_back(axle);\n";
+        code << ind << "}\n";
+    }
+    addComponentCode(code, ind, sceneName, entityName, entity, "Vehicle3DComponent", "vehicle3d", assignExisting);
     return code.str();
 }
 
@@ -2986,6 +3057,7 @@ std::string editor::Factory::createComponent(int indentSpaces, EntityRegistry* s
         case ComponentType::Character2DComponent: return guardPhysicsCode(createCharacter2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_2D");
         case ComponentType::SoftBody3DComponent: return guardPhysicsCode(createSoftBody3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
         case ComponentType::Ragdoll3DComponent: return guardPhysicsCode(createRagdoll3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_3D");
+        case ComponentType::Vehicle3DComponent: return guardPhysicsCode(createVehicle3DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames), "DORIAX_PHYSICS_3D");
         case ComponentType::Bone2DComponent: return createBone2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting);
         case ComponentType::IK2DComponent: return createIK2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting, entityVarNames);
         case ComponentType::Ragdoll2DComponent: return guardPhysicsCode(createRagdoll2DComponent(indentSpaces, scene, entity, sceneName, entityName, assignExisting), "DORIAX_PHYSICS_2D");
@@ -3544,6 +3616,8 @@ std::string editor::Factory::createScene(int indentSpaces, Scene* scene, uint32_
         out << ind2 << "scene->setFixedResolutionIntegerScale(true);\n";
     if (scene->isFixedResolutionSmoothScroll())
         out << ind2 << "scene->setFixedResolutionSmoothScroll(true);\n";
+    if (scene->getFixedResolutionScale() > 0)
+        out << ind2 << "scene->setFixedResolutionScale(" << formatFloat(scene->getFixedResolutionScale()) << ");\n";
     out << ind2 << "scene->setFixedResolutionEnabled(" << formatBool(scene->isFixedResolutionEnabled()) << ");\n";
     out << ind2 << "scene->setEnableUIEvents(" << formatUIEventState(scene->getEnableUIEvents()) << ");\n";
     if (!scene->getDefaultMeshShader().empty())

@@ -443,6 +443,7 @@ include_directories (SYSTEM ${DORIAX_ROOT}/libs/luabridge3)
 include_directories (SYSTEM ${DORIAX_ROOT}/libs/box2d/include)
 include_directories (SYSTEM ${DORIAX_ROOT}/libs/joltphysics)
 include_directories (SYSTEM ${DORIAX_ROOT}/libs/stb)
+include_directories (SYSTEM ${DORIAX_ROOT}/libs/webp/src)
 include_directories (SYSTEM ${DORIAX_ROOT}/libs/tinygltf)
 include_directories (SYSTEM ${DORIAX_ROOT}/libs/harfbuzz)
 include_directories (SYSTEM ${DORIAX_ROOT}/libs/sheenbidi/Headers)
@@ -617,6 +618,7 @@ set(DORIAX_EDITOR_SOURCES
     ${EDITOR_DIR}/util/ProjectUtils.cpp
     ${EDITOR_DIR}/util/ScriptParser.cpp
     ${EDITOR_DIR}/util/ScriptEvents.cpp
+    ${EDITOR_DIR}/util/ImageFile.cpp
     ${EDITOR_DIR}/util/PngWriter.cpp
     ${EDITOR_DIR}/util/FbxImporter.cpp
     ${EDITOR_DIR}/util/FileHash.cpp

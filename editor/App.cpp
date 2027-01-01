@@ -841,6 +841,7 @@ void editor::App::executeMenuCommand(const PlatformMenuCommand& command){
                 "W / E / R    Move / Rotate / Scale\n"
                 "T    Toggle local / global transforms\n"
                 "F / Home    Frame selection / all objects (3D)\n"
+                "1 / 3 / 7 / 9    Front / Right / Top / Bottom view, Ctrl for the opposite (3D)\n"
                 "Ctrl+Shift+Click    Precise selection (3D)\n\n"
                 "F1    Documentation" + pluginShortcuts,
                 "While a running scene has the keyboard, only the playback keys stay with the editor. "
@@ -2170,7 +2171,7 @@ void editor::App::show(){
     // sheets are undone with the project files
     const bool projectFocused = resourcesWindow->isFocused() || spriteSheetWindow->isFocused();
 
-    if (!popupOpen && !projectFocused && !codeEditor->isFocused() && !graphEditorWindow->isFocused() && !aiChatWindow->isFocused()){
+    if (hasSceneKeys()){
         uint32_t sceneId = project.getSelectedSceneId();
 
         // Update the Undo and Redo button logic:
@@ -2716,6 +2717,7 @@ void editor::App::engineRender(){
     project.refreshSpriteSheets();
     project.applyPendingRenames();
     project.updateGeneratedSources();
+    project.warnPlayCapacities();
     project.dropBundleSources();
     renderedSceneThisFrame = false;
     const uint32_t selectedSceneId = project.getSelectedSceneId();
@@ -3433,6 +3435,7 @@ void editor::App::saveAllCodeEditors() {
     // logic graphs write their scripts on save
     if (graphEditorWindow) {
         graphEditorWindow->saveAll();
+        graphEditorWindow->keepRanNodes();
     }
 }
 
@@ -3573,7 +3576,11 @@ std::filesystem::path editor::App::getUserShaderCacheDir(){
     // v137: the base of a terrain has a blending height.
     // v138: turned points do not show the next pictures of an atlas.
     // v139: neither do the edges of points.
-    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v139";
+    // v140: vertex hooks read the axes of the object.
+    // v141: the foam of the water has a size, and a texture of its own.
+    // v143: the shadows of a directional light fade out at their end.
+    // v144: the light loops stop at the last light.
+    return App::getUserCacheBaseDir() / "doriax" / "shaders" / "v144";
 }
 
 void editor::App::pushTabNotificationStyle(){
@@ -3650,6 +3657,12 @@ editor::Structure* editor::App::getStructureWindow() const{
 
 editor::AiChatWindow* editor::App::getAiChatWindow() const{
     return aiChatWindow;
+}
+
+bool editor::App::hasSceneKeys() const{
+    return !resourcesWindow->isFocused() && !spriteSheetWindow->isFocused() && !codeEditor->isFocused()
+        && !graphEditorWindow->isFocused() && !aiChatWindow->isFocused()
+        && !ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
 }
 
 editor::ai::McpServer* editor::App::getMcpServer() const{

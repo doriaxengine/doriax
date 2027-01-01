@@ -14,6 +14,7 @@
 #include "component/MeshComponent.h"
 #include "component/UILayoutComponent.h"
 #include "component/UIComponent.h"
+#include "component/ImageComponent.h"
 #include "component/ActionComponent.h"
 #include "component/TimedActionComponent.h"
 #include "component/SpriteAnimationComponent.h"
@@ -86,32 +87,36 @@ namespace doriax{
 		ActionComponent* actionStateChange(Entity entity, ActionComponent& action);
 
 		void actionComponentStart(ActionComponent& action);
-		void actionComponentStop(ActionComponent& action);
+		void actionComponentStop(ActionComponent& action, bool ended);
 		void actionComponentPause(ActionComponent& action);
 		void actionUpdate(double dt, ActionComponent& action);
 
 		void animationUpdate(double dt, Entity entity, ActionComponent& actionRef, AnimationComponent& animRef);
 		std::vector<Entity> animationChildEntities(const AnimationComponent& animcomp);
-		void setNestedTime(Entity entity, ActionComponent& action, float duration);
+		void setNestedTime(Entity entity, ActionComponent& action, float lastTime, float duration);
+		float getNestedTime(Entity entity, const ActionComponent& action, float time, float duration);
 		void updateAnimations(double dt);
 		void processAnimation(double dt, Entity entity);
-		void animationStopChildren(const std::vector<Entity>& children);
+		// a clip that ended while it faded out leaves the blend at the pace of its fade
+		void fadeLastPose(double dt, const ActionComponent& action, AnimationComponent& animcomp);
+		void animationStopChildren(const std::vector<Entity>& children, bool ended = false);
 		void stopEndedAnimations();
 		bool animationEnded(Entity entity) const;
 		void animationPauseChildren(const std::vector<Entity>& children);
 
 		// Sprite action functions
-		void setSpriteTextureRect(MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim);
-		void spriteActionStart(MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim);
+		bool hasFrames(Signature signature) const;
+		void setTargetFrame(Entity target, SpriteAnimationComponent& spriteanim);
+		void spriteActionStart(Entity target, SpriteAnimationComponent& spriteanim);
 		void spriteActionStop(SpriteAnimationComponent& spriteanim);
 		// true when it stopped the action: onStop ran
-		bool spriteActionUpdate(double dt, Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim);
+		bool spriteActionUpdate(double dt, Entity entity, ActionComponent& action, SpriteAnimationComponent& spriteanim, float nextTime);
 
-		bool spriteActionSeek(Entity entity, ActionComponent& action, MeshComponent& mesh, SpriteComponent& sprite, SpriteAnimationComponent& spriteanim);
+		bool spriteActionSeek(const ActionComponent& action, SpriteAnimationComponent& spriteanim);
 
 		void timedActionStop(TimedActionComponent& timedaction);
 		// true when a non-looping action reached its end
-		bool timedActionUpdate(double dt, Entity entity, ActionComponent& action, TimedActionComponent& timedaction);
+		bool timedActionTime(ActionComponent& action, TimedActionComponent& timedaction);
 
 		void positionActionUpdate(double dt, ActionComponent& action, TimedActionComponent& timedaction, PositionActionComponent& posaction, Transform& transform);
 		void rotationActionUpdate(double dt, ActionComponent& action, TimedActionComponent& timedaction, RotationActionComponent& rotaction, Transform& transform);
@@ -166,16 +171,19 @@ namespace doriax{
 
 		void particleActionStart(ParticlesComponent& particles, InstancedMeshComponent& instmesh, MeshComponent& mesh);
 		void particleActionStart(ParticlesComponent& particles, PointsComponent& points);
+		void restartEmitter(ParticlesComponent& particles, float startTime);
 		// true when it stopped the action: onStop ran
 		bool particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, InstancedMeshComponent& instmesh);
 		bool particlesActionUpdate(double dt, Entity entity, Entity target, ActionComponent& action, ParticlesComponent& particles, PointsComponent& points);
 
 		//Keyframe
+		bool keyframeTime(ActionComponent& action, const KeyframeTracksComponent& keyframe);
 		void keyframeUpdate(double dt, ActionComponent& action, KeyframeTracksComponent& keyframe);
 		void translateTracksUpdate(KeyframeTracksComponent& keyframe, TranslateTracksComponent& translatetracks, Entity target, float weight);
 		void scaleTracksUpdate(KeyframeTracksComponent& keyframe, ScaleTracksComponent& scaletracks, Entity target, float weight);
 		void rotateTracksUpdate(KeyframeTracksComponent& keyframe, RotateTracksComponent& rotatetracks, Entity target, float weight);
 		void morphTracksUpdate(KeyframeTracksComponent& keyframe, MorphTracksComponent& morpthtracks, Entity target, float weight);
+		void tracksUpdate(Entity entity, const Signature& signature, const Signature& targetSignature, KeyframeTracksComponent& keyframe, Entity target, float weight);
 
 		void processRunningAction(double dt, Entity entity, ActionComponent& action);
 
@@ -189,7 +197,9 @@ namespace doriax{
 		FunctionSubscribe<void()> onPostAnimation;
 
 		void actionStart(Entity entity, bool newRun = true);
-		void actionStop(Entity entity);
+		// a running one plays from its beginning, without events of its own
+		void animationRestart(Entity entity);
+		void actionStop(Entity entity, bool ended = false);
 		void actionPause(Entity entity);
 		void particleActionReset(Entity entity);
 

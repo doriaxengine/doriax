@@ -26,6 +26,7 @@
 #include "imgui_internal.h"
 
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <fstream>
 #include <map>
@@ -75,7 +76,7 @@ namespace {
             {"Flow", IM_COL32(95, 95, 100, 255)}, {"Variables", IM_COL32(60, 120, 60, 255)}, {"Values", IM_COL32(50, 80, 140, 255)},
             {"Math", IM_COL32(60, 75, 100, 255)}, {"Logic", IM_COL32(130, 60, 90, 255)}, {"Text", IM_COL32(150, 95, 40, 255)},
             {"Self", IM_COL32(40, 110, 110, 255)}, {"Input", IM_COL32(40, 110, 110, 255)}, {"Enums", IM_COL32(100, 100, 50, 255)},
-            {"Utility", IM_COL32(85, 85, 85, 255)}};
+            {"Physics", IM_COL32(45, 95, 135, 255)}, {"Utility", IM_COL32(85, 85, 85, 255)}};
         if (category.rfind("Events", 0) == 0)
             return IM_COL32(140, 50, 50, 255);
         auto it = colors.find(category);
@@ -127,6 +128,15 @@ namespace {
         return text;
     }
 
+    // what an input holds, collision bits as their tooltip writes them
+    std::string describeInput(const NodePin& pin, const GraphValue& value) {
+        if (!pin.bits || !LogicNodes::isBits(value))
+            return describeValue(value);
+        char text[8];
+        std::snprintf(text, sizeof(text), "0x%04X", (unsigned int)value.number());
+        return value.number() == 65535.0f ? "all" : text;
+    }
+
     Vector2 snapped(const ImVec2& point) {
         return Vector2(std::round(point.x / gridSnap) * gridSnap, std::round(point.y / gridSnap) * gridSnap);
     }
@@ -158,6 +168,25 @@ namespace {
                                   : ImGui::InputText(label, buffer.data(), buffer.size(), flags, callback);
         if (changed)
             text = buffer.data();
+        return changed;
+    }
+
+    // the name of an input action, typed or from the project's
+    bool editAction(const char* label, std::string& text, const Project* project) {
+        ImGui::SetNextItemWidth(std::max(1.0f, ImGui::CalcItemWidth() - ImGui::GetFrameHeight()));
+        bool changed = editText(label, text);
+        ImGui::SameLine(0.0f, 0.0f);
+        if (ImGui::BeginCombo("##actions", "", ImGuiComboFlags_NoPreview | ImGuiComboFlags_PopupAlignLeft)) {
+            if (project->getInputActions().empty())
+                ImGui::TextDisabled("Project Settings, Input has none");
+            for (const auto& [action, inputs] : project->getInputActions()) {
+                if (ImGui::Selectable(action.c_str(), action == text)) {
+                    text = action;
+                    changed = true;
+                }
+            }
+            ImGui::EndCombo();
+        }
         return changed;
     }
 
@@ -260,7 +289,7 @@ namespace {
     }
 
     // the constant of a logic input nothing feeds, by its type
-    bool drawLogicConstant(GraphNode& node, const NodePin& pin) {
+    bool drawLogicConstant(GraphNode& node, const NodePin& pin, const Project* project) {
         auto constant = node.inputs.find(pin.name);
         const GraphValue current = constant != node.inputs.end() ? constant->second : pin.value;
         const std::vector<std::string>& members = LogicNodes::getEnumMembers(pin.type);
@@ -271,6 +300,13 @@ namespace {
             bool on = current.text.empty() ? current.number() != 0.0f : current.text == "true";
             if (ImGui::Checkbox(id, &on)) {
                 node.inputs[pin.name] = GraphValue(on ? 1.0f : 0.0f);
+                changed = true;
+            }
+        } else if (pin.bits) {
+            const uint32_t mask = LogicNodes::isBits(current) ? (uint32_t)current.number() : 0;
+            const int bit = UIUtils::maskGrid(id, 16, mask, mask, "Two meet only when each one's category is in the other's mask.", iconWidth());
+            if (bit >= 0) {
+                node.inputs[pin.name] = GraphValue((float)(mask ^ (1u << bit)));
                 changed = true;
             }
         } else if (pin.type == "number" || LogicNodes::getComponentCount(pin.type) > 1) {
@@ -290,10 +326,11 @@ namespace {
                 }
                 ImGui::EndCombo();
             }
-        } else if (pin.type == "string" || pin.type == "any") {
+        } else if (pin.type == "string" || (pin.type == "any" && pin.name != "self")) {
             // a number typed into an any input stays a number
             std::string text = current.text.empty() && !current.numbers.empty() ? formatNumber(current.number()) : current.text;
-            if (editText(id, text)) {
+            const bool action = pin.name == "action" && node.type.rfind("call/Input.", 0) == 0;
+            if (action ? editAction(id, text, project) : editText(id, text)) {
                 float number = 0.0f;
                 const bool numeric = pin.type == "any" && GraphValue::parseNumber(text, number);
                 if (text.empty())
@@ -305,8 +342,9 @@ namespace {
         } else {
             // an engine object comes through a link
             const bool self = pin.name == "self" && LogicNodes::isEntityClass(pin.type);
-            ImGui::TextDisabled("%s", self ? "the script's entity" : (pin.type == "Scene" ? "the script's scene" : "not linked"));
-            return false;
+            const bool scene = pin.type == "Scene" || pin.type == "EntityRegistry";
+            const std::string text = self ? "the script's entity" : scene ? "the script's scene" : pin.type == "any" ? "this script" : "not linked";
+            ImGui::TextDisabled("%s", constant != node.inputs.end() ? describeValue(current).c_str() : text.c_str());
         }
         if (!changed && constant != node.inputs.end()) {
             if (inlineIcon(ICON_FA_ROTATE_LEFT)) {
@@ -349,6 +387,7 @@ bool editor::GraphEditorWindow::load(Instance& instance) {
     const bool reopened = instance.history != nullptr;
     instance.history = std::make_unique<CommandHistory>();
     instance.lastEdit = nullptr;
+    instance.named.clear();
     ShaderBuilder::clearGraphSource(key);
     instance.compiled = ShaderGraphResult();
 
@@ -373,6 +412,7 @@ bool editor::GraphEditorWindow::load(Instance& instance) {
     instance.loadError.clear();
     instance.text = instance.savedText = instance.document.write();
     compile(instance);
+    ranNodes.emplace(key, instance.compiled.lineNodes);
     instance.builtCode = getBuiltCode(instance);
     if (!GraphNodes::isLogic(instance.document)) {
         const bool live = ShaderBuilder::setGraphLive(key, instance.document.type != "function");
@@ -391,7 +431,7 @@ const std::string& editor::GraphEditorWindow::getBuiltCode(const Instance& insta
 void editor::GraphEditorWindow::compile(Instance& instance) {
     if (GraphNodes::isLogic(instance.document)) {
         instance.language = ProjectUtils::getLogicLanguage(project, instance.document);
-        static_cast<GraphResult&>(instance.compiled) = ProjectUtils::compileLogicGraph(project, instance.document, instance.filepath.filename().string());
+        static_cast<GraphResult&>(instance.compiled) = ProjectUtils::compileLogicGraph(project, instance.document, instance.filepath);
         return;
     }
     Project* owner = project;
@@ -529,6 +569,30 @@ void editor::GraphEditorWindow::openFile(const std::filesystem::path& path, bool
     Backend::getApp().addGraphEditorWindowToDock(std::filesystem::path(key), dockToCentral);
 }
 
+void editor::GraphEditorWindow::openFileAt(const std::filesystem::path& path, int line) {
+    openFile(path);
+    auto it = instances.find(toRelativePath(path));
+    if (it == instances.end())
+        return;
+    const std::vector<int>& nodes = ranNodes[it->first];
+    if (line >= 1 && line <= (int)nodes.size() && it->second->document.findNode(nodes[line - 1]))
+        showNode(*it->second, nodes[line - 1]);
+}
+
+void editor::GraphEditorWindow::keepRanNodes() {
+    // a closed graph runs as its file is, read when it opens
+    std::unordered_map<std::string, std::vector<int>> ran;
+    for (const auto& entry : instances)
+        ran[entry.first] = entry.second->compiled.success ? entry.second->compiled.lineNodes : ranNodes[entry.first];
+    ranNodes = std::move(ran);
+}
+
+void editor::GraphEditorWindow::showNode(Instance& instance, int node) {
+    instance.showCode = false;
+    instance.canvas.select({node});
+    instance.canvas.frame(true);
+}
+
 // forgets an open graph; the scene goes back to its file
 void editor::GraphEditorWindow::erase(const std::string& key) {
     auto it = instances.find(key);
@@ -586,6 +650,7 @@ void editor::GraphEditorWindow::closeAll() {
             retiredPreviews.push_back(std::move(entry.second->preview));
     }
     instances.clear();
+    ranNodes.clear();
     focused = nullptr;
     lastFocused = nullptr;
 }
@@ -813,9 +878,9 @@ editor::CanvasModel editor::GraphEditorWindow::buildModel(const Instance& instan
                 const GraphParameter* parameter = document.findParameter(link->fromNode);
                 canvasPin.value = "= " + (parameter ? parameter->name : std::string("?"));
             } else if (auto constant = node.inputs.find(pin.name); constant != node.inputs.end()) {
-                canvasPin.value = describeValue(constant->second);
+                canvasPin.value = describeInput(pin, constant->second);
             } else if (!canvasPin.execution && !isSlot(document, *type, pin.name)) {
-                canvasPin.value = describeValue(pin.value);
+                canvasPin.value = describeInput(pin, pin.value);
             }
             item.inputs.push_back(canvasPin);
         }
@@ -1669,14 +1734,36 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
                 node->settings[setting.name] = GraphValue(numbers);
                 changed = true;
             }
+        } else if (setting.type == "action") {
+            std::string text = describeValue(value);
+            if (editAction(id, text, project)) {
+                node->settings[setting.name] = GraphValue(text);
+                changed = true;
+            }
         } else {
             std::string text = value.text;
             const bool set = setting.name == "body"
                 ? editTextMultiline(id, text, ImVec2(-FLT_MIN, Theme::dpi(140.0f)), ImGuiInputTextFlags_AllowTabInput)
-                : editText(id, text);
+                : editText(id, text, setting.name == "method" ? "addScore(float points)" : nullptr);
+            const bool namesPins = GraphNodes::namesPins(setting.name);
+            // a reload can come as it is typed
+            const bool first = !instance.named.count(node->id);
+            if (namesPins && (first || ImGui::IsItemActivated())) {
+                NamedPins& pins = instance.named[node->id];
+                pins.links = document.links;
+                pins.constants = node->inputs;
+                // a text that names none leaves those of the last one
+                std::vector<NodePin> named, given;
+                if (GraphNodes::readPins(document, *node, named, given) || first) {
+                    pins.inputs = inputs;
+                    pins.outputs = outputs;
+                }
+            }
             if (set) {
                 node->settings[setting.name] = GraphValue(text);
                 changed = true;
+                if (namesPins)
+                    GraphNodes::followPins(document, *node, instance.named[node->id]);
             }
         }
         ImGui::PopID();
@@ -1702,7 +1789,7 @@ void editor::GraphEditorWindow::drawInspector(Instance& instance) {
             }
             ImGui::SetItemTooltip("Unlink the parameter");
         } else if (logic) {
-            changed |= drawLogicConstant(*node, pin);
+            changed |= drawLogicConstant(*node, pin, project);
         } else if (constant == node->inputs.end() && (slot || !pin.value.text.empty())) {
             // an output left to the shader, or a context default
             field(pin.label);
@@ -1826,6 +1913,8 @@ void editor::GraphEditorWindow::drawPreview(Instance& instance) {
     } else {
         Widgets::image(Backend::getImGuiTexture(preview.getTexture().getRender()), ImVec2(width, width));
     }
+    // as tall beside a scrollbar as without, or the scrollbar would come and go
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + ImGui::GetCurrentWindow()->ScrollbarSizes.x);
     // shape buttons, the one in use disabled
     static const struct { const char* label; ShaderPreviewRender::ShapeType shape; const char* tooltip; } shapes[] = {
         {ICON_FA_CIRCLE "##sphere", ShaderPreviewRender::ShapeType::SPHERE, "Sphere"},
@@ -1883,8 +1972,7 @@ void editor::GraphEditorWindow::drawErrors(Instance& instance) {
             if (instance.document.findParameter(message.node)) {
                 instance.parameter = message.node;
             } else {
-                instance.canvas.select({message.node});
-                instance.canvas.frame(true);
+                showNode(instance, message.node);
             }
         }
         ImGui::PopID();

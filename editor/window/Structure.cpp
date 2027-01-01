@@ -622,6 +622,10 @@ void editor::Structure::showNewEntityMenu(bool isScene, Entity parent, bool addT
             CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new CreateEntityCmd(project, project->getSelectedSceneId(), "Cloth3D", EntityCreationType::CLOTH3D, parent, addToBundle));
             openParent = parent;
         }
+        if (ImGui::MenuItem(ICON_FA_CAR_SIDE"  Vehicle 3D")){
+            CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(new CreateEntityCmd(project, project->getSelectedSceneId(), "Vehicle3D", EntityCreationType::VEHICLE3D, parent, addToBundle));
+            openParent = parent;
+        }
         ImGui::EndMenu();
     }
 
@@ -950,6 +954,8 @@ std::string editor::Structure::getObjectIcon(Signature signature, Scene* scene){
             return ICON_FA_VOLUME_HIGH;
         }
         return ICON_FA_FILE_AUDIO;
+    }else if (signature.test(scene->getComponentId<Vehicle3DComponent>())){
+        return ICON_FA_CAR_SIDE;
     }else if (signature.test(scene->getComponentId<Body2DComponent>()) || signature.test(scene->getComponentId<Body3DComponent>())){
         return ICON_FA_WEIGHT_HANGING;
     }else if (signature.test(scene->getComponentId<Character3DComponent>()) || signature.test(scene->getComponentId<Character2DComponent>())){
@@ -1850,6 +1856,10 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
                         for (Entity entity : targets) {
                             if (!scene->findComponent<Transform>(entity) || !canAdd(entity)) continue;
                             if (cachedPlayCreatedEntities.count(entity) || ProjectUtils::isEntityLocked(scene, entity)) continue;
+                            if (type == ComponentType::Vehicle3DComponent) {
+                                ProjectUtils::addVehicle3DCmds(project, sceneId, entity, multiCmd);
+                                continue;
+                            }
                             multiCmd->addCommand(std::make_unique<AddComponentCmd>(project, sceneId, entity, type));
                             if (type == ComponentType::InstancedMeshComponent) {
                                 std::vector<InstanceData> initialInstances = { InstanceData() };
@@ -1872,6 +1882,9 @@ void editor::Structure::showTreeNode(editor::TreeNode& node) {
                         addItem(ICON_FA_PERSON_FALLING "  Add 3D Ragdoll", ComponentType::Ragdoll3DComponent, [&](Entity entity) {
                             const ModelComponent* ragdollModel = scene->findComponent<ModelComponent>(entity);
                             return ragdollModel && !ragdollModel->bonesNameMapping.empty() && !has(entity, scene->getComponentId<Ragdoll3DComponent>());
+                        });
+                        addItem(ICON_FA_CAR_SIDE "  Add 3D Vehicle", ComponentType::Vehicle3DComponent, [&](Entity entity) {
+                            return !has(entity, scene->getComponentId<Vehicle3DComponent>());
                         });
                     } else {
                         // a 2D character has no body of its own

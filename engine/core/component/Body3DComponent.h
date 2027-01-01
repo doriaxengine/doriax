@@ -10,6 +10,8 @@
 #include "math/Vector3.h"
 #include "util/HybridArray.h"
 #include <cstdint>
+#include <memory>
+#include <vector>
 
 #ifdef DORIAX_PHYSICS_3D
 #include "Jolt/Jolt.h"
@@ -58,6 +60,11 @@ namespace doriax{
         Body3DAllowedDOF_All          = 0x3F
     };
 
+    struct Shape3DMesh{
+        std::vector<Vector3> vertices;
+        std::vector<uint16_t> indices;
+    };
+
     struct DORIAX_API Shape3D{
 #ifdef DORIAX_PHYSICS_3D
         JPH::ShapeRefC shape = NULL;
@@ -89,11 +96,15 @@ namespace doriax{
         uint16_t numVertices = 0;
         HybridArray<uint16_t, MAX_SHAPE_INDICES_3D> indices;
         uint16_t numIndices = 0;
+        // a raw mesh made by code that does not fit in the arrays
+        std::shared_ptr<const Shape3DMesh> largeMesh;
     };
 
     struct Body3DComponent{
 #ifdef DORIAX_PHYSICS_3D
         JPH::BodyID body;
+        // of the last body, until the new one is made
+        std::shared_ptr<JPH::BodyCreationSettings> keptSettings;
 #endif
 
         HybridArray<Shape3D, MAX_SHAPES_3D> shapes;
@@ -105,12 +116,18 @@ namespace doriax{
         bool overrideMassProperties = false;
         Vector3 solidBoxSize;
         float solidBoxDensity = 1000.0f; // kg/m3
+        bool overrideCenterOfMass = false;
+        Vector3 centerOfMass; // in the body, scaled like the shapes
         
         BodyType type = BodyType::STATIC;
         Body3DMotionQuality motionQuality = Body3DMotionQuality::DISCRETE;
         float gravityFactor = 1.0f;
         float friction = 0.2f;
         float restitution = 0.0f;
+        float linearDamping = 0.05f;
+        float angularDamping = 0.05f;
+        float maxLinearVelocity = 500.0f; // m/s
+        float maxAngularVelocity = 47.12389f; // rad/s, 7.5 turns a second
         // in Water: 1 is neutral, more floats, less sinks, 0 ignores the water
         float buoyancy = 0.0f;
         float waterDrag = 0.5f;

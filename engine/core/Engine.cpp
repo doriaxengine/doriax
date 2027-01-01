@@ -92,6 +92,7 @@ int Engine::vulkanUploadBudgetMiB = Engine::defaultVulkanUploadBudgetMiB;
 
 bool Engine::callMouseInTouchEvent = false;
 bool Engine::callTouchInMouseEvent = false;
+static std::set<int> mouseTouches; // the fingers that hold the mouse button
 bool Engine::useDegrees = true;
 bool Engine::allowEventsOutCanvas = false;
 bool Engine::ignoreEventsHandledByUI = true;
@@ -166,6 +167,8 @@ FunctionSubscribe<void(int)> Engine::onGamepadDisconnect;
 FunctionSubscribe<void(int,int)> Engine::onGamepadButtonDown;
 FunctionSubscribe<void(int,int)> Engine::onGamepadButtonUp;
 FunctionSubscribe<void(int,int,float)> Engine::onGamepadAxisMove;
+FunctionSubscribe<void(std::string)> Engine::onActionDown;
+FunctionSubscribe<void(std::string)> Engine::onActionUp;
 
 FunctionSubscribe<void()>& Engine::getOnInit() {
     // This static variable is guaranteed to be created the first time this function is called
@@ -414,6 +417,8 @@ void Engine::pauseGameEvents(bool pause) {
     onGamepadButtonDown.setEnabled(!pause);
     onGamepadButtonUp.setEnabled(!pause);
     onGamepadAxisMove.setEnabled(!pause);
+    onActionDown.setEnabled(!pause);
+    onActionUp.setEnabled(!pause);
 }
 
 void Engine::includeScene(size_t index, Scene* scene){
@@ -459,6 +464,26 @@ int Engine::getPreferredCanvasHeight(){
 
 Rect Engine::getViewRect(){
     return viewRect;
+}
+
+Rect Engine::getSafeArea(){
+    if (viewRect.getWidth() <= 0 || viewRect.getHeight() <= 0){
+        return Rect(0, 0, canvasWidth, canvasHeight);
+    }
+
+    const Vector4 insets = System::instance().getSafeInsets();
+    const float unitX = canvasWidth / viewRect.getWidth();
+    const float unitY = canvasHeight / viewRect.getHeight();
+    const float restX = System::instance().getScreenWidth() - viewRect.getX() - viewRect.getWidth();
+    const float restY = System::instance().getScreenHeight() - viewRect.getY() - viewRect.getHeight();
+
+    // bars around the view already keep it away, and a crop leaves some of the canvas out
+    const float left = std::ceil(std::max(insets.x - viewRect.getX(), 0.0f) * unitX);
+    const float top = std::ceil(std::max(insets.y - viewRect.getY(), 0.0f) * unitY);
+    const float right = std::ceil(std::max(insets.z - restX, 0.0f) * unitX);
+    const float bottom = std::ceil(std::max(insets.w - restY, 0.0f) * unitY);
+
+    return Rect(left, top, std::max(canvasWidth - left - right, 0.0f), std::max(canvasHeight - top - bottom, 0.0f));
 }
 
 Vector2 Engine::getIntegerScaleRenderSize(){
@@ -901,6 +926,9 @@ void Engine::removeSubscriptionsByTag(const std::string& substring) {
     onGamepadButtonUp.removeByTagSubstring(substring);
     onGamepadAxisMove.removeByTagSubstring(substring);
 
+    onActionDown.removeByTagSubstring(substring);
+    onActionUp.removeByTagSubstring(substring);
+
     onViewLoaded.removeByTagSubstring(substring);
     onViewChanged.removeByTagSubstring(substring);
     onViewDestroyed.removeByTagSubstring(substring);
@@ -945,6 +973,9 @@ void Engine::clearAllSubscriptions(bool includeLifecycle) {
     onGamepadButtonDown.clear();
     onGamepadButtonUp.clear();
     onGamepadAxisMove.clear();
+
+    onActionDown.clear();
+    onActionUp.clear();
 
     AdMob::clearSubscriptions();
     InAppPurchase::clearSubscriptions();
@@ -1256,7 +1287,7 @@ void Engine::systemViewChanged(){
 
 Vector2 Engine::getIntegerScaleSize(){
     if (!mainScene || !mainScene->isFixedResolutionEnabled() || !mainScene->isFixedResolutionIntegerScale() ||
-            mainScene->getSystem<RenderSystem>()->isDisableFixedResolution())
+            mainScene->getFixedResolutionScale() > 0 || mainScene->getSystem<RenderSystem>()->isDisableFixedResolution())
         return Vector2(0, 0);
     // a camera drawing into a texture has no fixed resolution
     const CameraComponent* camera = mainScene->findComponent<CameraComponent>(mainScene->getRenderCamera());
@@ -1382,6 +1413,9 @@ void Engine::runFrame(bool draw){
 
         // what the peers sent since the last frame
         Network::update();
+
+        // the actions changed by a handler, or while the events were paused
+        Input::tellActions();
 
         // a transition requested during the last frame; one requested by its factory waits again
         if (!starting) SceneManager::applyPendingLoad();
@@ -1574,6 +1608,7 @@ void Engine::systemViewDestroyed(){
         oneTimeScenes.clear();
     }
 
+    RenderSystem::destroyEmptyTextures();
     SystemRender::shutdown();
 
     compositeFramebuffer.destroy();
@@ -1666,6 +1701,7 @@ void Engine::systemTouchStart(int pointer, float x, float y){
         if (SceneManager::hasSplashScreen()){
             // polled state only, the game gets no events under the splash
             if (callMouseInTouchEvent){
+                mouseTouches.insert(pointer);
                 Input::addMousePressed(D_MOUSE_BUTTON_1);
                 Input::setMousePosition(x, y);
             }
@@ -1684,8 +1720,10 @@ void Engine::systemTouchStart(int pointer, float x, float y){
             //-----------------
             if (Engine::isCallMouseInTouchEvent()){
                 //-----------------
+                mouseTouches.insert(pointer);
                 Input::addMousePressed(D_MOUSE_BUTTON_1);
                 Input::setMousePosition(x, y);
+                Input::setActionInput(Input::InputSource::MOUSE_BUTTON, 0, D_MOUSE_BUTTON_1, 1.0f);
                 Engine::onMouseDown.call(D_MOUSE_BUTTON_1, x, y, 0);
                 //-----------------
             }
@@ -1702,10 +1740,8 @@ void Engine::systemTouchEnd(int pointer, float x, float y){
         //-----------------
         Input::removeTouch(pointer);
         if (SceneManager::hasSplashScreen()){
-            if (callMouseInTouchEvent){
-                Input::releaseMousePressed(D_MOUSE_BUTTON_1);
-                Input::setMousePosition(x, y);
-            }
+            releaseMouseTouch(pointer);
+            if (callMouseInTouchEvent) Input::setMousePosition(x, y);
             return;
         }
 
@@ -1727,13 +1763,15 @@ void Engine::systemTouchEnd(int pointer, float x, float y){
             //-----------------
             if (Engine::isCallMouseInTouchEvent()){
                 //-----------------
-                Input::releaseMousePressed(D_MOUSE_BUTTON_1);
                 Input::setMousePosition(x, y);
+                releaseMouseTouch(pointer);
                 Engine::onMouseUp.call(D_MOUSE_BUTTON_1, x, y, 0);
                 //-----------------
             }
         }
         uiEventReceived = false;
+        // one that the UI took is up too
+        releaseMouseTouch(pointer);
     }
 }
 
@@ -1773,16 +1811,21 @@ void Engine::cancelUIPointer(int pointer){
     }
 }
 
+void Engine::releaseMouseTouch(int pointer){
+    if (mouseTouches.erase(pointer) > 0 && mouseTouches.empty())
+        Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+}
+
 void Engine::systemTouchCancel(){
     //-----------------
     if (SceneManager::hasSplashScreen()){
-        if (callMouseInTouchEvent && !Input::touches.empty()) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+        while (!mouseTouches.empty()) releaseMouseTouch(*mouseTouches.begin());
         Input::clearTouches();
         return;
     }
     std::vector<Touch> cancelled = Input::getTouches();
     Input::clearTouches();
-    if (callMouseInTouchEvent && !cancelled.empty()) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+    while (!mouseTouches.empty()) releaseMouseTouch(*mouseTouches.begin());
     for (const Touch& touch : cancelled){
         cancelUIPointer(touch.pointer);
         Engine::onTouchCancel.call(touch.pointer, touch.position.x, touch.position.y);
@@ -1795,7 +1838,7 @@ void Engine::systemTouchCancel(int pointer){
     if (SceneManager::hasSplashScreen()){
         if (Input::rawTouchIndex(pointer) == size_t(-1)) return;
         Input::removeTouch(pointer);
-        if (callMouseInTouchEvent && Input::touches.empty()) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+        releaseMouseTouch(pointer);
         return;
     }
     size_t index = Input::findTouchIndex(pointer);
@@ -1806,7 +1849,7 @@ void Engine::systemTouchCancel(int pointer){
     }
     Vector2 pos = Input::getTouchPosition(pointer);
     Input::removeTouch(pointer);
-    if (callMouseInTouchEvent && Input::numTouches() == 0) Input::releaseMousePressed(D_MOUSE_BUTTON_1);
+    releaseMouseTouch(pointer);
     cancelUIPointer(pointer);
     Engine::onTouchCancel.call(pointer, pos.x, pos.y);
 }
@@ -1832,6 +1875,7 @@ void Engine::systemMouseDown(int button, float x, float y, int mods){
         }
 
         if (!ignoreEventsHandledByUI || !uiEventReceived){
+            Input::setActionInput(Input::InputSource::MOUSE_BUTTON, 0, button, 1.0f);
             Engine::onMouseDown.call(button, x, y, mods);
             //-----------------
             if (Engine::isCallTouchInMouseEvent()){
@@ -1845,12 +1889,13 @@ void Engine::systemMouseDown(int button, float x, float y, int mods){
     }
 }
 void Engine::systemMouseUp(int button, float x, float y, int mods){
-    if (transformCoordPos(x, y)){
+    // one held since inside the canvas is let go anywhere
+    if (transformCoordPos(x, y) || Input::mousePressed[button]){
         //-----------------
-        Input::releaseMousePressed(button);
         Input::setMousePosition(x, y);
         if (mods != 0)
             Input::setModifiers(mods);
+        Input::releaseMousePressed(button);
         if (SceneManager::hasSplashScreen()){
             if (callTouchInMouseEvent) Input::removeTouch(0);
             return;
@@ -2015,6 +2060,16 @@ bool Engine::isTypingInUI(Scene* except){
     return false;
 }
 
+Entity Engine::getTypedText(std::wstring& text){
+    const std::vector<Scene*> layers = getScenesSnapshot();
+    for (auto it = layers.rbegin(); it != layers.rend(); ++it){
+        const Entity field = canSendUIEvents(*it) ? (*it)->getSystem<UISystem>()->getTypedText(text) : NULL_ENTITY;
+        if (field != NULL_ENTITY)
+            return field;
+    }
+    return NULL_ENTITY;
+}
+
 // the topmost scene with a focusable button takes it
 Scene* Engine::getNavigationScene(){
     std::vector<Scene*> snapshot = getScenesSnapshot();
@@ -2070,8 +2125,8 @@ bool Engine::updateStickNavigation(int gamepad){
 
     if (captured && !stick.captured && ignoreEventsHandledByUI){
         // gameplay sees it let go while the UI has it
-        Engine::onGamepadAxisMove.call(gamepad, D_GAMEPAD_AXIS_LEFT_X, 0.0f);
-        Engine::onGamepadAxisMove.call(gamepad, D_GAMEPAD_AXIS_LEFT_Y, 0.0f);
+        sendGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_X, 0.0f);
+        sendGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_Y, 0.0f);
     }else if (!captured && stick.captured && direction != NavigationDirection::NONE){
         // no menu takes it anymore
         releaseStick(gamepad);
@@ -2086,9 +2141,14 @@ void Engine::releaseStick(int gamepad){
     stickNavigation[gamepad].captured = false;
 
     if (ignoreEventsHandledByUI){
-        Engine::onGamepadAxisMove.call(gamepad, D_GAMEPAD_AXIS_LEFT_X, Input::getGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_X));
-        Engine::onGamepadAxisMove.call(gamepad, D_GAMEPAD_AXIS_LEFT_Y, Input::getGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_Y));
+        sendGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_X, Input::getGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_X));
+        sendGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_Y, Input::getGamepadAxis(gamepad, D_GAMEPAD_AXIS_LEFT_Y));
     }
+}
+
+void Engine::sendGamepadAxis(int gamepad, int axis, float value){
+    Input::setActionInput(Input::InputSource::GAMEPAD_AXIS, gamepad, axis, value);
+    Engine::onGamepadAxisMove.call(gamepad, axis, value);
 }
 
 void Engine::repeatNavigation(double dt){
@@ -2161,6 +2221,8 @@ bool Engine::releaseSubmit(int gamepad, int button, bool click){
 
 bool Engine::systemKeyDown(int key, bool repeat, int mods){
     //-----------------
+    // still held when the focus comes back, it is pressed again
+    repeat = repeat && Input::keyPressed[key];
     Input::addKeyPressed(key);
     if (mods != 0)
         Input::setModifiers(mods);
@@ -2193,8 +2255,11 @@ bool Engine::systemKeyDown(int key, bool repeat, int mods){
     if (taken || navigationSources.count({UI_KEYBOARD, key}) > 0)
         uiEventReceived = true;
 
-    if (!ignoreEventsHandledByUI || !uiEventReceived)
+    if (!ignoreEventsHandledByUI || !uiEventReceived){
+        if (!repeat)
+            Input::setActionInput(Input::InputSource::KEY, 0, key, 1.0f);
         Engine::onKeyDown.call(key, repeat, mods);
+    }
     uiEventReceived = false;
     //-----------------
     return taken;
@@ -2202,8 +2267,8 @@ bool Engine::systemKeyDown(int key, bool repeat, int mods){
 
 void Engine::systemKeyUp(int key, bool repeat, int mods){
     //-----------------
-    Input::releaseKeyPressed(key);
     Input::setModifiers(mods); // Now it can be 0
+    Input::releaseKeyPressed(key);
     if (SceneManager::hasSplashScreen()) return;
 
     uiEventReceived = navigationSources.erase({UI_KEYBOARD, key}) > 0;
@@ -2214,6 +2279,22 @@ void Engine::systemKeyUp(int key, bool repeat, int mods){
         Engine::onKeyUp.call(key, repeat, mods);
     uiEventReceived = false;
     //-----------------
+}
+
+void Engine::systemFocusLost(){
+    // all are up before the first event tells it
+    std::map<int, bool> keys;
+    keys.swap(Input::keyPressed);
+    Input::setModifiers(0);
+    Input::releaseActionInputs({Input::InputSource::KEY}, 0);
+    for (const auto& [key, pressed] : keys){
+        if (!pressed)
+            continue;
+        // a button of the UI gets no click from it
+        if (releaseSubmit(UI_KEYBOARD, key, false))
+            navigationSources.insert({UI_KEYBOARD, key});
+        systemKeyUp(key, false, 0);
+    }
 }
 
 void Engine::systemCharInput(wchar_t codepoint){
@@ -2230,6 +2311,38 @@ void Engine::systemCharInput(wchar_t codepoint){
         if (ui->eventOnCharInput(codepoint) || ui->isTextEditTyping())
             break;
     }
+}
+
+size_t Engine::systemTextInput(const std::wstring& oldText, const std::wstring& newText){
+    // a letter that the field refuses, for its limit or by a script, needs no Backspace later
+    static std::wstring lastText;
+    static Entity lastField = NULL_ENTITY;
+    static std::vector<bool> taken;
+
+    std::wstring before, after;
+    if (oldText != lastText || getTypedText(before) != lastField || before == oldText)
+        taken.assign(oldText.length(), true);
+
+    size_t same = 0;
+    while (same < oldText.length() && same < newText.length() && oldText[same] == newText[same])
+        same++;
+
+    for (size_t i = same; i < oldText.length(); i++){
+        if (taken[i])
+            systemCharInput('\b');
+    }
+
+    taken.resize(same);
+    for (size_t i = same; i < newText.length(); i++){
+        const Entity field = getTypedText(before);
+        systemCharInput(newText[i]);
+        taken.push_back(field == NULL_ENTITY || getTypedText(after) != field || after != before);
+    }
+
+    lastText = newText;
+    lastField = getTypedText(after);
+
+    return same;
 }
 
 void Engine::systemGamepadConnect(int gamepad, const std::string& name){
@@ -2275,8 +2388,10 @@ void Engine::systemGamepadButtonDown(int gamepad, int button){
             navigationSources.insert({gamepad, button});
     }
 
-    if (!ignoreEventsHandledByUI || !uiEventReceived)
+    if (!ignoreEventsHandledByUI || !uiEventReceived){
+        Input::setActionInput(Input::InputSource::GAMEPAD_BUTTON, gamepad, button, 1.0f);
         Engine::onGamepadButtonDown.call(gamepad, button);
+    }
     uiEventReceived = false;
     //-----------------
 }
@@ -2304,7 +2419,7 @@ void Engine::systemGamepadAxisMove(int gamepad, int axis, float value){
 
     uiEventReceived = (axis == D_GAMEPAD_AXIS_LEFT_X || axis == D_GAMEPAD_AXIS_LEFT_Y) && updateStickNavigation(gamepad);
     if (!ignoreEventsHandledByUI || !uiEventReceived)
-        Engine::onGamepadAxisMove.call(gamepad, axis, value);
+        sendGamepadAxis(gamepad, axis, value);
     uiEventReceived = false;
     //-----------------
 }

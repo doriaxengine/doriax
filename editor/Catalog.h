@@ -153,7 +153,8 @@ namespace doriax::editor{
         Skin2DComponent,
         IK3DComponent,
         ScrollViewComponent,
-        Character2DComponent
+        Character2DComponent,
+        Vehicle3DComponent
     };
 
     // a bit per ComponentType, as a bundle instance overrides them
@@ -520,6 +521,11 @@ namespace doriax::editor{
                     return scene->isFixedResolutionSmoothScroll();
                 }
             }
+            else if (propertyName == "fixed_resolution_scale") {
+                if constexpr (std::is_same_v<T, float>) {
+                    return scene->getFixedResolutionScale();
+                }
+            }
             else if (propertyName == "default_mesh_shader") {
                 if constexpr (std::is_same_v<T, std::string>) {
                     return scene->getDefaultMeshShader();
@@ -736,6 +742,9 @@ namespace doriax::editor{
             }
             else if (propertyName == "fixed_resolution_smooth_scroll") {
                 if constexpr (std::is_same_v<T, bool>) return d.fixedResolutionSmoothScroll;
+            }
+            else if (propertyName == "fixed_resolution_scale") {
+                if constexpr (std::is_same_v<T, float>) return d.fixedResolutionScale;
             }
             else if (propertyName == "default_mesh_shader") {
                 if constexpr (std::is_same_v<T, std::string>) return d.defaultMeshShader;
@@ -1004,6 +1013,11 @@ namespace doriax::editor{
             else if (propertyName == "fixed_resolution_smooth_scroll") {
                 if constexpr (std::is_same_v<T, bool>) {
                     scene->setFixedResolutionSmoothScroll(value);
+                }
+            }
+            else if (propertyName == "fixed_resolution_scale") {
+                if constexpr (std::is_same_v<T, float>) {
+                    scene->setFixedResolutionScale(value);
                 }
             }
             else if (propertyName == "default_mesh_shader") {

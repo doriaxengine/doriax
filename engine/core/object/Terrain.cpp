@@ -323,3 +323,27 @@ int Terrain::getLevels() const{
 
     return (int)terrain.levels;
 }
+
+float Terrain::getHeight(float x, float z) const{
+    float height;
+    Vector3 normal;
+    scene->getSystem<MeshSystem>()->getTerrainSurface(entity, x, z, height, normal);
+
+    return height;
+}
+
+Vector3 Terrain::getNormal(float x, float z) const{
+    float height;
+    Vector3 normal;
+    scene->getSystem<MeshSystem>()->getTerrainSurface(entity, x, z, height, normal);
+
+    return normal;
+}
+
+FoliageInstance Terrain::findFoliage(const Vector3& worldPoint) const{
+    return findFoliage(worldPoint, 0.05f, -1);
+}
+
+FoliageInstance Terrain::findFoliage(const Vector3& worldPoint, float reach, int layer) const{
+    return scene->getSystem<MeshSystem>()->findFoliage(entity, worldPoint, reach, layer);
+}

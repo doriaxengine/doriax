@@ -85,8 +85,6 @@ private:
 
     bool mIsFirstFrame;
 
-    int mSystemBarOffset;
-
     bool initDisplay();
     bool initSurface();
     bool initContext();
@@ -107,8 +105,6 @@ private:
     void doFrame();
 
     bool isAnimating();
-
-    void updateSystemBarOffset();
 
     void handleText(const std::wstring& oldText, const std::wstring& newText, int session);
     void releaseBack();
@@ -140,6 +136,8 @@ public:
     int getSurfWidth();
     int getSurfHeight();
     int getScreenDensity();
+    // of the surface, under a cutout or a system bar
+    ARect getSafeInsets();
 
     void showSoftInput(std::wstring text);
     void hideSoftInput();

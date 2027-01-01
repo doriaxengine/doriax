@@ -30,6 +30,8 @@ void editor::DebuggerWindow::showLocation(const DebugFrame& frame) {
     std::error_code ec;
     if (fs::is_regular_file(file, ec)) {
         codeEditor->openFileAt(FileUtils::pathToUtf8(file), mapped ? frame.mappedLine : frame.line);
+    } else if (const fs::path graph = fs::path(file).replace_extension(".logic"); fs::is_regular_file(graph, ec)) {
+        Backend::getApp().getGraphEditorWindow()->openFileAt(graph, frame.line);
     }
 }
 

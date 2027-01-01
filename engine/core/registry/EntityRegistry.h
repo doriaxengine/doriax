@@ -71,6 +71,7 @@
 #include "component/Character2DComponent.h"
 #include "component/Character3DComponent.h"
 #include "component/SoftBody3DComponent.h"
+#include "component/Vehicle3DComponent.h"
 #include "component/Ragdoll3DComponent.h"
 #include "component/InstancedMeshComponent.h"
 #include "component/BundleComponent.h"

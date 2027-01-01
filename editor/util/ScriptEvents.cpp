@@ -92,6 +92,8 @@ const std::vector<ScriptEvent>& eventList() {
         {S::Input, "onGamepadButtonDown", "Gamepad", "A gamepad button is pressed", gamepadButton},
         {S::Input, "onGamepadButtonUp", "Gamepad", "A gamepad button is released", gamepadButton},
         {S::Input, "onGamepadAxisMove", "Gamepad", "A gamepad axis moves, from -1 to 1", {{"int", "gamepad"}, {"int", "axis"}, {"float", "value"}}},
+        {S::Input, "onActionDown", "Actions", "An input action is pressed, by any of its inputs", {{"std::string", "action"}}},
+        {S::Input, "onActionUp", "Actions", "An input action is released", {{"std::string", "action"}}},
 
         {S::UI, "onClick", "Pointer", "The element is clicked", pointer},
         {S::UI, "onDoubleClick", "Pointer", "The element is double-clicked", pointer},
@@ -1014,6 +1016,10 @@ std::string cppRegistration(const ScriptEvent& event, const std::string& method,
     const std::string ns = qualify ? "doriax::" : "";
 
     if (isEngineSource(event.source)) {
+        // the engine macro takes the method of the event's name
+        if (method != event.name) {
+            return (unregister ? "UNREGISTER_EVENT(" : "REGISTER_EVENT(") + ns + "Engine::" + event.name + ", " + method + ");";
+        }
         return macro + "(" + event.name + ");";
     }
     if (const char* system = systemClass(event.source)) {
@@ -1254,6 +1260,9 @@ std::string luaRegistration(const ScriptEvent& event, const std::string& method)
     const std::string field = luaEventName(event);
 
     if (isEngineSource(event.source)) {
+        if (method != field) {
+            return "RegisterEvent(self, Engine." + field + ", \"" + method + "\")";
+        }
         return "RegisterEngineEvent(self, \"" + field + "\")";
     }
     if (const char* system = systemClass(event.source)) {

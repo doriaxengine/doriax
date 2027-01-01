@@ -24,6 +24,7 @@ namespace doriax{
 
         Animation getAnimation(int index);
         Animation findAnimation(const std::string& name);
+        bool hasAnimation(const std::string& name) const;
 
         // Crossfade to an animation: fades out any currently running animations of
         // this model and fades the target in. Overloads without a fade time use the

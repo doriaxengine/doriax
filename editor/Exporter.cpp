@@ -11,6 +11,7 @@
 #include "util/Base64.h"
 #include "util/FbxImporter.h"
 #include "util/FileUtils.h"
+#include "util/ImageFile.h"
 #include "util/NativePlugins.h"
 #include "util/PluginImports.h"
 #include "util/PluginScripts.h"
@@ -20,9 +21,9 @@
 #include "util/ShaderHeaderBuilder.h"
 #include "pool/ShaderPool.h"
 #include "subsystem/RenderSystem.h"
+#include "thread/ParallelLoop.h"
 #include "resources/icons/doriax-favicon_png.h"
 
-#include "stb_image.h"
 #include "stb_image_resize2.h"
 #include "stb_image_write.h"
 
@@ -523,6 +524,23 @@ namespace {
         return project->getProjectPath() / path;
     }
 
+    // Copies an image to a .png, converted when it has another format
+    bool copyAsPng(const fs::path& source, const fs::path& target, std::string& error) {
+        const std::vector<unsigned char> bytes = editor::ImageFile::readBytes(source);
+        if (bytes.size() >= 4 && std::memcmp(bytes.data(), "\x89PNG", 4) != 0) {
+            int width = 0, height = 0;
+            const editor::ImageFile::Pixels pixels = editor::ImageFile::decode(bytes, width, height);
+            if (pixels && editor::ImageFile::writePng(target, pixels.get(), width, height)) return true;
+            error = "Icon could not be converted to PNG: " + source.string();
+            return false;
+        }
+
+        std::error_code ec;
+        fs::copy_file(source, target, fs::copy_options::overwrite_existing, ec);
+        if (ec) error = "Failed to copy icon " + source.string() + ": " + ec.message();
+        return !ec;
+    }
+
     bool copyAndroidResourceFile(editor::Project* project, const fs::path& sourcePath, const fs::path& targetPath, std::string& error) {
         if (sourcePath.empty()) return true;
 
@@ -533,13 +551,7 @@ namespace {
             return false;
         }
 
-        fs::path source = resolveProjectFile(project, sourcePath);
-        fs::copy_file(source, targetPath, fs::copy_options::overwrite_existing, ec);
-        if (ec) {
-            error = "Failed to copy Android icon " + source.string() + ": " + ec.message();
-            return false;
-        }
-        return true;
+        return copyAsPng(resolveProjectFile(project, sourcePath), targetPath, error);
     }
 
     std::string stripDesktopEntryControlChars(const std::string& value) {
@@ -1290,6 +1302,8 @@ void editor::Exporter::runExport() {
     if (!copyPluginLua()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
     if (!copyAssets()) return;
+    if (isCancelled()) { setError("Export cancelled"); return; }
+    if (!compressImages()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
     if (!copyCppScripts()) return;
     if (isCancelled()) { setError("Export cancelled"); return; }
@@ -2274,6 +2288,7 @@ bool editor::Exporter::loadAndSaveAllScenes() {
             // and every sprite the frames packed now
             sheetImagesLeftOut.clear();
             ok = ok && project->prepareSpriteSheetsForExport(error, sheetImagesLeftOut, getAssetsSourceDir());
+            dataImages = project->findDataImages();
 
             if (ok) {
                 ok = report("Preparing scene sources...", 0.12f) && clearGenerated();
@@ -2313,7 +2328,7 @@ bool editor::Exporter::loadAndSaveAllScenes() {
                 warnDroppedPhysics("3D", [](Scene* scene) {
                     return scene->getComponentArray<Body3DComponent>()->size() > 0 || scene->getComponentArray<Joint3DComponent>()->size() > 0
                         || scene->getComponentArray<Character3DComponent>()->size() > 0 || scene->getComponentArray<SoftBody3DComponent>()->size() > 0
-                        || scene->getComponentArray<Ragdoll3DComponent>()->size() > 0;
+                        || scene->getComponentArray<Ragdoll3DComponent>()->size() > 0 || scene->getComponentArray<Vehicle3DComponent>()->size() > 0;
                 });
             }
 
@@ -2840,6 +2855,49 @@ bool editor::Exporter::copyAssets() try {
     return false;
 }
 
+// The images keep their names, which scenes and scripts have: the engine goes by the content
+bool editor::Exporter::compressImages() try {
+    if (!project->shouldCompressImages()) return true;
+    setProgress("Compressing images...", 0.38f);
+
+    static const std::set<std::string> extensions = {".png", ".bmp", ".tga", ".psd"};
+    const fs::path assetsDst = (getExportProjectRoot() / "assets").lexically_normal();
+    std::vector<fs::path> images;
+    for (const auto& entry : fs::recursive_directory_iterator(assetsDst)) {
+        std::string extension = FileUtils::pathToUtf8(entry.path().extension());
+        std::transform(extension.begin(), extension.end(), extension.begin(), [](unsigned char c) { return std::tolower(c); });
+        if (!entry.is_regular_file()) continue;
+        if (extensions.count(extension)) images.push_back(entry.path());
+        if (extension != ".gltf" && extension != ".glb" && extension != ".obj") continue;
+        for (const fs::path& image : ProjectUtils::getModelImages(entry.path(), {}, true)) {
+            dataImages.insert(FileUtils::pathToGenericUtf8(image.lexically_relative(assetsDst)));
+        }
+    }
+
+    std::atomic<uint64_t> before{0};
+    std::atomic<uint64_t> after{0};
+    ParallelLoop::run(images.size(), [&](size_t i) {
+        if (isCancelled()) return;
+        const std::vector<unsigned char> bytes = ImageFile::readBytes(images[i]);
+        const bool data = dataImages.count(FileUtils::pathToGenericUtf8(images[i].lexically_relative(assetsDst))) > 0;
+        const std::vector<unsigned char> webp = ImageFile::toWebP(bytes, data ? 100 : project->getImageQuality());
+        before += bytes.size();
+        after += webp.empty() ? bytes.size() : webp.size();
+        if (webp.empty()) return;
+
+        // the copy of a read-only file is one too
+        fs::permissions(images[i], fs::perms::owner_write, fs::perm_options::add);
+        std::ofstream file(images[i], std::ios::binary | std::ios::trunc);
+        file.write(reinterpret_cast<const char*>(webp.data()), static_cast<std::streamsize>(webp.size()));
+        if (!file.flush()) throw std::runtime_error("could not write " + FileUtils::pathToUtf8(images[i]));
+    });
+    Out::info("Compressed the images from %.1f MB to %.1f MB", before / 1e6, after / 1e6);
+    return true;
+} catch (const std::exception& e) {
+    setError("Failed to compress images: " + std::string(e.what()));
+    return false;
+}
+
 bool editor::Exporter::copyLua() try {
     setProgress("Copying Lua scripts...", 0.3f);
 
@@ -3093,6 +3151,14 @@ bool editor::Exporter::copyCppScripts() try {
                 }
             }
         }
+    }
+
+    // Included by the logic graphs that call other scripts
+    const fs::path scriptHeaders = project->getProjectInternalPath() / "scene_scripts.h";
+    const fs::path scriptHeadersDst = scriptsDst / projectRelativePath(scriptHeaders);
+    if (fs::exists(scriptHeaders)) {
+        fs::create_directories(scriptHeadersDst.parent_path());
+        fs::copy_file(scriptHeaders, scriptHeadersDst, fs::copy_options::overwrite_existing);
     }
 
     // Preserve unregistered support headers for project-root-relative includes.
@@ -3554,8 +3620,11 @@ bool editor::Exporter::writeExportSettingsScript(std::string& cmakeContent) {
                 setError("Cannot prepare export setting file: favicon.png");
                 return false;
             }
-        } else if (!copySettingFile(web.favicon, "favicon.png")) {
-            return false;
+        } else {
+            // what the editor does not read, as an .ico, goes as it is
+            std::string unread;
+            const bool copied = copyAsPng(resolveProjectFile(project, web.favicon), settingsDir / "favicon.png", unread);
+            if (!copied && !copySettingFile(web.favicon, "favicon.png")) return false;
         }
         if (!copySettingFile(web.customHtmlShell, "shell.html")) return false;
     }
@@ -3786,56 +3855,13 @@ std::string editor::Exporter::buildScriptDirIncludes() const {
 }
 
 std::vector<std::pair<std::string, unsigned int>> editor::Exporter::getSceneMaxValues() const {
-    // Aggregate the per-scene maxima into a single project-wide capacity for each
-    // HybridArray. SceneProject::maxValues is refreshed for every scene during
-    // loadAndSaveAllScenes(), which always runs before copyEngine().
-    SceneMaxValues agg;
-    auto merge = [&agg](const SceneMaxValues& values) {
-        agg.maxSubmeshes        = std::max(agg.maxSubmeshes, values.maxSubmeshes);
-        agg.maxTilemapTilesRect = std::max(agg.maxTilemapTilesRect, values.maxTilemapTilesRect);
-        agg.maxTilemapTiles     = std::max(agg.maxTilemapTiles, values.maxTilemapTiles);
-        agg.maxTilemapFrames    = std::max(agg.maxTilemapFrames, values.maxTilemapFrames);
-        agg.maxExternalBuffers  = std::max(agg.maxExternalBuffers, values.maxExternalBuffers);
-        agg.maxSpriteFrames     = std::max(agg.maxSpriteFrames, values.maxSpriteFrames);
-        agg.maxContainerBoxes     = std::max(agg.maxContainerBoxes, values.maxContainerBoxes);
-        agg.maxBones            = std::max(agg.maxBones, values.maxBones);
-        agg.maxShapes2D         = std::max(agg.maxShapes2D, values.maxShapes2D);
-        agg.maxShapePoints2D    = std::max(agg.maxShapePoints2D, values.maxShapePoints2D);
-        agg.maxShapes3D         = std::max(agg.maxShapes3D, values.maxShapes3D);
-        agg.maxShapeVertices3D  = std::max(agg.maxShapeVertices3D, values.maxShapeVertices3D);
-        agg.maxShapeIndices3D   = std::max(agg.maxShapeIndices3D, values.maxShapeIndices3D);
-    };
-    for (const SceneProject& sceneProject : project->getScenes()) {
-        merge(sceneProject.maxValues);
+    const SceneMaxValues sizes = project->getExportCapacities();
+    std::vector<std::pair<std::string, unsigned int>> values;
+    for (const Capacity& row : capacityRows) {
+        values.emplace_back(row.macro, sizes.*row.value);
     }
-    // a script can spawn a bundle that no scene places
-    merge(project->getBundleMaxValues());
-    // what scripts make beyond that, as the project declares
-    merge(project->getCapacities());
-
-    // Floor each capacity at the engine default declared in core/Engine.h: growing past the
-    // default sizes big models correctly, while never shrinking below the known-safe baseline.
-    // This matters because the editor-time calc can undercount model-backed meshes (e.g.
-    // numExternalBuffers is regenerated at runtime, not serialized) and cannot see content
-    // created dynamically by scripts. Passing the macros themselves as the floor keeps these in
-    // lockstep with the engine defaults (string literals are not macro-expanded; the bare macro
-    // arguments are).
-    auto capacity = [](unsigned int value, unsigned int engineDefault) { return std::max(value, engineDefault); };
-    return {
-        {"MAX_SUBMESHES", capacity(agg.maxSubmeshes, MAX_SUBMESHES)},
-        {"MAX_TILEMAP_TILESRECT", capacity(agg.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT)},
-        {"MAX_TILEMAP_TILES", capacity(agg.maxTilemapTiles, MAX_TILEMAP_TILES)},
-        {"MAX_TILEMAP_FRAMES", capacity(agg.maxTilemapFrames, MAX_TILEMAP_FRAMES)},
-        {"MAX_SPRITE_FRAMES", capacity(agg.maxSpriteFrames, MAX_SPRITE_FRAMES)},
-        {"MAX_CONTAINER_BOXES", capacity(agg.maxContainerBoxes, MAX_CONTAINER_BOXES)},
-        {"MAX_EXTERNAL_BUFFERS", capacity(agg.maxExternalBuffers, MAX_EXTERNAL_BUFFERS)},
-        {"MAX_BONES", capacity(agg.maxBones, MAX_BONES)},
-        {"MAX_SHAPES_2D", capacity(agg.maxShapes2D, MAX_SHAPES_2D)},
-        {"MAX_SHAPE_POINTS_2D", capacity(agg.maxShapePoints2D, MAX_SHAPE_POINTS_2D)},
-        {"MAX_SHAPES_3D", capacity(agg.maxShapes3D, MAX_SHAPES_3D)},
-        {"MAX_SHAPE_VERTICES_3D", capacity(agg.maxShapeVertices3D, MAX_SHAPE_VERTICES_3D)},
-        {"MAX_SHAPE_INDICES_3D", capacity(agg.maxShapeIndices3D, MAX_SHAPE_INDICES_3D)},
-    };
+    values.emplace_back("MAX_SPRITE_ANIMATION_FRAMES", sizes.maxSpriteAnimationFrames);
+    return values;
 }
 
 std::string editor::Exporter::buildSceneMaxValuesDefinitions() const {
@@ -4606,8 +4632,8 @@ bool editor::Exporter::writeAppleProjectSettings() {
         if (sourcePath.empty()) return true;
 
         fs::path source = resolveProjectFile(project, sourcePath);
-        int srcWidth = 0, srcHeight = 0, srcChannels = 0;
-        unsigned char* srcPixels = stbi_load(source.string().c_str(), &srcWidth, &srcHeight, &srcChannels, 4);
+        int srcWidth = 0, srcHeight = 0;
+        const ImageFile::Pixels srcPixels = ImageFile::load(source, srcWidth, srcHeight);
         if (!srcPixels) {
             setError("Apple icon could not be loaded: " + source.string());
             return false;
@@ -4615,12 +4641,11 @@ bool editor::Exporter::writeAppleProjectSettings() {
 
         std::vector<unsigned char> pixels((size_t)size * size * 4);
         if (srcWidth == size && srcHeight == size) {
-            memcpy(pixels.data(), srcPixels, pixels.size());
+            memcpy(pixels.data(), srcPixels.get(), pixels.size());
         } else {
-            stbir_resize_uint8_srgb(srcPixels, srcWidth, srcHeight, 0,
+            stbir_resize_uint8_srgb(srcPixels.get(), srcWidth, srcHeight, 0,
                                     pixels.data(), size, size, 0, STBIR_RGBA);
         }
-        stbi_image_free(srcPixels);
 
         std::error_code ec;
         fs::create_directories(outputPath.parent_path(), ec);
@@ -4628,7 +4653,7 @@ bool editor::Exporter::writeAppleProjectSettings() {
             setError("Failed to create Apple icon directory: " + ec.message());
             return false;
         }
-        if (!stbi_write_png(outputPath.string().c_str(), size, size, 4, pixels.data(), size * 4)) {
+        if (!ImageFile::writePng(outputPath, pixels.data(), size, size)) {
             setError("Failed to write Apple icon: " + outputPath.string());
             return false;
         }
@@ -4782,7 +4807,8 @@ bool editor::Exporter::writeAppleProjectSettings() {
     if (!project->isPhysics3DEnabled()) {
         removeProjectLinesContaining("DORIAX_PHYSICS_3D,");
         excludedPhysicsSources.insert(excludedPhysicsSources.end(), {
-            "Body3D.cpp", "Character3D.cpp", "Collider3D.cpp", "CollideShapeResult3D.cpp", "Contact3D.cpp", "Joint3D.cpp", "Ragdoll3D.cpp", "SoftBody3D.cpp"
+            "Body3D.cpp", "Character3D.cpp", "Collider3D.cpp", "CollideShapeResult3D.cpp", "Contact3D.cpp", "Joint3D.cpp", "Ragdoll3D.cpp", "SoftBody3D.cpp",
+            "Vehicle3D.cpp"
         });
         if (!unlinkBackend("joltphysics")) return false;
     }
@@ -4861,6 +4887,15 @@ bool editor::Exporter::writeAppleProjectSettings() {
             Project::toAppleVersion(project->getApplicationBuild(ios.buildNumber)));
         replacePlistBoolValue(iosPlist, "UIStatusBarHidden", ios.hideStatusBar);
         replacePlistBoolValue(iosPlist, "CADisableMinimumFrameDurationOnPhone", ios.supportsHighRefreshRate);
+        if (ios.orientation != IOSOrientation::Any) {
+            const bool portrait = ios.orientation == IOSOrientation::Portrait;
+            const std::string prefix = "\t\t<string>UIInterfaceOrientation";
+            setPlistValue(iosPlist, "UISupportedInterfaceOrientations", "\t<array>\n"
+                + prefix + (portrait ? "Portrait" : "LandscapeLeft") + "</string>\n"
+                + prefix + (portrait ? "PortraitUpsideDown" : "LandscapeRight") + "</string>\n\t</array>\n");
+            // or the App Store wants all four on an iPad
+            replacePlistBoolValue(iosPlist, "UIRequiresFullScreen", true);
+        }
 
         if (ios.admobEnabled) {
             std::string admobAppId = ios.admobAppId;
@@ -5678,8 +5713,8 @@ bool editor::Exporter::writeAppIcon() {
         iconPath = project->getProjectPath() / iconPath;
     }
 
-    int srcWidth = 0, srcHeight = 0, srcChannels = 0;
-    unsigned char* srcPixels = stbi_load(iconPath.string().c_str(), &srcWidth, &srcHeight, &srcChannels, 4);
+    int srcWidth = 0, srcHeight = 0;
+    const ImageFile::Pixels srcPixels = ImageFile::load(iconPath, srcWidth, srcHeight);
     if (!srcPixels) {
         Out::warning("Project icon could not be loaded, exporting without icon: %s", iconPath.string().c_str());
         return false;
@@ -5692,9 +5727,9 @@ bool editor::Exporter::writeAppIcon() {
     auto makeSize = [&](int size) -> std::vector<unsigned char> {
         std::vector<unsigned char> pixels((size_t)size * size * 4);
         if (size == srcWidth && size == srcHeight) {
-            memcpy(pixels.data(), srcPixels, pixels.size());
+            memcpy(pixels.data(), srcPixels.get(), pixels.size());
         } else {
-            stbir_resize_uint8_srgb(srcPixels, srcWidth, srcHeight, 0,
+            stbir_resize_uint8_srgb(srcPixels.get(), srcWidth, srcHeight, 0,
                                     pixels.data(), size, size, 0, STBIR_RGBA);
         }
         return pixels;
@@ -5748,7 +5783,6 @@ bool editor::Exporter::writeAppIcon() {
         std::string png;
         if (!stbi_write_png_to_func(appendPng, &png, size, size, 4, pixels.data(), size * 4)) {
             Out::warning("Failed to encode project icon at %dx%d, exporting without icon", size, size);
-            stbi_image_free(srcPixels);
             return false;
         }
         icoPngs.push_back(std::move(png));
@@ -5761,11 +5795,9 @@ bool editor::Exporter::writeAppIcon() {
         std::vector<unsigned char> pixels = makeSize(launcherSize);
         if (!stbi_write_png_to_func(appendPng, &launcherPng, launcherSize, launcherSize, 4, pixels.data(), launcherSize * 4)) {
             Out::warning("Failed to encode project icon at %dx%d, exporting without icon", launcherSize, launcherSize);
-            stbi_image_free(srcPixels);
             return false;
         }
     }
-    stbi_image_free(srcPixels);
 
     auto appendU16 = [&ico](uint16_t value) {
         ico += (char)(value & 0xFF);

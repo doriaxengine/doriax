@@ -20,7 +20,7 @@ vec3 windSway(vec3 localPosition, vec3 worldPosition, float sway, float swayHeig
     float strength = speed * 0.1;
     float force = min(strength * sqrt(strength), 3.0);
 
-    // gust fronts roll downwind, broken across it
+    // gust fronts roll downwind, broken across it, as in PhysicsSystem::applyWind3D
     float along = dot(worldPosition.xz, level) - Wind.travel;
     float across = dot(worldPosition.xz, crosswind.xz);
     float gust = 0.5 + 0.28 * sin(along * 0.21 + 1.3 * sin(across * 0.13)) + 0.22 * sin(along * 0.57 + across * 0.31 + 2.0);

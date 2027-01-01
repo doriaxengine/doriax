@@ -6,10 +6,10 @@
 #include "Stream.h"
 #include "util/FileHash.h"
 #include "util/FileUtils.h"
+#include "util/ImageFile.h"
 #include "util/TextEncoding.h"
 #include "util/Util.h"
 
-#include "stb_image.h"
 #include "stb_image_write.h"
 
 #define STBRP_STATIC
@@ -17,6 +17,7 @@
 #include "stb_rect_pack.h"
 
 #include <algorithm>
+#include <set>
 #include <cctype>
 #include <cstring>
 #include <fstream>
@@ -98,12 +99,7 @@ std::string makeSourceId(const SpriteSheet& sheet, const std::vector<Source>& so
 }
 
 bool loadPicture(const fs::path& file, bool trim, Picture& picture) {
-    // read here, stbi_load would not take every path on Windows
-    std::ifstream stream(file, std::ios::binary);
-    const std::string bytes((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-    int channels = 0;
-    unsigned char* loaded = stbi_load_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()), static_cast<int>(bytes.size()),
-                                                  &picture.width, &picture.height, &channels, 4);
+    const ImageFile::Pixels loaded = ImageFile::load(file, picture.width, picture.height);
     if (!loaded) {
         return false;
     }
@@ -119,7 +115,7 @@ bool loadPicture(const fs::path& file, bool trim, Picture& picture) {
         maxY = -1;
         for (int y = 0; y < picture.height; y++) {
             for (int x = 0; x < picture.width; x++) {
-                if (loaded[(static_cast<size_t>(y) * picture.width + x) * 4 + 3] != 0) {
+                if (loaded.get()[(static_cast<size_t>(y) * picture.width + x) * 4 + 3] != 0) {
                     minX = std::min(minX, x);
                     maxX = std::max(maxX, x);
                     minY = std::min(minY, y);
@@ -140,11 +136,9 @@ bool loadPicture(const fs::path& file, bool trim, Picture& picture) {
     picture.pixels.resize(static_cast<size_t>(picture.trimWidth) * picture.trimHeight * 4);
     for (int y = 0; y < picture.trimHeight; y++) {
         std::memcpy(&picture.pixels[static_cast<size_t>(y) * picture.trimWidth * 4],
-                    &loaded[(static_cast<size_t>(minY + y) * picture.width + minX) * 4],
+                    &loaded.get()[(static_cast<size_t>(minY + y) * picture.width + minX) * 4],
                     static_cast<size_t>(picture.trimWidth) * 4);
     }
-
-    stbi_image_free(loaded);
     return true;
 }
 
@@ -297,20 +291,16 @@ std::string SpriteSheet::getSheetPath(const std::string& imagePath) {
     return imagePath.substr(0, imagePath.size() - std::strlen(IMAGE_EXTENSION));
 }
 
-// what stb_image reads as 8 bits per channel
+// what ImageFile reads as 8 bits per channel
 bool SpriteSheet::isSourceImage(const fs::path& path) {
     static const std::unordered_set<std::string> extensions = {
-        ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".psd"
+        ".png", ".jpg", ".jpeg", ".bmp", ".tga", ".gif", ".psd", ".webp"
     };
     return extensions.count(lowerExtension(path)) > 0;
 }
 
 bool SpriteSheet::getImageSize(const fs::path& path, int& width, int& height) {
-    // read here, stbi_info would not take every path on Windows
-    std::ifstream stream(path, std::ios::binary);
-    const std::string bytes((std::istreambuf_iterator<char>(stream)), std::istreambuf_iterator<char>());
-    int channels = 0;
-    return stbi_info_from_memory(reinterpret_cast<const stbi_uc*>(bytes.data()), static_cast<int>(bytes.size()), &width, &height, &channels) != 0;
+    return ImageFile::getSize(ImageFile::readBytes(path), width, height);
 }
 
 std::string SpriteSheet::getDefaultName(const std::string& path) {
@@ -397,6 +387,22 @@ const SheetFrame* PackedSheet::findFrame(const std::string& name) const {
         }
     }
     return nullptr;
+}
+
+std::vector<SpriteFrameData> PackedSheet::getSpriteFrames(const std::vector<SpriteFrameData>& before) const {
+    std::vector<SpriteFrameData> spriteFrames;
+    std::set<std::string> names;
+    for (const SpriteFrameData& old : before) {
+        const SheetFrame* frame = findFrame(old.name);
+        spriteFrames.push_back(frame ? SpriteFrameData{frame->name, frame->rect, frame->region} : SpriteFrameData{old.name, Rect(0, 0, 0, 0), Rect()});
+        names.insert(old.name);
+    }
+    for (const SheetFrame& frame : frames) {
+        if (!names.count(frame.name)) {
+            spriteFrames.push_back({frame.name, frame.rect, frame.region});
+        }
+    }
+    return spriteFrames;
 }
 
 bool PackedSheet::hasSameFrames(const PackedSheet& other) const {

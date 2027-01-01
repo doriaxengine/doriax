@@ -3,6 +3,7 @@
 
 #pragma once
 
+#include <cstdint>
 #include <filesystem>
 #include <string>
 #include "imgui.h"
@@ -44,6 +45,10 @@ namespace doriax::editor {
         static bool inputInt(const char* label, int* value, int step = 1, int stepFast = 100, ImGuiInputTextFlags flags = 0);
         static bool inputInt3(const char* label, int value[3], ImGuiInputTextFlags flags = 0);
         static bool inputScalar(const char* label, ImGuiDataType dataType, void* data, const void* step = nullptr, const void* stepFast = nullptr, const char* format = nullptr, ImGuiInputTextFlags flags = 0);
+
+        // A grid of the 20 user layers, or of a physics filter's 16 bits; any bits not lit are dimmed
+        // Returns the cell clicked, else -1. trailing: room left beside it
+        static int maskGrid(const char* id, int count, uint32_t lit, uint32_t any, const char* help, float trailing = 0.0f);
 
         // A dialog's Cancel, Escape presses it too
         // whileTyping: also from an active field, else the first Escape only leaves the field

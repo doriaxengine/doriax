@@ -143,14 +143,19 @@ Body2D& Body2D::operator=(const Body2D& rhs){
 }
 
 void Body2D::checkBody(const Body2DComponent& body) const{
-    if (!b2Body_IsValid(body.body)){
-        // a script's init runs before the scene's first load
-        scene->getSystem<PhysicsSystem>()->loadAndPlaceBody2D(entity);
+    if (b2Body_IsValid(body.body) && !body.needReloadBody){
+        return;
+    }
 
-        if (!b2Body_IsValid(body.body)){
-            Log::error("Body2D is not loaded");
-            throw std::runtime_error("Body2D is not loaded");
-        }
+    // a script's init runs before the scene's first load, or the reload of a Play
+    PhysicsSystem* physics = scene->getSystem<PhysicsSystem>().get();
+    if (!b2Body_IsValid(body.body) || !physics->isSteppingWorld2D()){
+        physics->loadAndPlaceBody2D(entity);
+    }
+
+    if (!b2Body_IsValid(body.body)){
+        Log::error("Body2D is not loaded");
+        throw std::runtime_error("Body2D is not loaded");
     }
 }
 
@@ -213,10 +218,23 @@ float Body2D::getPointsToMeterScale() const{
 
 void Body2D::load(){
     Body2DComponent& body = getComponent<Body2DComponent>();
-    body.needReloadBody = true;
+    PhysicsSystem* physics = scene->getSystem<PhysicsSystem>().get();
     body.needUpdateShapes = true;
 
-    scene->getSystem<PhysicsSystem>()->loadAndPlaceBody2D(entity);
+    if (!b2Body_IsValid(body.body) || body.needReloadBody || physics->isSteppingWorld2D()){
+        physics->loadAndPlaceBody2D(entity);
+        return;
+    }
+
+    // the new body goes on moving, but not as one that only followed its Transform
+    const b2Vec2 linearVelocity = body.followingPosition ? b2Vec2_zero : b2Body_GetLinearVelocity(body.body);
+    const float angularVelocity = body.followingRotation ? 0.0f : b2Body_GetAngularVelocity(body.body);
+    body.needReloadBody = true;
+    physics->loadAndPlaceBody2D(entity);
+    if (b2Body_IsValid(body.body)){
+        b2Body_SetLinearVelocity(body.body, linearVelocity);
+        b2Body_SetAngularVelocity(body.body, angularVelocity);
+    }
 }
 
 int Body2D::createBoxShape(float width, float height){

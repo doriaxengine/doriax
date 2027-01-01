@@ -54,6 +54,7 @@ namespace doriax{
 
         AnchorPreset anchorPreset = AnchorPreset::NONE;
         bool usingAnchors = false;
+        bool safeArea = false; // with no layout above it, anchored to Engine::getSafeArea()
 
         Entity panel = NULL_ENTITY;
 

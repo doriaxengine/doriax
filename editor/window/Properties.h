@@ -113,6 +113,7 @@ namespace doriax::editor{
         bool focusRequested;
         int nameFocusFrames = 0;   // visible frames left for focusNameInput() to take
         bool finishProperty;
+        std::string rowHelp; // of the row being drawn, shown on its label
 
         std::set<std::string> usedPreviewIds;
 
@@ -280,6 +281,7 @@ namespace doriax::editor{
         static bool drawSummaryAddButton(const std::string& label, float trailingReservedWidth = 0.0f, bool enabled = true, const char* disabledTooltip = nullptr);
 
         void helpMarker(std::string desc);
+        void itemHelp(const std::string& desc);
 
         Texture* findThumbnail(const std::string& path);
         void drawImageWithBorderAndRounding(Texture* texture, const ImVec2& size, float rounding = 4.0f, ImU32 border_col = IM_COL32(0, 0, 0, 255), float border_thickness = 1.0f, bool flipY = false);
@@ -394,8 +396,15 @@ namespace doriax::editor{
         void drawImageComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawSpriteComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawSheetFramePicker(SceneProject* sceneProject, Entity entity, const PackedSheet& packed, Texture& texture);
-        void drawAnimationFramePicker(SceneProject* sceneProject, Entity entity, const SpriteComponent& sprite, Texture& texture);
-        void createFrameAnimations(SceneProject* sceneProject, Entity entity);
+        // a frame of a list, true when clicked
+        bool drawFrameOption(Texture& texture, const Rect& rect, const std::string& label, bool picked, ImGuiSelectableFlags flags);
+        // the frame of a sheet that a property holds, or none
+        void drawUIFrameRow(ComponentType cpType, const std::string& property, const char* label, const std::string& none, Texture texture,
+                            SceneProject* sceneProject, const std::vector<Entity>& entities, const PackedSheet& packed);
+        void drawButtonFrameRows(ComponentType cpType, SceneProject* sceneProject, const std::vector<Entity>& entities);
+        void drawImageFrameRows(ComponentType cpType, SceneProject* sceneProject, const std::vector<Entity>& entities, const PackedSheet& packed);
+        void drawAnimationFramePicker(SceneProject* sceneProject, Entity entity, const std::vector<SpriteFrameData>& targetFrames, Texture& texture);
+        void drawCreateAnimations(SceneProject* sceneProject, Entity entity);
         void drawTilemapComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawTerrainComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawLightComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
@@ -425,6 +434,7 @@ namespace doriax::editor{
         void drawCharacter2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawSoftBody3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawRagdoll3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
+        void drawVehicle3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawBone2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawIK2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
         void drawRagdoll2DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities);
@@ -475,6 +485,8 @@ namespace doriax::editor{
         void drawShaderFileRow(ShaderType shaderType, const std::string& current, const std::string& defaultName,
                                const std::function<void(const std::string&)>& setShader, const std::string& idSuffix,
                                const std::string& inheritedShader = std::string(), const char* inheritedFrom = "scene default");
+        // the parameters of a foliage layer's shader file
+        void drawFoliageShaderParameters(SceneProject* sceneProject, Entity terrain, size_t layerIndex);
     };
 
 }

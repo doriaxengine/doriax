@@ -1,6 +1,6 @@
 name: Engine Emscripten
 
-on: push
+on: [push, pull_request]
 
 env:
   BUILD_TYPE: Debug

@@ -90,6 +90,7 @@
 #include <algorithm>
 #include <unordered_set>
 #include <memory>
+#include <numeric>
 
 using namespace doriax;
 
@@ -118,15 +119,15 @@ static Vector2 getFrameSize(const SpriteFrameData& frame) {
     return Vector2(std::round(width), std::round(height));
 }
 
-// runs of frames named alike, as walk_01, walk_02
-static std::vector<std::pair<std::string, std::vector<int>>> getFrameGroups(const SpriteComponent& sprite) {
+// frames named alike, as walk_01, walk_02
+static std::vector<std::pair<std::string, std::vector<int>>> getFrameGroups(const std::vector<SpriteFrameData>& frames) {
     std::vector<std::pair<std::string, std::vector<int>>> groups;
-    for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
-        const std::string name = editor::getCommonName({sprite.framesRect[i].name});
-        if (groups.empty() || groups.back().first != name) {
-            groups.push_back({name, {}});
-        }
-        groups.back().second.push_back((int)i);
+    for (size_t i = 0; i < frames.size(); i++) {
+        if (frames[i].rect.isZero()) continue; // out of the sheet
+        const std::string name = editor::getCommonName({frames[i].name});
+        auto group = std::find_if(groups.begin(), groups.end(), [&](const auto& other) { return other.first == name; });
+        if (group == groups.end()) group = groups.insert(group, {name, {}});
+        group->second.push_back((int)i);
     }
     groups.erase(std::remove_if(groups.begin(), groups.end(), [](const auto& group) {
         return group.first.empty() || group.second.size() < 2;
@@ -585,7 +586,11 @@ static std::vector<editor::EnumEntry> entriesJoint3DType = {
     { (int)Joint3DType::PULLEY, "Pulley" }
 };
 
-static std::vector<int> cascadeValues = { 1, 2, 3, 4, 5, 6 };
+static std::vector<int> cascadeValues = []{
+    std::vector<int> values(MAX_SHADOWCASCADES);
+    std::iota(values.begin(), values.end(), 1);
+    return values;
+}();
 static std::vector<int> po2Values = { 16, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384 };
 // reflection probe captures are clamped to [16, 1024] in RenderSystem
 static std::vector<int> probeResolutionValues = { 16, 32, 64, 128, 256, 512, 1024 };
@@ -1362,7 +1367,11 @@ float editor::Properties::getLabelSize(std::string label, bool addRotateIconSpac
 
 void editor::Properties::helpMarker(std::string desc) {
     ImGui::TextDisabled("(?)");
-    if (ImGui::BeginItemTooltip())
+    itemHelp(desc);
+}
+
+void editor::Properties::itemHelp(const std::string& desc) {
+    if (!desc.empty() && ImGui::BeginItemTooltip())
     {
         ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
         ImGui::TextUnformatted(desc.c_str());
@@ -1764,7 +1773,7 @@ void editor::Properties::applyCameraTexture(Entity cameraEntity, ComponentType c
         multiCmd->addCommand(std::make_unique<SetMainCameraCmd>(project, sceneProject->id, NULL_ENTITY));
     }
     for (Entity& entity : entities){
-        multiCmd->addPropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, texture, onValueChanged);
+        ProjectUtils::addTextureCmds(project, sceneProject->id, entity, cpType, id, texture, multiCmd, onValueChanged);
     }
     cmd = multiCmd;
     CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
@@ -1987,6 +1996,7 @@ void editor::Properties::dragDropResourcesTexture(ComponentType cpType, std::str
                         }
                     }
                     if (payload->IsDelivery()){
+                        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
                         for (Entity& entity : entities){
                             Texture* valueRef = Catalog::getPropertyRef<Texture>(sceneProject->scene, entity, cpType, id);
                             *valueRef = originalTex[id][entity];
@@ -1995,14 +2005,17 @@ void editor::Properties::dragDropResourcesTexture(ComponentType cpType, std::str
                                 continue;
                             }
                             Texture texture = ProjectUtils::slotTexture(sceneProject->scene, entity, cpType, id, droppedRelativePath);
-                            cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, texture);
+                            ProjectUtils::addTextureCmds(project, sceneProject->id, entity, cpType, id, texture, multiCmd);
+                        }
+
+                        if (insideAssets){
+                            cmd = multiCmd;
                             CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                             if (ImGui::IsMouseReleased(ImGuiMouseButton_Left)){
                                 finishProperty = true;
                             }
-                        }
-
-                        if (!insideAssets){
+                        }else{
+                            delete multiCmd;
                             Backend::getApp().registerOutsideAssetsAlert(receivedStrings[0]);
                         }
 
@@ -2300,6 +2313,10 @@ bool editor::Properties::canAddComponent(SceneProject* sceneProject, Entity enti
         (cpType == ComponentType::Character2DComponent && has(ComponentType::Body2DComponent))) {
         return false;
     }
+    // its wheels are entities under it
+    if (cpType == ComponentType::Vehicle3DComponent && !has(ComponentType::Transform)) {
+        return false;
+    }
     return !has(cpType);
 }
 
@@ -2455,20 +2472,34 @@ void editor::Properties::drawNinePatchesPreview(const ImageComponent& img, Textu
     // Store the cursor position before drawing the image
     ImVec2 cursor = ImGui::GetCursorScreenPos();
 
-    // Draw the image with the calculated size
-    Widgets::image(Backend::getImGuiTexture(thumbTexture->getRender()), ImVec2(displayWidth, displayHeight));
-
     // Get draw list for custom rendering
     ImDrawList* draw_list = ImGui::GetWindowDrawList();
+
+    // the part in use, as large as it was before a trim
+    const Rect rect = img.frame.rect.normalized(texture->getWidth(), texture->getHeight());
+    const bool trimmed = img.frame.region.getWidth() > 0 && img.frame.region.getHeight() > 0;
+    const Rect region = trimmed ? img.frame.region : Rect(0, 0, 1, 1);
+    if (rect != Rect(0, 0, 1, 1) && texture->getRender()) {
+        // too small in the thumbnail
+        thumbTexture = texture;
+    }
+
+    // Draw the image with the calculated size
+    ImGui::Dummy(ImVec2(displayWidth, displayHeight));
+    const ImVec2 imageMin(cursor.x + region.getX() * displayWidth, cursor.y + region.getY() * displayHeight);
+    const ImVec2 imageMax(imageMin.x + region.getWidth() * displayWidth, imageMin.y + region.getHeight() * displayHeight);
+    Widgets::addImageRounded(draw_list, Backend::getImGuiTexture(thumbTexture->getRender()), imageMin, imageMax, ImVec2(rect.getX(), rect.getY()),
+                             ImVec2(rect.getX() + rect.getWidth(), rect.getY() + rect.getHeight()), IM_COL32_WHITE, 0.0f, ImDrawFlags_None);
 
     // Define line color
     ImU32 line_color = IM_COL32(255, 0, 0, 255); // Red color
 
     // Get the original texture and thumbnail dimensions
-    float origWidth = static_cast<float>(texture->getWidth());
-    float origHeight = static_cast<float>(texture->getHeight());
-    float thumbWidth = static_cast<float>(thumbTexture->getWidth());
-    float thumbHeight = static_cast<float>(thumbTexture->getHeight());
+    float origWidth = texture->getWidth() * std::fabs(rect.getWidth()) / region.getWidth();
+    float origHeight = texture->getHeight() * std::fabs(rect.getHeight()) / region.getHeight();
+    if (origWidth == 0 || origHeight == 0) {
+        return;
+    }
 
     // Calculate scale factors between original texture and display size
     float scaleX = displayWidth / origWidth;
@@ -2674,6 +2705,8 @@ bool editor::Properties::propertyHeader(std::string label, float secondColSize, 
     ImGui::TableNextColumn();
     //ImGui::Dummy(ImVec2(0, 10));
     ImGui::Text("%s", label.c_str());
+    itemHelp(rowHelp);
+    rowHelp.clear();
     ImGui::SameLine();
 
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.0f);
@@ -2720,45 +2753,8 @@ void editor::Properties::layerMaskRow(ComponentType cpType, const std::string& i
     }
 
     int clicked = propertyHeader(label, -1, changed) ? -2 : -1;
-    int hovered = -1;
-
-    ImGui::PushFont(ImGui::GetFont(), ImGui::GetFontSize() * 0.8f);
-    const float spacing = 1.0f;
-    const ImVec2 size(ImGui::CalcTextSize("20").x + 4.0f, ImGui::GetFontSize() + 4.0f);
-    // two rows when they fit, else four
-    const int perRow = (ImGui::GetContentRegionAvail().x >= size.x * (count / 2) + spacing * (count / 2 - 1)) ? count / 2 : count / 4;
-    const ImVec4 dimmed = ImLerp(ImGui::GetStyle().Colors[ImGuiCol_Button], Theme::Colors::ButtonActivated, 0.5f);
-
-    // the reset button's baseline would make the first row taller
-    ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset = 0.0f;
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, spacing));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
-    for (int layer = 0; layer < count; layer++){
-        if (layer % perRow != 0)
-            ImGui::SameLine();
-        const bool colored = (any >> layer) & 1;
-        if (colored)
-            ImGui::PushStyleColor(ImGuiCol_Button, ((lit >> layer) & 1) ? Theme::Colors::ButtonActivated : dimmed);
-        if (ImGui::Button((std::to_string(layer + 1) + "##" + id).c_str(), size))
-            clicked = layer;
-        if (colored)
-            ImGui::PopStyleColor();
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
-            hovered = layer;
-    }
-    ImGui::PopStyleVar(2);
-    ImGui::PopFont();
-
-    if (hovered >= 0 && ImGui::BeginTooltip()){
-        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
-        if (bits)
-            ImGui::Text("Category %d: 0x%04X", hovered + 1, 1u << hovered);
-        else
-            ImGui::Text("Layer %d", hovered + 1);
-        ImGui::TextDisabled("%s", help.c_str());
-        ImGui::PopTextWrapPos();
-        ImGui::EndTooltip();
-    }
+    if (const int cell = UIUtils::maskGrid(id.c_str(), count, lit, any, help.c_str()); cell >= 0)
+        clicked = cell;
 
     if (clicked != -1){
         const uint32_t bit = (clicked >= 0) ? (1u << clicked) : 0;
@@ -2786,6 +2782,8 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
     if (entities.empty()){
         return false;
     }
+
+    rowHelp = settings.help;
 
     constexpr float compThreshold = 1e-4;
     constexpr float zeroThreshold = 1e-4;
@@ -4244,12 +4242,14 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
             }
         }
         if (propertyHeader(label, settings.secondColSize, defChanged, settings.child) && defArr){
+            MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
             for (Entity& entity : entities){
                 const Texture defTexture = textureSlotDefault(sceneProject->scene, entity, cpType, id, defArr);
-                cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, defTexture, settings.onValueChanged);
-                CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
-                finishProperty = true;
+                ProjectUtils::addTextureCmds(project, sceneProject->id, entity, cpType, id, defTexture, multiCmd, settings.onValueChanged);
             }
+            cmd = multiCmd;
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+            finishProperty = true;
         }
 
         ImGui::BeginGroup();
@@ -4340,12 +4340,14 @@ bool editor::Properties::propertyRow(RowPropertyType type, ComponentType cpType,
                     ImGui::OpenPopup("File Import Error");
                 }else{
                     const std::string texturePath = project->getTextureAssetPath(FileUtils::pathToGenericUtf8(relative));
+                    MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
                     for (Entity& entity : entities){
                         Texture texture = ProjectUtils::slotTexture(sceneProject->scene, entity, cpType, id, texturePath);
-                        cmd = new PropertyCmd<Texture>(project, sceneProject->id, entity, cpType, id, texture, settings.onValueChanged);
-                        CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
-                        finishProperty = true;
+                        ProjectUtils::addTextureCmds(project, sceneProject->id, entity, cpType, id, texture, multiCmd, settings.onValueChanged);
                     }
+                    cmd = multiCmd;
+                    CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                    finishProperty = true;
                 }
             }
         }
@@ -6087,6 +6089,26 @@ void editor::Properties::drawMaterialShaderParameters(SceneProject* sceneProject
     ImGui::PopID();
 }
 
+void editor::Properties::drawFoliageShaderParameters(SceneProject* sceneProject, Entity terrain, size_t layerIndex){
+    const TerrainFoliageLayer& layer = sceneProject->scene->getComponent<TerrainComponent>(terrain).foliageLayers[layerIndex];
+    if (layer.shader.empty())
+        return;
+
+    // the Wind sway row sets these
+    ShaderEffectAnnotations annotations = getShaderAnnotations(layer.shader);
+    annotations.parameters.erase(std::remove_if(annotations.parameters.begin(), annotations.parameters.end(), [](const ShaderParameterDeclaration& declaration) {
+        return declaration.name == "windSway" || declaration.name == "windSwayHeight";
+    }), annotations.parameters.end());
+
+    const uint32_t sceneId = sceneProject->id;
+    const ShaderUniformValues values = layer.shaderUniforms;
+    drawShaderParameters(std::filesystem::path(layer.shader).stem().string(), sceneId, annotations, values, nullptr,
+        [&](const ShaderUniformValues& newValues) -> Command* {
+            return new PropertyCmd<ShaderUniformValues>(project, sceneId, terrain, ComponentType::TerrainComponent,
+                "foliageLayers[" + std::to_string(layerIndex) + "].shaderUniforms", newValues);
+        });
+}
+
 std::vector<editor::ShaderParameterDeclaration> editor::Properties::collectSharedParameters(SceneProject* sceneProject, ShaderParameterScope scope, const ShaderUniformValues& stored){
     std::vector<ShaderParameterDeclaration> result;
     auto add = [&](const ShaderParameterDeclaration& declaration) {
@@ -6129,6 +6151,12 @@ std::vector<editor::ShaderParameterDeclaration> editor::Properties::collectShare
     }
     for (const PostProcessPass& pass : scene->getPostProcessPasses())
         addSource(pass.shader);
+    // cloth feels the wind that this one declares
+    auto softBodies = scene->getComponentArray<SoftBody3DComponent>();
+    for (size_t i = 0; i < softBodies->size(); i++) {
+        if (softBodies->getComponentFromIndex(i).windFactor != 0.0f)
+            addSource("shaders/wind.glsl");
+    }
     for (const std::string& source : sources) {
         for (const ShaderParameterDeclaration& declaration : getShaderAnnotations(source).parameters) {
             if (declaration.scope == scope)
@@ -7195,6 +7223,37 @@ void editor::Properties::drawUIComponent(ComponentType cpType, SceneProject* sce
     drawCustomShaderRow(cpType, ShaderType::UI, sceneProject, entities);
 }
 
+void editor::Properties::drawButtonFrameRows(ComponentType cpType, SceneProject* sceneProject, const std::vector<Entity>& entities){
+    std::vector<ProjectUtils::UIFrame> frames = ProjectUtils::getUIFrames(sceneProject->scene, entities[0]);
+    for (const ProjectUtils::UIFrame& frame : frames) {
+        if (frame.component != cpType) {
+            continue;
+        }
+        const bool sameSheet = std::all_of(entities.begin(), entities.end(), [&](Entity entity) {
+            const auto others = ProjectUtils::getUIFrames(sceneProject->scene, entity);
+            return std::any_of(others.begin(), others.end(), [&](const auto& other) {
+                return other.property == frame.property && other.sheetPath == frame.sheetPath;
+            });
+        });
+        if (!sameSheet) {
+            continue;
+        }
+
+        const std::string state = frame.property.substr(std::string("frame").size());
+        if (!frame.sheetPath.empty()) {
+            if (const PackedSheet* packed = project->getPackedSheet(frame.sheetPath)) {
+                const Texture* texture = Catalog::getPropertyRef<Texture>(sceneProject->scene, entities[0], cpType, frame.textureProperty);
+                drawUIFrameRow(cpType, frame.property, ("Frame " + state).c_str(), "Frame of the Image", *texture, sceneProject, entities, *packed);
+            }
+        } else {
+            RowSettings settingsRect;
+            settingsRect.showColors = false;
+            settingsRect.help = "Part of the texture in this state: X, Y, width and height in pixels, or from 0 to 1. All zero for the one of the image";
+            propertyRow(RowPropertyType::Vector4, cpType, frame.property + ".rect", "Rect " + state, sceneProject, entities, settingsRect);
+        }
+    }
+}
+
 void editor::Properties::drawButtonComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
     RowSettings settingsScale;
     settingsScale.stepSize = 0.01f;
@@ -7208,6 +7267,7 @@ void editor::Properties::drawButtonComponent(ComponentType cpType, SceneProject*
     propertyRow(RowPropertyType::Texture, cpType, "textureHovered", "Texture Hovered", sceneProject, entities);
     propertyRow(RowPropertyType::Texture, cpType, "texturePressed", "Texture Pressed", sceneProject, entities);
     propertyRow(RowPropertyType::Texture, cpType, "textureDisabled", "Texture Disabled", sceneProject, entities);
+    drawButtonFrameRows(cpType, sceneProject, entities);
     propertyRow(RowPropertyType::Color4L, cpType, "colorNormal", "Color Normal", sceneProject, entities);
     propertyRow(RowPropertyType::Color4L, cpType, "colorHovered", "Color Hovered", sceneProject, entities);
     propertyRow(RowPropertyType::Color4L, cpType, "colorPressed", "Color Pressed", sceneProject, entities);
@@ -7711,6 +7771,9 @@ void editor::Properties::drawUILayoutComponent(ComponentType cpType, SceneProjec
     settingsInt.stepSize = 1.0f;
     settingsInt.secondColSize = 6 * ImGui::GetFontSize();
 
+    RowSettings settingsSafeArea;
+    settingsSafeArea.help = "Its anchors keep clear of the notch and the system bars of a phone. Only for an element with no UI above it";
+
     RowSettings settingsAnchorPreset;
     settingsAnchorPreset.enumEntries = &entriesLayoutAnchorPreset;
     settingsAnchorPreset.help = "Auto is top left, or what a container that fits its children sets";
@@ -7749,6 +7812,7 @@ void editor::Properties::drawUILayoutComponent(ComponentType cpType, SceneProjec
     }
 
     if (!showAnchorProperties){
+        propertyRow(RowPropertyType::Bool, cpType, "safeArea", "Safe Area", sceneProject, entities, settingsSafeArea);
         propertyRow(RowPropertyType::Enum, cpType, "anchorPreset", "Preset", sceneProject, entities, settingsAnchorPreset);
         propertyHeader("Anchors");
         if (ImGui::Button("Fit to Rect")){
@@ -7901,7 +7965,98 @@ void editor::Properties::drawUIContainerComponent(ComponentType cpType, ScenePro
 
 }
 
+void editor::Properties::drawUIFrameRow(ComponentType cpType, const std::string& property, const char* label, const std::string& none, Texture texture,
+                                        SceneProject* sceneProject, const std::vector<Entity>& entities, const PackedSheet& packed){
+    const auto getName = [&](Entity entity) {
+        return *Catalog::getPropertyRef<std::string>(sceneProject->scene, entity, cpType, property + ".name");
+    };
+    const auto setFrame = [&](const SheetFrame* frame) {
+        editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
+        for (Entity entity : entities) {
+            ProjectUtils::addUIFrameCmds(project, sceneProject->id, entity, cpType, property, frame, multiCmd);
+        }
+        editor::Command::seal(multiCmd);
+        CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
+    };
+
+    const std::string name = getName(entities[0]);
+    std::string shown = name.empty() ? none : name;
+    if (!name.empty() && !packed.findFrame(name)) {
+        shown += " (not in the sheet)";
+    }
+    for (Entity entity : entities) {
+        if (getName(entity) != name) {
+            shown = "";
+        }
+    }
+
+    if (propertyHeader(label, -1, !name.empty())) {
+        setFrame(nullptr);
+    }
+    if (ImGui::BeginCombo(("##" + property).c_str(), shown.c_str(), ImGuiComboFlags_HeightLarge)) {
+        if (ImGui::Selectable(none.c_str(), shown == none)) {
+            setFrame(nullptr);
+        }
+        for (const SheetFrame& frame : packed.frames) {
+            ImGui::PushID(frame.name.c_str());
+            if (drawFrameOption(texture, frame.rect, frame.name, frame.name == shown, 0)) {
+                setFrame(&frame);
+            }
+            ImGui::PopID();
+        }
+        ImGui::EndCombo();
+    }
+}
+
+void editor::Properties::drawImageFrameRows(ComponentType cpType, SceneProject* sceneProject, const std::vector<Entity>& entities, const PackedSheet& packed){
+    Scene* scene = sceneProject->scene;
+    drawUIFrameRow(cpType, "frame", "Frame", "Whole Texture", scene->getComponent<UIComponent>(entities[0]).texture, sceneProject, entities, packed);
+
+    bool allFrames = !scene->getComponent<ImageComponent>(entities[0]).frames.empty();
+    const std::set<Entity> animated = ProjectUtils::getAnimatedEntities(scene);
+    propertyHeader("All Frames");
+    ImGui::BeginDisabled(allFrames && std::any_of(entities.begin(), entities.end(), [&](Entity entity) { return animated.count(entity) > 0; }));
+    if (ImGui::Checkbox("##image_all_frames", &allFrames)) {
+        editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
+        for (Entity entity : entities) {
+            // an animation keeps the numbers of its frames
+            multiCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneProject->id, entity, cpType, "frames",
+                allFrames ? packed.getSpriteFrames(scene->getComponent<ImageComponent>(entity).frames) : std::vector<SpriteFrameData>());
+        }
+        editor::Command::seal(multiCmd);
+        CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
+    }
+    ImGui::EndDisabled();
+    ImGui::SameLine();
+    helpMarker("Keeps every frame of the sheet in the image, for setFrame() in a script. Always on with a Sprite Animation");
+}
+
 void editor::Properties::drawImageComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    // the sheet they show, when it is one
+    std::string sheetPath;
+    bool sameSheet = true;
+    for (size_t i = 0; i < entities.size(); i++) {
+        const std::string path = ProjectUtils::getShownSheet(sceneProject->scene, entities[i]);
+        sameSheet = sameSheet && (i == 0 || path == sheetPath);
+        sheetPath = path;
+    }
+
+    RowSettings settingsRect;
+    settingsRect.showColors = false;
+    settingsRect.help = "Part of the texture that is drawn: X, Y, width and height in pixels, or from 0 to 1";
+
+    beginTable(cpType, getLabelSize("Texture Rect"), "image_frame_table");
+    const PackedSheet* packed = (sameSheet && !sheetPath.empty()) ? project->getPackedSheet(sheetPath) : nullptr;
+    if (packed) {
+        drawImageFrameRows(cpType, sceneProject, entities, *packed);
+    } else if (sameSheet && sheetPath.empty()) {
+        propertyRow(RowPropertyType::Vector4, cpType, "frame.rect", "Texture Rect", sceneProject, entities, settingsRect);
+    }
+    endTable();
+    if (packed && entities.size() == 1) {
+        drawCreateAnimations(sceneProject, entities[0]);
+    }
+
     ImGui::SeparatorText("Nine-patch rect");
 
     if (entities.size() == 1) {
@@ -7921,11 +8076,17 @@ void editor::Properties::drawImageComponent(ComponentType cpType, SceneProject* 
     settingsTexScale.secondColSize = 6 * ImGui::GetFontSize();
     settingsTexScale.help = "Increase or decrease texture area by a factor";
 
+    RowSettings settingsPatchScale;
+    settingsPatchScale.stepSize = 0.01f;
+    settingsPatchScale.secondColSize = 6 * ImGui::GetFontSize();
+    settingsPatchScale.help = "Size of the margins on the canvas: 0.5 for a picture made twice as large";
+
     beginTable(cpType, getLabelSize("Margin Bottom"), "nine_margin_table");
     propertyRow(RowPropertyType::UInt, cpType, "patchMarginLeft", "Margin Left", sceneProject, entities, settingsInt);
     propertyRow(RowPropertyType::UInt, cpType, "patchMarginRight", "Margin Right", sceneProject, entities, settingsInt);
     propertyRow(RowPropertyType::UInt, cpType, "patchMarginTop", "Margin Top", sceneProject, entities, settingsInt);
     propertyRow(RowPropertyType::UInt, cpType, "patchMarginBottom", "Margin Bottom", sceneProject, entities, settingsInt);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "patchScale", "Scale", sceneProject, entities, settingsPatchScale);
     endTable();
 
     static std::vector<editor::EnumEntry> entriesFillDirection = {
@@ -8103,12 +8264,7 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
         }
         endTable();
 
-        ImGui::BeginDisabled(getFrameGroups(sprite).empty());
-        if (ImGui::Button(ICON_FA_FILM " Create Animations", ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
-            createFrameAnimations(sceneProject, entities[0]);
-        }
-        ImGui::EndDisabled();
-        ImGui::SetItemTooltip("A Sprite Animation for each group of frames named alike, as walk_01 and walk_02");
+        drawCreateAnimations(sceneProject, entities[0]);
 
         if (spriteFramesExpanded) {
             // Draw each frame
@@ -8372,6 +8528,17 @@ void editor::Properties::drawSpriteComponent(ComponentType cpType, SceneProject*
     }
 }
 
+bool editor::Properties::drawFrameOption(Texture& texture, const Rect& rect, const std::string& label, bool picked, ImGuiSelectableFlags flags){
+    const float previewSize = ImGui::GetFrameHeight() * 1.6f;
+    if (drawSpriteFramePreview(&texture, rect, ImVec2(previewSize, previewSize), "##preview")) {
+        ImGui::SameLine();
+    }
+    ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
+    const bool clicked = ImGui::Selectable(label.c_str(), picked, flags, ImVec2(0.0f, previewSize));
+    ImGui::PopStyleVar();
+    return clicked;
+}
+
 // Select All and Add, under a frame picker; true on Add
 static bool framePickerFooter(size_t picked, bool& selectAll){
     ImGui::Separator();
@@ -8414,18 +8581,11 @@ void editor::Properties::drawSheetFramePicker(SceneProject* sceneProject, Entity
     helpMarker("Click the frames to add to the sprite. It already has the ones not listed.");
     ImGui::Separator();
 
-    const float previewSize = ImGui::GetFrameHeight() * 1.6f;
     ImGui::BeginChild("##sheet_frames", ImVec2(ImGui::GetFontSize() * 18.0f, ImGui::GetFontSize() * 16.0f));
     for (const SheetFrame* frame : available) {
         ImGui::PushID(frame->name.c_str());
-        if (drawSpriteFramePreview(&texture, frame->rect, ImVec2(previewSize, previewSize), "##preview")) {
-            ImGui::SameLine();
-        }
         const bool picked = sheetFramePicks.count(frame->name) > 0;
-        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
-        const bool clicked = ImGui::Selectable(frame->name.c_str(), picked, ImGuiSelectableFlags_DontClosePopups, ImVec2(0.0f, previewSize));
-        ImGui::PopStyleVar();
-        if (clicked) {
+        if (drawFrameOption(texture, frame->rect, frame->name, picked, ImGuiSelectableFlags_DontClosePopups)) {
             if (picked) {
                 sheetFramePicks.erase(frame->name);
             } else {
@@ -8461,13 +8621,21 @@ void editor::Properties::drawSheetFramePicker(SceneProject* sceneProject, Entity
     ImGui::EndPopup();
 }
 
-// one Sprite Animation for each run of frames named alike
-void editor::Properties::createFrameAnimations(SceneProject* sceneProject, Entity entity){
-    const SpriteComponent& sprite = sceneProject->scene->getComponent<SpriteComponent>(entity);
+// one Sprite Animation for each group of frames named alike
+void editor::Properties::drawCreateAnimations(SceneProject* sceneProject, Entity entity){
+    const auto groups = getFrameGroups(ProjectUtils::getAnimationFrames(project, sceneProject->scene, entity));
+    ImGui::BeginDisabled(groups.empty());
+    const bool create = ImGui::Button(ICON_FA_FILM " Create Animations", ImVec2(ImGui::GetContentRegionAvail().x, 0));
+    ImGui::EndDisabled();
+    ImGui::SetItemTooltip("A Sprite Animation for each group of frames named alike, as walk_01 and walk_02");
+    if (!create) {
+        return;
+    }
 
     // one undo step for all of them
     editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
-    for (const auto& [name, frames] : getFrameGroups(sprite)) {
+    ProjectUtils::addAnimationFramesCmd(project, sceneProject->id, entity, multiCmd);
+    for (const auto& [name, frames] : groups) {
         auto cmd = std::make_unique<CreateEntityCmd>(project, sceneProject->id, name, EntityCreationType::SPRITE_ANIMATION, entity);
         const ComponentType cpType = ComponentType::SpriteAnimationComponent;
         for (size_t i = 0; i < frames.size(); i++) {
@@ -8482,30 +8650,26 @@ void editor::Properties::createFrameAnimations(SceneProject* sceneProject, Entit
     CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
 }
 
-// the frames of the target sprite, added in their order
-void editor::Properties::drawAnimationFramePicker(SceneProject* sceneProject, Entity entity, const SpriteComponent& sprite, Texture& texture){
+// the frames of the target, added in their order
+void editor::Properties::drawAnimationFramePicker(SceneProject* sceneProject, Entity entity, const std::vector<SpriteFrameData>& targetFrames, Texture& texture){
     if (!ImGui::BeginPopup("##animation_frame_picker")) {
         return;
     }
 
-    ImGui::TextUnformatted("Frames of the sprite");
+    ImGui::TextUnformatted("Frames of the target");
     ImGui::SameLine();
     helpMarker("Click the frames to add to the animation, which plays them in this order.");
     ImGui::Separator();
 
-    const float previewSize = ImGui::GetFrameHeight() * 1.6f;
     ImGui::BeginChild("##animation_frames", ImVec2(ImGui::GetFontSize() * 18.0f, ImGui::GetFontSize() * 16.0f));
-    for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
+    std::set<int> shown;
+    for (size_t i = 0; i < targetFrames.size(); i++) {
+        if (targetFrames[i].rect.isZero()) continue; // out of the sheet
+        shown.insert((int)i);
         ImGui::PushID((int)i);
-        if (drawSpriteFramePreview(&texture, sprite.framesRect[i].rect, ImVec2(previewSize, previewSize), "##preview")) {
-            ImGui::SameLine();
-        }
-        const std::string label = "[" + std::to_string(i) + "] " + sprite.framesRect[i].name;
+        const std::string label = "[" + std::to_string(i) + "] " + targetFrames[i].name;
         const bool picked = animationFramePicks.count((int)i) > 0;
-        ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
-        const bool clicked = ImGui::Selectable(label.c_str(), picked, ImGuiSelectableFlags_DontClosePopups, ImVec2(0.0f, previewSize));
-        ImGui::PopStyleVar();
-        if (clicked) {
+        if (drawFrameOption(texture, targetFrames[i].rect, label, picked, ImGuiSelectableFlags_DontClosePopups)) {
             if (picked) {
                 animationFramePicks.erase((int)i);
             } else {
@@ -8519,9 +8683,7 @@ void editor::Properties::drawAnimationFramePicker(SceneProject* sceneProject, En
     bool selectAll = false;
     const bool add = framePickerFooter(animationFramePicks.size(), selectAll);
     if (selectAll) {
-        for (unsigned int i = 0; i < sprite.numFramesRect; i++) {
-            animationFramePicks.insert((int)i);
-        }
+        animationFramePicks = shown;
     }
     if (add) {
         const SpriteAnimationComponent& animation = sceneProject->scene->getComponent<SpriteAnimationComponent>(entity);
@@ -8535,6 +8697,7 @@ void editor::Properties::drawAnimationFramePicker(SceneProject* sceneProject, En
         framesTime.resize(std::max(framesTime.size(), frames.size()), interval);
 
         editor::MultiPropertyCmd* multiCmd = new editor::MultiPropertyCmd();
+        ProjectUtils::addAnimationFramesCmd(project, sceneProject->id, sceneProject->scene->getComponent<ActionComponent>(entity).target, multiCmd);
         addAnimationFramesCmds(multiCmd, project, sceneProject->id, entity, frames, framesTime);
         editor::Command::seal(multiCmd);
         CommandHandle::get(sceneProject->id)->addCommand(multiCmd);
@@ -10088,12 +10251,19 @@ void editor::Properties::drawWaterComponent(ComponentType cpType, SceneProject* 
     beginTable(cpType, getLabelSize("Depth Effects"), "water_foam");
     RowSettings depthSettings;
     depthSettings.help = "Shore foam, soft edges and depth tint from the scene depth. Adds a depth pass when GTAO and SSR are off.";
+    RowSettings foamTextureSettings;
+    foamTextureSettings.allowCameraTexture = false;
+    foamTextureSettings.help = "Tiling pattern of the foam: white stays the longest, dark shows only where the foam is dense. The built-in cells when empty.";
+    RowSettings foamScaleSettings = floatSettings;
+    foamScaleSettings.help = "World size of one tile of the foam texture, or of three built-in cells.";
     RowSettings shoreSettings = floatSettings;
     shoreSettings.help = "Water depth the shore foam covers. Needs Depth Effects.";
     RowSettings crestSettings = unitSettings;
     crestSettings.help = "How much of the surface breaks into whitecaps, 0 for none.";
     propertyRow(RowPropertyType::Bool, cpType, "depthEffects", "Depth Effects", sceneProject, entities, depthSettings);
     propertyRow(RowPropertyType::Color3L, cpType, "foamColor", "Foam Color", sceneProject, entities);
+    propertyRow(RowPropertyType::Texture, cpType, "foamTexture", "Foam Texture", sceneProject, entities, foamTextureSettings);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "foamScale", "Foam Scale", sceneProject, entities, foamScaleSettings);
     propertyRow(RowPropertyType::FloatPositive, cpType, "shoreFoam", "Shore Foam", sceneProject, entities, shoreSettings);
     propertyRow(RowPropertyType::Float_0_1, cpType, "crestFoam", "Crest Foam", sceneProject, entities, crestSettings);
     endTable();
@@ -12499,6 +12669,9 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
     RowSettings settingsSurface;
     settingsSurface.stepSize = 0.01f;
 
+    RowSettings settingsCenter;
+    settingsCenter.help = "Balances the body around a point of its own instead of the middle of its shapes. Lower is harder to tip over.";
+
     beginTable(cpType, getLabelSize("Motion Quality"));
     propertyRow(RowPropertyType::Enum, cpType, "type", "Body Type", sceneProject, entities, settingsBodyType);
     propertyRow(RowPropertyType::Enum, cpType, "motionQuality", "Motion Quality", sceneProject, entities, settingsMotionQuality);
@@ -12512,7 +12685,32 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
         propertyRow(RowPropertyType::Vector3, cpType, "solidBoxSize", "Solid Box Size", sceneProject, entities, settingsBodyValue);
         propertyRow(RowPropertyType::Float, cpType, "solidBoxDensity", "Solid Box Density", sceneProject, entities, settingsBodyValue);
     }
+    propertyRow(RowPropertyType::Bool, cpType, "overrideCenterOfMass", "Override Center", sceneProject, entities, settingsCenter);
+    if (body.overrideCenterOfMass) {
+        propertyRow(RowPropertyType::Vector3, cpType, "centerOfMass", "Center of Mass", sceneProject, entities, settingsSurface);
+    }
     endTable();
+
+    if (body.type != BodyType::STATIC) {
+        RowSettings settingsDamping;
+        settingsDamping.stepSize = 0.01f;
+        settingsDamping.help = "How fast the body slows down by itself. 0 keeps its speed.";
+        RowSettings settingsMaxLinear;
+        settingsMaxLinear.stepSize = 1.0f;
+        settingsMaxLinear.help = "Top speed, in meters per second.";
+        RowSettings settingsMaxAngular;
+        settingsMaxAngular.help = "Top rotation speed, in radians per second.";
+
+        ImGui::SeparatorText("Velocity");
+        beginTable(cpType, getLabelSize("Angular Damping"), "body3d_velocity");
+        if (body.type == BodyType::DYNAMIC) {
+            propertyRow(RowPropertyType::FloatPositive, cpType, "linearDamping", "Linear Damping", sceneProject, entities, settingsDamping);
+            propertyRow(RowPropertyType::FloatPositive, cpType, "angularDamping", "Angular Damping", sceneProject, entities, settingsDamping);
+        }
+        propertyRow(RowPropertyType::FloatPositive, cpType, "maxLinearVelocity", "Max Linear", sceneProject, entities, settingsMaxLinear);
+        propertyRow(RowPropertyType::FloatPositive, cpType, "maxAngularVelocity", "Max Angular", sceneProject, entities, settingsMaxAngular);
+        endTable();
+    }
 
     if (body.type == BodyType::DYNAMIC) {
         auto setAllowedDOFs = [&](uint8_t allow, uint8_t lock){
@@ -13366,6 +13564,24 @@ void editor::Properties::drawSoftBody3DComponent(ComponentType cpType, SceneProj
     propertyRow(RowPropertyType::Float, cpType, "gravityFactor", "Gravity Factor", sceneProject, entities, settingsValue);
     propertyRow(RowPropertyType::FloatPositive, cpType, "vertexRadius", "Vertex Radius", sceneProject, entities, settingsRadius);
     propertyRow(RowPropertyType::UInt, cpType, "iterations", "Iterations", sceneProject, entities, settingsIterations);
+    endTable();
+
+    RowSettings settingsWindFactor;
+    settingsWindFactor.stepSize = 0.01f;
+    settingsWindFactor.help = "How much of the scene wind it feels, 0 is none. That wind is Wind.velocity, in the Shader Parameters of the scene.";
+
+    RowSettings settingsWindVelocity;
+    settingsWindVelocity.help = "A wind of its own in m/s, such as a fan's, added to the scene's.";
+
+    RowSettings settingsTurbulence;
+    settingsTurbulence.stepSize = 0.01f;
+    settingsTurbulence.help = "Eddies in the wind, which make it flutter. 0 is a steady flow.";
+
+    ImGui::SeparatorText("Wind");
+    beginTable(cpType, getLabelSize("Turbulence"), "softbody3d_wind");
+    propertyRow(RowPropertyType::FloatPositive, cpType, "windFactor", "Factor", sceneProject, entities, settingsWindFactor);
+    propertyRow(RowPropertyType::Vector3, cpType, "windVelocity", "Velocity", sceneProject, entities, settingsWindVelocity);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "windTurbulence", "Turbulence", sceneProject, entities, settingsTurbulence);
     endTable();
 
     ImGui::SeparatorText("Pins");
@@ -14269,6 +14485,192 @@ void editor::Properties::drawRagdoll3DComponent(ComponentType cpType, SceneProje
             propertyRow(RowPropertyType::FloatPositive, cpType, key + ".planeHalfConeAngle", "Plane Half Cone", sceneProject, entities, settingsCone);
             propertyRow(RowPropertyType::Float, cpType, key + ".twistMinAngle", "Twist Min", sceneProject, entities, settingsAngle);
             propertyRow(RowPropertyType::Float, cpType, key + ".twistMaxAngle", "Twist Max", sceneProject, entities, settingsAngle);
+            endTable();
+
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+}
+
+void editor::Properties::drawVehicle3DComponent(ComponentType cpType, SceneProject* sceneProject, std::vector<Entity> entities){
+    Scene* scene = sceneProject->scene;
+    Vehicle3DComponent& vehicle = scene->getComponent<Vehicle3DComponent>(entities[0]);
+
+    if (vehicle.vehicle && sceneProject->playState != ScenePlayState::STOPPED){
+        ImGui::Text("%.0f km/h, gear %d, %.0f rpm", vehicle.speed * 3.6f, vehicle.gear, vehicle.rpm);
+    }
+
+    RowSettings settingsSpeed;
+    settingsSpeed.help = "In m/s, 10 is 36 km/h.";
+
+    RowSettings settingsAcceleration;
+    settingsAcceleration.help = "In m/s2, in the first gear. As much as its tires hold.";
+
+    RowSettings settingsBraking;
+    settingsBraking.help = "In m/s2, as much as its tires hold.";
+
+    RowSettings settingsGears;
+    settingsGears.intMin = 1;
+    settingsGears.intMax = 12;
+    settingsGears.help = "It pulls less in each one. With 1 it pulls the same at any speed, as an electric kart.";
+
+    RowSettings settingsGrip;
+    settingsGrip.stepSize = 0.01f;
+    settingsGrip.help = "Friction of its tires on a ground with a friction of 0.2 or more, less slides on it as on ice.";
+
+    RowSettings settingsSteerTime;
+    settingsSteerTime.stepSize = 0.01f;
+    settingsSteerTime.help = "Seconds the wheels take from straight to all the way.";
+
+    RowSettings settingsRoll;
+    settingsRoll.stepSize = 0.01f;
+    settingsRoll.help = "1 leans in the turns as a real one and, without the assist, tips over. 0 stays level.";
+
+    RowSettings settingsAssist;
+    settingsAssist.stepSize = 0.01f;
+    settingsAssist.help = "1 brakes, pulls and turns only as much as the tires hold and doesn't tip over, 0 leaves it all to the driver.";
+
+    beginTable(cpType, getLabelSize("Acceleration"));
+    propertyRow(RowPropertyType::FloatPositive, cpType, "topSpeed", "Top Speed", sceneProject, entities, settingsSpeed);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "acceleration", "Acceleration", sceneProject, entities, settingsAcceleration);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "braking", "Braking", sceneProject, entities, settingsBraking);
+    propertyRow(RowPropertyType::Int, cpType, "gears", "Gears", sceneProject, entities, settingsGears);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "grip", "Grip", sceneProject, entities, settingsGrip);
+    propertyRow(RowPropertyType::FloatPositive, cpType, "steerTime", "Steer Time", sceneProject, entities, settingsSteerTime);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "bodyRoll", "Body Roll", sceneProject, entities, settingsRoll);
+    propertyRow(RowPropertyType::Float_0_1, cpType, "assist", "Assist", sceneProject, entities, settingsAssist);
+    endTable();
+
+    ImGui::SeparatorText("Axles");
+    ImGui::Text("Axles: %zu", vehicle.axles.size());
+
+    const Body3DComponent* body = scene->findComponent<Body3DComponent>(entities[0]);
+    if (!body || body->type == BodyType::STATIC){
+        ImGui::TextDisabled("Needs a dynamic 3D Physics Body on this entity");
+    }
+
+    if (ImGui::Button(ICON_FA_WAND_MAGIC_SPARKLES " Find Wheels")){
+        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        bool found = false;
+        for (Entity entity : entities){
+            found = ProjectUtils::addVehicle3DCmds(project, sceneProject->id, entity, multiCmd) || found;
+        }
+        if (found){
+            editor::Command::seal(multiCmd);
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+        }else{
+            delete multiCmd;
+            Backend::getApp().registerAlert("Find Wheels", "No wheel was found: they are the meshes under this entity with wheel, tire or tyre in the name.");
+        }
+    }
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Axles for the entities under it with wheel in the name, and a body when it has none");
+    ImGui::SameLine();
+    if (ImGui::Button(ICON_FA_PLUS " Add Axle")){
+        MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+        for (Entity entity : entities){
+            std::vector<Vehicle3DAxle> axles = scene->getComponent<Vehicle3DComponent>(entity).axles;
+            axles.push_back(Vehicle3DAxle());
+            multiCmd->addPropertyCmd<std::vector<Vehicle3DAxle>>(project, sceneProject->id, entity, cpType, "axles", axles);
+        }
+        editor::Command::seal(multiCmd);
+        CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+    }
+
+    size_t numAxles = vehicle.axles.size();
+    for (Entity entity : entities){
+        numAxles = std::min(numAxles, scene->getComponent<Vehicle3DComponent>(entity).axles.size());
+    }
+
+    RowSettings settingsWheel;
+    settingsWheel.help = "An entity under this one, where it rests on flat ground.";
+
+    RowSettings settingsSize;
+    settingsSize.stepSize = 0.01f;
+
+    RowSettings settingsSteer;
+    settingsSteer.stepSize = 1.0f;
+    settingsSteer.format = "%.1f";
+    settingsSteer.help = "In degrees. Below 0 turns the other way, as the back wheels of a forklift.";
+
+    RowSettings settingsHandbrake;
+    settingsHandbrake.help = "Held by the handbrake.";
+
+    RowSettings settingsAxleGrip;
+    settingsAxleGrip.stepSize = 0.01f;
+    settingsAxleGrip.help = "Of the vehicle's. Less at the back drifts.";
+
+    RowSettings settingsTravel;
+    settingsTravel.stepSize = 0.01f;
+    settingsTravel.help = "In m, up and down from where the wheels rest.";
+
+    RowSettings settingsFrequency;
+    settingsFrequency.stepSize = 0.05f;
+    settingsFrequency.help = "In Hz. A soft car is 1.2, a sports car 2.5 and a kart 4.";
+
+    RowSettings settingsDamping;
+    settingsDamping.stepSize = 0.01f;
+    settingsDamping.help = "1 stops the bouncing at once.";
+
+    for (size_t a = 0; a < numAxles; a++){
+        const Vehicle3DAxle& axle = vehicle.axles[a];
+        const std::string key = "axles[" + std::to_string(a) + "]";
+
+        ImGui::PushID((int)a);
+        // AllowOverlap so the trailing trash button can receive clicks
+        const bool open = ImGui::TreeNodeEx("##vehicle_axle",
+            ImGuiTreeNodeFlags_SpanAvailWidth | ImGuiTreeNodeFlags_FramePadding | ImGuiTreeNodeFlags_AllowOverlap,
+            "Axle %zu%s%s", a + 1, axle.steerAngle != 0.0f ? ", steers" : "", axle.driven ? ", driven" : "");
+
+        const ImVec2 headerMin = ImGui::GetItemRectMin();
+        const ImVec2 headerMax = ImGui::GetItemRectMax();
+
+        // as tall as the header, so the next row starts below both
+        const float framePadX = ImGui::GetStyle().FramePadding.x / 4.0f;
+        const ImVec2 deleteButtonSize(ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x + framePadX * 2.0f, 0.0f);
+        ImGui::SetCursorScreenPos(ImVec2(
+            headerMax.x - deleteButtonSize.x,
+            headerMin.y + (headerMax.y - headerMin.y - ImGui::GetFrameHeight()) * 0.5f));
+
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0, 0, 0, 0));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyle().Colors[ImGuiCol_TextDisabled]);
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(framePadX, ImGui::GetStyle().FramePadding.y));
+        const bool removeClicked = ImGui::Button(ICON_FA_TRASH_CAN "##remove_axle", deleteButtonSize);
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("Remove axle");
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor(2);
+
+        if (removeClicked){
+            MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+            for (Entity entity : entities){
+                std::vector<Vehicle3DAxle> axles = scene->getComponent<Vehicle3DComponent>(entity).axles;
+                axles.erase(axles.begin() + a);
+                multiCmd->addPropertyCmd<std::vector<Vehicle3DAxle>>(project, sceneProject->id, entity, cpType, "axles", axles);
+            }
+            editor::Command::seal(multiCmd);
+            CommandHandle::get(project->getSelectedSceneId())->addCommand(multiCmd);
+            if (open) ImGui::TreePop();
+            ImGui::PopID();
+            break;
+        }
+
+        if (open){
+            beginTable(cpType, getLabelSize("Wheel Radius"), "vehicle3d_axle");
+            propertyRow(RowPropertyType::LocalEntity, cpType, key + ".leftWheel", "Left Wheel", sceneProject, entities, settingsWheel);
+            propertyRow(RowPropertyType::LocalEntity, cpType, key + ".rightWheel", "Right Wheel", sceneProject, entities, settingsWheel);
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".wheelRadius", "Wheel Radius", sceneProject, entities, settingsSize);
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".wheelWidth", "Wheel Width", sceneProject, entities, settingsSize);
+            propertyRow(RowPropertyType::Float, cpType, key + ".steerAngle", "Steer Angle", sceneProject, entities, settingsSteer);
+            propertyRow(RowPropertyType::Bool, cpType, key + ".driven", "Driven", sceneProject, entities);
+            propertyRow(RowPropertyType::Bool, cpType, key + ".handbrake", "Handbrake", sceneProject, entities, settingsHandbrake);
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".grip", "Grip", sceneProject, entities, settingsAxleGrip);
+            endTable();
+
+            ImGui::SeparatorText("Suspension");
+            beginTable(cpType, getLabelSize("Wheel Radius"), "vehicle3d_suspension");
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".suspensionTravel", "Travel", sceneProject, entities, settingsTravel);
+            propertyRow(RowPropertyType::FloatPositive, cpType, key + ".suspensionFrequency", "Frequency", sceneProject, entities, settingsFrequency);
+            propertyRow(RowPropertyType::Float_0_1, cpType, key + ".suspensionDamping", "Damping", sceneProject, entities, settingsDamping);
             endTable();
 
             ImGui::TreePop();
@@ -15301,16 +15703,17 @@ void editor::Properties::drawSpriteAnimationComponent(ComponentType cpType, Scen
         previewEntity = actionComp->target;
     }
 
-    SpriteComponent* spriteComp = nullptr;
-    MeshComponent* meshComp = nullptr;
-    if (previewEntity != NULL_ENTITY) {
-        spriteComp = sceneProject->scene->findComponent<SpriteComponent>(previewEntity);
-        meshComp = sceneProject->scene->findComponent<MeshComponent>(previewEntity);
-    }
-
+    std::vector<SpriteFrameData> targetFrames;
     Texture previewTexture;
-    if (meshComp && meshComp->numSubmeshes > 0) {
-        previewTexture = meshComp->submeshes[0].material.baseColorTexture;
+    if (previewEntity != NULL_ENTITY) {
+        targetFrames = ProjectUtils::getAnimationFrames(project, sceneProject->scene, previewEntity);
+        const MeshComponent* meshComp = sceneProject->scene->findComponent<MeshComponent>(previewEntity);
+        const UIComponent* uiComp = sceneProject->scene->findComponent<UIComponent>(previewEntity);
+        if (meshComp && meshComp->numSubmeshes > 0) {
+            previewTexture = meshComp->submeshes[0].material.baseColorTexture;
+        } else if (uiComp) {
+            previewTexture = uiComp->texture;
+        }
     }
 
     unsigned int visibleFrameCount = std::max(spriteAnim.framesSize, spriteAnim.framesTimeSize);
@@ -15342,6 +15745,9 @@ void editor::Properties::drawSpriteAnimationComponent(ComponentType cpType, Scen
                     defaultFrame = animComp->frames[animComp->framesSize - 1];
                 }
 
+                if (previewEntity != NULL_ENTITY) {
+                    ProjectUtils::addAnimationFramesCmd(project, sceneProject->id, previewEntity, multiCmd);
+                }
                 multiCmd->addPropertyCmd<int>(project, sceneProject->id, selectedEntity, cpType,
                     "frames[" + std::to_string(nextIndex) + "]", defaultFrame);
                 multiCmd->addPropertyCmd<int>(project, sceneProject->id, selectedEntity, cpType,
@@ -15361,16 +15767,14 @@ void editor::Properties::drawSpriteAnimationComponent(ComponentType cpType, Scen
     }
     endTable();
 
-    ImGui::BeginDisabled(!spriteComp || spriteComp->numFramesRect == 0);
+    ImGui::BeginDisabled(targetFrames.empty());
     if (ImGui::Button(ICON_FA_IMAGES " Add Frames", ImVec2(ImGui::GetContentRegionAvail().x, 0))) {
         animationFramePicks.clear();
         ImGui::OpenPopup("##animation_frame_picker");
     }
     ImGui::EndDisabled();
-    ImGui::SetItemTooltip("Picks frames of the target sprite");
-    if (spriteComp) {
-        drawAnimationFramePicker(sceneProject, entity, *spriteComp, previewTexture);
-    }
+    ImGui::SetItemTooltip("Picks frames of the target, a sprite or a UI image");
+    drawAnimationFramePicker(sceneProject, entity, targetFrames, previewTexture);
 
     if (spriteAnim.framesTimeSize > 0) {
         beginTable(cpType, getLabelSize("Animation Frames"), "sprite_animation_intervals");
@@ -15426,13 +15830,13 @@ void editor::Properties::drawSpriteAnimationComponent(ComponentType cpType, Scen
         bool hasIntervalValue = i < spriteAnim.framesTimeSize;
         int frameId = hasFrameValue ? spriteAnim.frames[i] : -1;
 
-        bool hasSpriteFrame = spriteComp && frameId >= 0 && (unsigned int)frameId < spriteComp->numFramesRect;
+        bool hasSpriteFrame = frameId >= 0 && (size_t)frameId < targetFrames.size();
         Rect frameRect;
         std::string spriteFrameName = "Invalid";
         if (hasSpriteFrame) {
-            frameRect = spriteComp->framesRect[frameId].rect;
-            if (!spriteComp->framesRect[frameId].name.empty()) {
-                spriteFrameName = spriteComp->framesRect[frameId].name;
+            frameRect = targetFrames[frameId].rect;
+            if (!targetFrames[frameId].name.empty()) {
+                spriteFrameName = targetFrames[frameId].name;
             } else {
                 spriteFrameName = "Frame " + std::to_string(frameId);
             }
@@ -15473,8 +15877,8 @@ void editor::Properties::drawSpriteAnimationComponent(ComponentType cpType, Scen
             if (ImGui::IsItemHovered()) {
                 ImGui::BeginTooltip();
                 ImGui::Text("Sprite frame %d", frameId);
-                if (spriteComp && !spriteComp->framesRect[frameId].name.empty()) {
-                    ImGui::TextDisabled("%s", spriteComp->framesRect[frameId].name.c_str());
+                if (!targetFrames[frameId].name.empty()) {
+                    ImGui::TextDisabled("%s", targetFrames[frameId].name.c_str());
                 }
 
                 float tooltipMaxSize = Theme::dpi(200.0f);
@@ -15557,30 +15961,30 @@ void editor::Properties::drawSpriteAnimationComponent(ComponentType cpType, Scen
                 ImGui::TextDisabled("Preview");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::TextDisabled("Assign Action target to preview animation frames");
-            } else if (!spriteComp) {
+            } else if (targetFrames.empty()) {
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextDisabled("Preview");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextDisabled("Target entity needs SpriteComponent to preview animation frames");
-            } else if (!meshComp || meshComp->numSubmeshes == 0 || previewTexture.empty()) {
+                ImGui::TextDisabled("Target needs to be a sprite or a UI image with frames");
+            } else if (previewTexture.empty()) {
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextDisabled("Preview");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextDisabled("Target entity needs MeshComponent with a valid texture for previews");
+                ImGui::TextDisabled("Target needs a texture for previews");
             } else if (!hasFrameValue) {
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextDisabled("Preview");
                 ImGui::TableSetColumnIndex(1);
                 ImGui::TextDisabled("Missing frame entry for this slot");
-            } else if (frameId < 0 || (unsigned int)frameId >= spriteComp->numFramesRect) {
+            } else if (!hasSpriteFrame) {
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
                 ImGui::TextDisabled("Preview");
                 ImGui::TableSetColumnIndex(1);
-                ImGui::TextDisabled("Frame %d is outside SpriteComponent frame range", frameId);
+                ImGui::TextDisabled("Frame %d is not one of the target", frameId);
             } else if (!hasIntervalValue) {
                 ImGui::TableNextRow();
                 ImGui::TableSetColumnIndex(0);
@@ -16507,6 +16911,13 @@ void editor::Properties::show(){
                 [this, sceneProject, entities](ComponentType cpType) {
                     // Add component to all selected entities
                     for (const Entity& entity : entities) {
+                        if (cpType == ComponentType::Vehicle3DComponent) {
+                            MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
+                            ProjectUtils::addVehicle3DCmds(project, sceneProject->id, entity, multiCmd);
+                            cmd = multiCmd;
+                            CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
+                            continue;
+                        }
                         cmd = new AddComponentCmd(project, sceneProject->id, entity, cpType);
                         CommandHandle::get(project->getSelectedSceneId())->addCommand(cmd);
                     }
@@ -16765,6 +17176,8 @@ void editor::Properties::show(){
                     drawSoftBody3DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::Ragdoll3DComponent){
                     drawRagdoll3DComponent(cpType, sceneProject, entities);
+                }else if (cpType == ComponentType::Vehicle3DComponent){
+                    drawVehicle3DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::Bone2DComponent){
                     drawBone2DComponent(cpType, sceneProject, entities);
                 }else if (cpType == ComponentType::IK2DComponent){
@@ -17136,18 +17549,26 @@ void editor::Properties::show(){
                     "project canvas and scaling mode.");
 
                 if (doriax::editor::Catalog::getSceneProperty<bool>(sceneProject->scene, "fixed_resolution_enabled")) {
-                    drawScenePropertyRow<int>(sceneProject, "fixed_resolution_width", "Width", ScenePropertyInputType::DragInt, 6 * ImGui::GetFontSize(), 1.0f, 8192.0f);
-                    drawScenePropertyRow<int>(sceneProject, "fixed_resolution_height", "Height", ScenePropertyInputType::DragInt, 6 * ImGui::GetFontSize(), 1.0f, 8192.0f);
+                    drawScenePropertyRow<float>(sceneProject, "fixed_resolution_scale", "Scale", ScenePropertyInputType::SliderFloat, -1.0f, 0.0f, 1.0f,
+                        "Share of the view to render, whatever the size of the screen.\n"
+                        "0 renders Width x Height pixels.");
+                    const bool shared = Catalog::getSceneProperty<float>(sceneProject->scene, "fixed_resolution_scale") > 0;
+                    if (!shared) {
+                        drawScenePropertyRow<int>(sceneProject, "fixed_resolution_width", "Width", ScenePropertyInputType::DragInt, 6 * ImGui::GetFontSize(), 1.0f, 8192.0f);
+                        drawScenePropertyRow<int>(sceneProject, "fixed_resolution_height", "Height", ScenePropertyInputType::DragInt, 6 * ImGui::GetFontSize(), 1.0f, 8192.0f);
+                    }
                     drawScenePropertyRow<TextureFilter>(sceneProject, "fixed_resolution_filter", "Filter", ScenePropertyInputType::Combo, 7 * ImGui::GetFontSize(), 0.0f, 1.0f,
                         "How the low-resolution image is sampled when upscaled:\n"
                         "- Nearest: crisp pixels (pixel-art look)\n"
                         "- Linear: smooth interpolation");
-                    drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_integer_scale", "Integer Scale", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
-                        "Upscales by whole multiples only, so every pixel has the same size.\n"
-                        "The project's scaling mode decides the rest: Fit Width and Fit\n"
-                        "Height fill their free side with more or less of the scene, Expand\n"
-                        "shows more on both sides, Crop covers the window, the others add\n"
-                        "bars in the background color.");
+                    if (!shared) {
+                        drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_integer_scale", "Integer Scale", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
+                            "Upscales by whole multiples only, so every pixel has the same size.\n"
+                            "The project's scaling mode decides the rest: Fit Width and Fit\n"
+                            "Height fill their free side with more or less of the scene, Expand\n"
+                            "shows more on both sides, Crop covers the window, the others add\n"
+                            "bars in the background color.");
+                    }
                     drawScenePropertyRow<bool>(sceneProject, "fixed_resolution_smooth_scroll", "Smooth Scroll", ScenePropertyInputType::Checkbox, -1.0f, 0.0f, 1.0f,
                         "A 2D camera draws on whole pixels and the upscale shifts the\n"
                         "image by what is left, so scrolling stays smooth on screen.\n"

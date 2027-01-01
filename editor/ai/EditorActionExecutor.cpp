@@ -732,8 +732,38 @@ Json quaternionJson(const Quaternion& value) {
     return Json{{"w", value.w}, {"x", value.x}, {"y", value.y}, {"z", value.z}};
 }
 
-Json loadingSettingsJson(const LoadingSettings& loading) {
-    return Json{{"scene_id", loading.sceneId}, {"delay", loading.delay}, {"timeout", loading.timeout}, {"async_loading", loading.asyncLoading}};
+// in the order of the enums
+const std::vector<std::string> iosOrientations = {"any", "portrait", "landscape"};
+const std::vector<std::string> androidOrientations = {"unspecified", "portrait", "landscape", "sensorPortrait", "sensorLandscape", "fullSensor"};
+
+// what set_project_settings changes
+Json projectSettingsJson(const Project* project) {
+    const LoadingSettings& loading = project->getLoadingSettings();
+    const SplashSettings& splash = loading.splash;
+    const WebProjectSettings& web = project->getWebProjectSettings();
+    const IOSProjectSettings& ios = project->getIOSProjectSettings();
+    const AndroidProjectSettings& android = project->getAndroidProjectSettings();
+    const auto path = [](const fs::path& image) { return FileUtils::pathToGenericUtf8(image); };
+    return Json{
+        {"canvas", {{"width", project->getCanvasWidth()}, {"height", project->getCanvasHeight()}}},
+        {"scaling_mode", Stream::scalingModeToString(project->getScalingMode())},
+        {"texture_strategy", Stream::textureStrategyToString(project->getTextureStrategy())},
+        {"vulkan_upload_budget_mib", project->getVulkanUploadBudgetMiB()},
+        {"max_anisotropy", project->getMaxAnisotropy()},
+        {"text_styles", project->getTextStyles()},
+        {"input_actions", project->getInputActions()},
+        {"window", {{"width", project->getWindowWidth()}, {"height", project->getWindowHeight()}}},
+        {"vsync", project->isVSyncEnabled()},
+        {"loading", {{"scene_id", loading.sceneId}, {"delay", loading.delay}, {"timeout", loading.timeout}, {"async_loading", loading.asyncLoading}}},
+        {"web", {{"resize_canvas", web.resizeCanvasToWindow}, {"hide_emscripten_ui", web.hideEmscriptenUI}, {"max_pixel_ratio", web.maxPixelRatio}}},
+        {"images", {{"window_icon", path(project->getWindowIcon())}, {"web_favicon", path(web.favicon)},
+            {"macos_icon", path(project->getMacOSProjectSettings().icon)}, {"ios_icon", path(ios.icon)}, {"android_icon", path(android.launcherIcon)},
+            {"android_icon_foreground", path(android.adaptiveIconForeground)}, {"android_icon_background", path(android.adaptiveIconBackground)},
+            {"splash_logo", path(splash.logo)}}},
+        {"splash", {{"enabled", splash.enabled}, {"background", vector3Json(splash.background)}, {"duration", splash.duration}}},
+        {"orientation", {{"ios", iosOrientations[static_cast<size_t>(ios.orientation)]}, {"android", androidOrientations[static_cast<size_t>(android.orientation)]}}},
+        {"images_export", {{"compress", project->shouldCompressImages()}, {"quality", project->getImageQuality()}}},
+        {"physics", {{"2d", project->isPhysics2DEnabled()}, {"3d", project->isPhysics3DEnabled()}}}};
 }
 
 // Measured local bounds of an entity's mesh. Colliders are authored in these same local units;
@@ -756,14 +786,14 @@ void addMeshBounds(Json& data, Scene* scene, Entity entity) {
     };
 }
 
+// 0, which is none, for a value that is no id: it never stands for another one
+uint32_t readId(const Json& value) {
+    const int64_t id = value.is_number_integer() ? value.get<int64_t>() : 0;
+    return id > 0 && id <= std::numeric_limits<uint32_t>::max() ? static_cast<uint32_t>(id) : 0;
+}
+
 uint32_t resolveSceneId(Project* project, const Json& args) {
-    if (args.contains("scene_id") && args["scene_id"].is_number_unsigned()) {
-        return args["scene_id"].get<uint32_t>();
-    }
-    if (args.contains("scene_id") && args["scene_id"].is_number_integer()) {
-        int value = args["scene_id"].get<int>();
-        if (value >= 0) return static_cast<uint32_t>(value);
-    }
+    if (args.contains("scene_id") && !args["scene_id"].is_null()) return readId(args["scene_id"]);
     return project ? project->getSelectedSceneId() : NULL_PROJECT_SCENE;
 }
 
@@ -771,19 +801,10 @@ Entity resolveEntity(SceneProject* sceneProject, const Json& args) {
     if (!sceneProject || !sceneProject->scene) return NULL_ENTITY;
     // Scripts can destroy entities during Play
     Scene* scene = sceneProject->scene;
-    if (args.contains("entity_id") && args["entity_id"].is_number_unsigned()) {
-        Entity entity = args["entity_id"].get<Entity>();
+    if (args.contains("entity_id")) {
+        const Entity entity = readId(args["entity_id"]);
         for (Entity existing : sceneProject->entities) {
             if (existing == entity && scene->isEntityCreated(entity)) return entity;
-        }
-    }
-    if (args.contains("entity_id") && args["entity_id"].is_number_integer()) {
-        int64_t raw = args["entity_id"].get<int64_t>();
-        if (raw >= 0) {
-            Entity entity = static_cast<Entity>(raw);
-            for (Entity existing : sceneProject->entities) {
-                if (existing == entity && scene->isEntityCreated(entity)) return entity;
-            }
         }
     }
     if (args.contains("entity_name") && args["entity_name"].is_string()) {
@@ -861,6 +882,7 @@ bool parseEntityType(const std::string& typeName, EntityCreationType& type) {
         {"character3d", EntityCreationType::CHARACTER3D},
         {"character2d", EntityCreationType::CHARACTER2D},
         {"cloth3d", EntityCreationType::CLOTH3D},
+        {"vehicle3d", EntityCreationType::VEHICLE3D},
         {"sky", EntityCreationType::SKY},
         {"fog", EntityCreationType::FOG},
         {"sound", EntityCreationType::SOUND},
@@ -1169,7 +1191,7 @@ std::string doriaxLuaScriptGuide(const std::string& className) {
            "use local shape = Shape(self.scene, self.entity); shape:setColor(1.0, 0.0, 0.0, 1.0). "
            "There is no Transform (or other component) global in Lua: to read or move an entity, wrap it with local obj = Object(self.scene, self.entity) "
            "then use obj.position / obj:setPosition(...) and similar (check the Object binding via read_engine_source for exact members). "
-           "For keyboard/mouse input use the Input class (Input.isKeyPressed(Input.KEY_LEFT), etc.). Scale continuous direct non-physics movement by Engine.deltatime, but never multiply physics forces or torques by delta time; "
+           "For keyboard/mouse input use the Input class (Input.isKeyPressed(Input.KEY_LEFT), etc.). For what the player does from more than one device, as jumping or walking, set input_actions with set_project_settings and ask by name: Input.isActionPressed(\"Jump\"), Input.getActionValue(\"MoveX\") from -1 to 1, or the events onActionDown(action) and onActionUp(action). Scale continuous direct non-physics movement by Engine.deltatime, but never multiply physics forces or torques by delta time; "
            "gamepads use Input.isGamepadButtonPressed(gamepad, Input.GAMEPAD_BUTTON_A) and Input.getGamepadAxis(gamepad, Input.GAMEPAD_AXIS_LEFT_X); gamepad ids are sparse, so iterate connected pads by dense index with local id = Input.getGamepadId(i) for i in 0..Input.numGamepads()-1 rather than assuming ids are 0..n-1. "
            "Choose the update callback by timing domain. Variable-frame UI and direct non-physics movement use RegisterEngineEvent(self, \"onUpdate\") and " + className + ":onUpdate(); a camera that follows something uses RegisterEngineEvent(self, \"onPostUpdate\") and " + className + ":onPostUpdate(), which runs after the animations and before drawing. Continuously applied body forces or torques MUST use RegisterEngineEvent(self, \"onFixedUpdate\") and " + className + ":onFixedUpdate(), because each physics world accumulates force calls until its next fixed step, so putting them in onUpdate or onPostUpdate makes effective force depend on render FPS; velocity control and physics-driving input polling belong there too. "
            "Inside onFixedUpdate a physics body must be moved through the body itself, never by writing the entity transform: the body is synced from the transform before the step and written back after it, so such a write is silently discarded. The bindings expose these as properties, not methods: body.position and body.rotation on Body3D, body.position and body.angle on Body2D. Entities with no body have no such restriction. "
@@ -1177,7 +1199,7 @@ std::string doriaxLuaScriptGuide(const std::string& className) {
            "The force calls differ by body type and are not interchangeable: Body3D uses body:applyForce(force) for a centre force, body:applyForce(force, point), and body:applyTorque(torque), and has NO applyForceToCenter; Body2D uses body:applyForceToCenter(force, wake), body:applyForce(force, point, wake) with no single-argument form, and body:applyTorque(torque, wake). "
            "A dynamic body's mass comes from its shape and density, not from an authored number, and 3D and 2D differ: 3D mass is volume * density with default density 1000 (kg/m3), so a radius-1 sphere is about 4189 kg and needs roughly 4189 N per 1 m/s2, while 2D mass is area * density with default density 1 (2D sizes are points scaled by pointsToMeterScale2D, 64 by default). Compute forces as mass * desired acceleration instead of guessing a magnitude, reading the mass as the Lua PROPERTY body.mass on Body3D (Body2D uses the method body:getMass() instead), and if the motion needs an implausible force, lower the shape density or shrink the shape rather than inflating the force. "
            "valid event names: onUpdate, onFixedUpdate, onPostUpdate, onDraw, onMouseDown, onMouseUp, onMouseMove, onKeyDown, onKeyUp, onTouchStart, onTouchMove, onTouchEnd, "
-           "onGamepadConnect, onGamepadDisconnect, onGamepadButtonDown, onGamepadButtonUp, onGamepadAxisMove. "
+           "onGamepadConnect, onGamepadDisconnect, onGamepadButtonDown, onGamepadButtonUp, onGamepadAxisMove, onActionDown, onActionUp. "
            "For component/UI events use the global RegisterEvent(self, eventObject, \"method\"), getting the event object from a wrapper, e.g. local b = Button(self.scene, self.entity); RegisterEvent(self, b:getButtonComponent().onPress, \"onPress\"). "
            "Engine state uses Lua properties, e.g. local dt = Engine.deltatime (not getDeltatime). No manual unregister is needed; the engine cleans up events when the script is destroyed. "
            "Angles passed to engine APIs (Quaternion(angle, axis), rotateView, ...) are in the engine's default unit, DEGREES unless Engine.setUseDegrees(false) was called, so do not pass radians; math.sin/math.cos still need radians, so wrap with math.rad. "
@@ -1480,6 +1502,10 @@ Json propertyValueToJson(Project* project, ComponentType component, const std::s
                     bursts.push_back({{"time", burst.time}, {"min_count", burst.minCount}, {"max_count", burst.maxCount}});
                 }
                 return bursts;
+            }
+            if (propertyName == "instances") {
+                // instances[i] are properties too
+                return Json{{"count", static_cast<std::vector<InstanceData>*>(property.ref)->size()}};
             }
             if (propertyName == "colorGradient") {
                 const ParticleColorGradient& gradient = *static_cast<ParticleColorGradient*>(property.ref);
@@ -1807,6 +1833,41 @@ Command* buildParticleListCommand(Project* project, uint32_t sceneId, Entity ent
     return new PropertyCmd<ParticleColorGradient>(project, sceneId, entity, component, propertyName, gradient, onChanged);
 }
 
+Command* buildInstancesCommand(Project* project, uint32_t sceneId, Entity entity, const Json& args, std::string& error,
+                               std::function<void()> onChanged) {
+    if (!valueFieldPresent(args, "instances_value") || !args["instances_value"].is_array()) {
+        error = "Property requires instances_value.";
+        return nullptr;
+    }
+    std::vector<InstanceData> instances;
+    for (const Json& item : args["instances_value"]) {
+        InstanceData& instance = instances.emplace_back();
+        if (!item.is_object() ||
+                (item.contains("position") && !parseVector3(item["position"], instance.position)) ||
+                (item.contains("scale") && !parseVector3(item["scale"], instance.scale)) ||
+                (item.contains("color") && !parseVector4(item["color"], instance.color)) ||
+                (item.contains("custom") && !parseVector4(item["custom"], instance.custom)) ||
+                (item.contains("visible") && !item["visible"].is_boolean())) {
+            error = "Each instance is an object with position, rotation, scale, color, custom and visible, all optional.";
+            return nullptr;
+        }
+        if (item.contains("rotation") && !parseRotation(item["rotation"], instance.rotation)) {
+            error = "The rotation of an instance must be a normalized quaternion, not Euler angles.";
+            return nullptr;
+        }
+        instance.visible = item.value("visible", true);
+    }
+
+    const ComponentType cpType = ComponentType::InstancedMeshComponent;
+    const unsigned int count = static_cast<unsigned int>(instances.size());
+    auto* multiCmd = new MultiPropertyCmd();
+    if (count > project->getScene(sceneId)->scene->getComponent<InstancedMeshComponent>(entity).maxInstances) {
+        multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "maxInstances", count);
+    }
+    multiCmd->addPropertyCmd<std::vector<InstanceData>>(project, sceneId, entity, cpType, "instances", instances, onChanged);
+    return multiCmd;
+}
+
 bool validateModelPath(Project* project, const fs::path& relPath, const std::string& argument, std::string& error) {
     if (!PathUtils::isSafeRelativePath(relPath) || !Util::isModelFile(relPath.string())) {
         error = argument + " must be a safe project-relative .gltf, .glb, .obj, or .fbx file.";
@@ -2049,9 +2110,13 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
                 error = "Property requires texture_path.";
                 return nullptr;
             }
+            auto multiCmd = std::make_unique<MultiPropertyCmd>();
             // empty clears it
-            if (args["texture_path"].get<std::string>().empty())
-                return new PropertyCmd<Texture>(project, sceneId, entity, component, propertyName, ProjectUtils::slotTexture(project->getScene(sceneId)->scene, entity, component, propertyName, ""), onChanged);
+            if (args["texture_path"].get<std::string>().empty()) {
+                ProjectUtils::addTextureCmds(project, sceneId, entity, component, propertyName,
+                    ProjectUtils::slotTexture(project->getScene(sceneId)->scene, entity, component, propertyName, ""), multiCmd.get(), onChanged);
+                return multiCmd.release();
+            }
             std::vector<std::string> paths;
             std::istringstream texturePath(args["texture_path"].get<std::string>());
             for (std::string path; std::getline(texturePath, path, '|');) {
@@ -2064,7 +2129,7 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
                     error = outsideAssetsError(project, "texture_path");
                     return nullptr;
                 }
-                paths.push_back(assetPathFromAi(project, rel));
+                paths.push_back(project->getTextureAssetPath(assetPathFromAi(project, rel)));
             }
             // cubemaps: one image or six faces; shaders take six
             const bool cubeMap = (propertyName == "texture" &&
@@ -2084,7 +2149,8 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
                     texture.setCubePath(face, paths[face]);
                 }
             }
-            return new PropertyCmd<Texture>(project, sceneId, entity, component, propertyName, texture, onChanged);
+            ProjectUtils::addTextureCmds(project, sceneId, entity, component, propertyName, texture, multiCmd.get(), onChanged);
+            return multiCmd.release();
         }
         case PropertyType::Entity:
             if (!valueFieldPresent(args, "entity_value") || !args["entity_value"].is_number_integer()) {
@@ -2092,20 +2158,16 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
                 return nullptr;
             }
             return new PropertyCmd<Entity>(project, sceneId, entity, component, propertyName,
-                                           static_cast<Entity>(std::max(0, args["entity_value"].get<int>())), onChanged);
+                                           readId(args["entity_value"]), onChanged);
         case PropertyType::EntityReference: {
             if (!valueFieldPresent(args, "entity_value") || !args["entity_value"].is_number_integer()) {
                 error = "Property requires entity_value.";
                 return nullptr;
             }
             EntityReference ref;
-            ref.entity = static_cast<Entity>(std::max(0, args["entity_value"].get<int>()));
-            // the same scene is stored as 0, like the Properties panel does; scene ids use all 32 bits
-            uint32_t refSceneId = 0;
-            if (args.contains("entity_scene_id") && args["entity_scene_id"].is_number_integer()) {
-                int64_t value = args["entity_scene_id"].get<int64_t>();
-                if (value > 0 && value <= UINT32_MAX) refSceneId = static_cast<uint32_t>(value);
-            }
+            ref.entity = readId(args["entity_value"]);
+            // the same scene is stored as 0, like the Properties panel does
+            const uint32_t refSceneId = args.contains("entity_scene_id") ? readId(args["entity_scene_id"]) : 0;
             ref.sceneId = (refSceneId == sceneId) ? 0 : refSceneId;
             return new PropertyCmd<EntityReference>(project, sceneId, entity, component, propertyName, ref, onChanged);
         }
@@ -2127,6 +2189,9 @@ Command* buildPropertyCommand(Project* project, uint32_t sceneId, Entity entity,
             }
             if (propertyName == "bursts" || propertyName == "colorGradient") {
                 return buildParticleListCommand(project, sceneId, entity, component, propertyName, args, error, onChanged);
+            }
+            if (component == ComponentType::InstancedMeshComponent && propertyName == "instances") {
+                return buildInstancesCommand(project, sceneId, entity, args, error, onChanged);
             }
             if (propertyName == "allowedDOFs") {
                 // jolt needs one free axis
@@ -2392,6 +2457,7 @@ Json sceneReadableProperties(SceneProject* sceneProject) {
     props["fixed_resolution_filter"] = {{"type", "int"}, {"value", static_cast<int>(Catalog::getSceneProperty<TextureFilter>(scene, "fixed_resolution_filter") == TextureFilter::LINEAR ? 1 : 0)}};
     props["fixed_resolution_integer_scale"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "fixed_resolution_integer_scale")}};
     props["fixed_resolution_smooth_scroll"] = {{"type", "bool"}, {"value", Catalog::getSceneProperty<bool>(scene, "fixed_resolution_smooth_scroll")}};
+    props["fixed_resolution_scale"] = {{"type", "float"}, {"value", Catalog::getSceneProperty<float>(scene, "fixed_resolution_scale")}};
     props["default_mesh_shader"] = {{"type", "string"}, {"value", Catalog::getSceneProperty<std::string>(scene, "default_mesh_shader")}};
     props["default_ui_shader"] = {{"type", "string"}, {"value", Catalog::getSceneProperty<std::string>(scene, "default_ui_shader")}};
     props["default_sky_shader"] = {{"type", "string"}, {"value", Catalog::getSceneProperty<std::string>(scene, "default_sky_shader")}};
@@ -2598,6 +2664,12 @@ bool parseShaderUniformValue(const Json& args, Vector4& out, std::string& error)
     return false;
 }
 
+// the argument parseShaderUniformValue takes a value of that shape in
+const char* shaderValueField(const Json& value) {
+    if (!value.is_object()) return "number_value";
+    return value.contains("w") ? "vector4_value" : value.contains("z") ? "vector3_value" : "vector2_value";
+}
+
 // "shader_parameter:Collection.name", a saved scene or camera value
 bool setShaderParameterValue(const std::string& property, const Json& args, ShaderUniformValues& values, std::string& error) {
     std::string collection, name;
@@ -2701,6 +2773,7 @@ ActionResult EditorActionExecutor::dispatch(const std::string& name,
     if (name == "search_engine_source") return searchEngineSource(arguments);
     if (name == "read_engine_source") return readEngineSource(arguments);
     if (name == "read_output_log") return readOutputLog(arguments);
+    if (name == "clear_output_log") return clearOutputLog();
     if (name == "create_entity") return createEntity(arguments);
     if (name == "set_entity_transform") return setEntityTransform(arguments);
     if (name == "rename_entity") return renameEntity(arguments);
@@ -2713,6 +2786,7 @@ ActionResult EditorActionExecutor::dispatch(const std::string& name,
     if (name == "remove_component") return removeComponent(arguments);
     if (name == "add_body3d_shape") return addBody3DShape(arguments);
     if (name == "generate_ragdoll_parts") return generateRagdollParts(arguments);
+    if (name == "find_vehicle3d_wheels") return findVehicle3DWheels(arguments);
     if (name == "bind_skin_2d") return bindSkin2D(arguments);
     if (name == "add_ik3d_chain") return addIK3DChain(arguments);
     if (name == "remove_ik3d_chain") return removeIK3DChain(arguments);
@@ -2785,6 +2859,7 @@ ActionResult EditorActionExecutor::dispatch(const std::string& name,
     if (name == "set_main_camera") return setMainCamera(arguments);
     if (name == "open_scene") return openScene(arguments);
     if (name == "select_scene") return selectScene(arguments);
+    if (name == "close_scene") return closeScene(arguments);
     if (name == "regenerate_mesh_geometry") return regenerateMeshGeometry(arguments);
     if (name == "delete_scene") return deleteScene(arguments);
     if (name == "save_project") return saveProject(arguments);
@@ -2826,10 +2901,7 @@ ActionResult EditorActionExecutor::getProjectSummary() {
     }
     data["cxx_standard"] = project->getCxxStandard();
     data["logic_language"] = LogicGraphCompiler::getLanguageName(project->getLogicLanguage());
-    data["canvas"] = {{"width", project->getCanvasWidth()}, {"height", project->getCanvasHeight()}};
-    data["scaling_mode"] = Stream::scalingModeToString(project->getScalingMode());
-    data["window"] = {{"width", project->getWindowWidth()}, {"height", project->getWindowHeight()}};
-    data["loading"] = loadingSettingsJson(project->getLoadingSettings());
+    data.update(projectSettingsJson(project));
     data["standalone_bundles"] = Json::array();
     for (const fs::path& bundlePath : project->getStandaloneBundles()) {
         data["standalone_bundles"].push_back(FileUtils::pathToGenericUtf8(bundlePath));
@@ -2914,11 +2986,15 @@ ActionResult EditorActionExecutor::listSceneEntities(const Json& arguments) {
         for (ComponentType type : Catalog::findComponents(sceneProject->scene, entity)) {
             components.push_back(Catalog::getComponentName(type, true));
         }
-        entities.push_back({
+        Json item = {
             {"id", entity},
             {"name", sceneProject->scene->getEntityName(entity)},
             {"components", components}
-        });
+        };
+        if (const Transform* transform = sceneProject->scene->findComponent<Transform>(entity)) {
+            if (transform->parent != NULL_ENTITY) item["parent"] = transform->parent;
+        }
+        entities.push_back(item);
     }
 
     return okResult("Listed entities in scene " + sceneProject->name + ".",
@@ -3028,7 +3104,7 @@ ActionResult EditorActionExecutor::inspectComponent(const Json& arguments) {
 
 ActionResult EditorActionExecutor::listComponentTypes() {
     Json components = Json::array();
-    for (int i = static_cast<int>(ComponentType::Transform); i <= static_cast<int>(ComponentType::IK3DComponent); ++i) {
+    for (int i = static_cast<int>(ComponentType::Transform); i <= static_cast<int>(ComponentType::Vehicle3DComponent); ++i) {
         ComponentType type = static_cast<ComponentType>(i);
         std::string name = Catalog::getComponentName(type);
         if (!name.empty()) {
@@ -3468,6 +3544,32 @@ ActionResult EditorActionExecutor::generateRagdollParts(const Json& arguments) {
                     Json{{"scene_id", sceneId}, {"entity_id", entity}, {"ragdoll_added", added}, {"parts", bones}});
 }
 
+ActionResult EditorActionExecutor::findVehicle3DWheels(const Json& arguments) {
+    uint32_t sceneId = resolveSceneId(project, arguments);
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->scene) return failResult("Scene not found.");
+
+    Scene* scene = sceneProject->scene;
+    Entity entity = resolveEntity(sceneProject, arguments);
+    if (entity == NULL_ENTITY || !scene->findComponent<Transform>(entity)) return failResult("Entity not found, or it has no Transform.");
+
+    const bool vehicleAdded = !scene->findComponent<Vehicle3DComponent>(entity);
+    const bool bodyAdded = !scene->findComponent<Body3DComponent>(entity);
+    auto multiCmd = std::make_unique<MultiPropertyCmd>();
+    if (!ProjectUtils::addVehicle3DCmds(project, sceneId, entity, multiCmd.get())) {
+        return failResult("No wheel was found: they are the meshes under the entity with wheel, tire or tyre in the name. Name them so and try again, or ask the user to press Add Axle in the Properties of the vehicle.");
+    }
+    CommandHandle::get(sceneId)->addCommandNoMerge(multiCmd.release());
+
+    Json axles = Json::array();
+    for (const Vehicle3DAxle& axle : scene->getComponent<Vehicle3DComponent>(entity).axles) {
+        axles.push_back({{"left_wheel", axle.leftWheel}, {"right_wheel", axle.rightWheel}, {"wheel_radius", axle.wheelRadius},
+                         {"wheel_width", axle.wheelWidth}, {"steer_angle", axle.steerAngle}, {"driven", axle.driven}});
+    }
+    return okResult("Found the wheels of the vehicle through the command history.",
+                    Json{{"scene_id", sceneId}, {"entity_id", entity}, {"vehicle_added", vehicleAdded}, {"body_added", bodyAdded}, {"axles", axles}});
+}
+
 ActionResult EditorActionExecutor::addIK3DChain(const Json& arguments) {
     uint32_t sceneId = resolveSceneId(project, arguments);
     SceneProject* sceneProject = project->getScene(sceneId);
@@ -3555,7 +3657,7 @@ ActionResult EditorActionExecutor::bindSkin2D(const Json& arguments) {
     Skin2DComponent* skin = scene->findComponent<Skin2DComponent>(entity);
     Entity skeleton = skin ? skin->skeleton : NULL_ENTITY;
     if (arguments.contains("skeleton_id") && arguments["skeleton_id"].is_number_integer()) {
-        skeleton = arguments["skeleton_id"].get<Entity>();
+        skeleton = readId(arguments["skeleton_id"]);
     }
     if (skeleton == NULL_ENTITY || !scene->findComponent<Transform>(skeleton)) {
         return failResult("skeleton_id must be the entity the 2D bones are under.");
@@ -4115,7 +4217,7 @@ ActionResult EditorActionExecutor::setSceneProperty(const Json& arguments) {
         }
         cmd = new ScenePropertyCmd<bool>(project, sceneId, property, arguments["bool_value"].get<bool>());
     } else if (property == "global_illumination_intensity" || property == "sky_lighting_intensity" || property == "ambient_light_2d_intensity" ||
-               property == "gtao_radius" || property == "mesh_lod_threshold" ||
+               property == "gtao_radius" || property == "mesh_lod_threshold" || property == "fixed_resolution_scale" ||
                property == "gtao_intensity" || property == "gtao_thin_occluders" ||
                property == "ssr_max_distance" || property == "ssr_thickness" ||
                property == "ssr_intensity" || property == "ssr_blur" ||
@@ -4213,7 +4315,7 @@ ActionResult EditorActionExecutor::controlPlayMode(const Json& arguments) {
 
 ActionResult EditorActionExecutor::addChildScene(const Json& arguments) {
     uint32_t sceneId = resolveSceneId(project, arguments);
-    const uint32_t childSceneId = static_cast<uint32_t>(arguments.value("child_scene_id", 0));
+    const uint32_t childSceneId = readId(arguments["child_scene_id"]);
     if (!project->getScene(sceneId) || !project->getScene(childSceneId)) return failResult("Parent or child scene not found.");
     if (!project->getScene(sceneId)->scene) return failResult(kClosedParentScene);
     if (sceneId == childSceneId) return failResult("A scene cannot be its own child.");
@@ -4234,7 +4336,7 @@ ActionResult EditorActionExecutor::addChildScene(const Json& arguments) {
 
 ActionResult EditorActionExecutor::removeChildScene(const Json& arguments) {
     uint32_t sceneId = resolveSceneId(project, arguments);
-    const uint32_t childSceneId = static_cast<uint32_t>(arguments.value("child_scene_id", 0));
+    const uint32_t childSceneId = readId(arguments["child_scene_id"]);
     if (!project->getScene(sceneId)) return failResult("Scene not found.");
     if (!project->getScene(sceneId)->scene) return failResult(kClosedParentScene);
     if (!project->hasChildScene(sceneId, childSceneId)) return failResult("Child scene is not attached to this scene.");
@@ -4245,7 +4347,7 @@ ActionResult EditorActionExecutor::removeChildScene(const Json& arguments) {
 
 ActionResult EditorActionExecutor::setChildSceneStartActive(const Json& arguments) {
     uint32_t sceneId = resolveSceneId(project, arguments);
-    const uint32_t childSceneId = static_cast<uint32_t>(arguments.value("child_scene_id", 0));
+    const uint32_t childSceneId = readId(arguments["child_scene_id"]);
     if (!project->getScene(sceneId)) return failResult("Scene not found.");
     if (!project->getScene(sceneId)->scene) return failResult(kClosedParentScene);
     if (!project->hasChildScene(sceneId, childSceneId)) return failResult("Child scene is not attached to this scene.");
@@ -4256,7 +4358,7 @@ ActionResult EditorActionExecutor::setChildSceneStartActive(const Json& argument
 }
 
 ActionResult EditorActionExecutor::loadChildSceneInline(const Json& arguments) {
-    const uint32_t childSceneId = static_cast<uint32_t>(arguments.value("child_scene_id", 0));
+    const uint32_t childSceneId = readId(arguments["child_scene_id"]);
     const SceneProject* childScene = project->getScene(childSceneId);
     if (!childScene) return failResult("Child scene not found.");
 
@@ -4542,7 +4644,8 @@ ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
     if (entity == NULL_ENTITY) return failResult("Entity not found.");
     const SpriteComponent* sprite = sceneProject->scene->findComponent<SpriteComponent>(entity);
     MeshComponent* mesh = sceneProject->scene->findComponent<MeshComponent>(entity);
-    if (!sprite || !mesh || mesh->numSubmeshes == 0) return failResult("Entity is not a sprite.");
+    const bool isSprite = sprite && mesh && mesh->numSubmeshes > 0;
+    if (!isSprite && !sceneProject->scene->findComponent<ImageComponent>(entity)) return failResult("Entity is neither a sprite nor a UI image.");
 
     std::string error;
     fs::path rel;
@@ -4555,7 +4658,7 @@ ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
 
     // each name once, after the ones the sprite has
     std::set<std::string> names;
-    for (unsigned int i = 0; i < sprite->numFramesRect; i++) {
+    for (unsigned int i = 0; isSprite && i < sprite->numFramesRect; i++) {
         names.insert(sprite->framesRect[i].name);
     }
     std::vector<const SheetFrame*> frames;
@@ -4573,6 +4676,41 @@ ActionResult EditorActionExecutor::addSpriteSheetFrames(const Json& arguments) {
     }
 
     const std::string imagePath = SpriteSheet::getImagePath(sheetPath);
+    const std::string state = lower(optionalString(arguments, "button_state"));
+    if (isSprite && !state.empty()) return failResult("button_state is of a button, not of a sprite.");
+    if (!isSprite) {
+        if (frames.empty()) return failResult("The sheet has no frames.");
+        if (!state.empty()) {
+            const std::vector<ProjectUtils::UIFrame> stateFrames = ProjectUtils::getUIFrames(sceneProject->scene, entity);
+            const auto found = std::find_if(stateFrames.begin(), stateFrames.end(), [&](const auto& frame) { return lower(frame.property) == "frame" + state; });
+            if (found == stateFrames.end()) return failResult("button_state is hovered, pressed or disabled, of a button.");
+            auto* stateCmd = new MultiPropertyCmd();
+            if (found->sheetPath != sheetPath) {
+                stateCmd->addPropertyCmd<Texture>(project, sceneId, entity, found->component,
+                    "texture" + found->property.substr(std::string("frame").size()), ProjectUtils::edgeClampedTexture(imagePath));
+            }
+            ProjectUtils::addUIFrameCmds(project, sceneId, entity, found->component, found->property, frames[0], stateCmd);
+            editor::Command::seal(stateCmd);
+            CommandHandle::get(sceneId)->addCommand(stateCmd);
+            return okResult("The button shows " + frames[0]->name + " while " + state + ".", Json{{"width", frames[0]->width}, {"height", frames[0]->height}});
+        }
+        const auto [component, propertyName] = ProjectUtils::getShownTexture(sceneProject->scene, entity);
+        auto* imageCmd = new MultiPropertyCmd();
+        ProjectUtils::addTextureCmds(project, sceneId, entity, component, propertyName, ProjectUtils::edgeClampedTexture(imagePath), imageCmd);
+        ProjectUtils::addUIFrameCmds(project, sceneId, entity, ComponentType::ImageComponent, "frame", frames[0], imageCmd);
+        // its animations count the ones it has
+        const std::vector<SpriteFrameData>& held = sceneProject->scene->getComponent<ImageComponent>(entity).frames;
+        const bool sameSheet = ProjectUtils::getShownSheet(sceneProject->scene, entity) == sheetPath;
+        if (frames.size() > 1 || !held.empty()) {
+            imageCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneId, entity, ComponentType::ImageComponent, "frames",
+                packed->getSpriteFrames(sameSheet ? held : std::vector<SpriteFrameData>()));
+        }
+        editor::Command::seal(imageCmd);
+        CommandHandle::get(sceneId)->addCommand(imageCmd);
+        Json list = Json::array();
+        for (const SpriteFrameData& frame : sceneProject->scene->getComponent<ImageComponent>(entity).frames) list.push_back(frame.name);
+        return okResult("The image shows " + frames[0]->name + ".", Json{{"width", frames[0]->width}, {"height", frames[0]->height}, {"frames", list}});
+    }
     const std::string textureProperty = "submeshes[0].material.baseColorTexture";
     const bool newTexture = mesh->submeshes[0].material.baseColorTexture.getPath() != imagePath;
     if (frames.empty() && !newTexture) {
@@ -4844,7 +4982,10 @@ ActionResult EditorActionExecutor::setTerrainFoliageLayer(const Json& arguments)
             {"max_height", &TerrainFoliageLayer::maxHeight},
             {"draw_distance", &TerrainFoliageLayer::drawDistance},
             {"min_draw_distance", &TerrainFoliageLayer::minDrawDistance},
-            {"wind_sway", &TerrainFoliageLayer::windSway}
+            {"lod_bias", &TerrainFoliageLayer::lodBias},
+            {"wind_sway", &TerrainFoliageLayer::windSway},
+            {"collision_radius", &TerrainFoliageLayer::collisionRadius},
+            {"collision_height", &TerrainFoliageLayer::collisionHeight}
         };
         for (const FloatField& entry : floatFields) {
             if (!arguments.contains(entry.arg)) continue;
@@ -4868,7 +5009,21 @@ ActionResult EditorActionExecutor::setTerrainFoliageLayer(const Json& arguments)
             if (!fileError.empty()) return failResult("shader_path " + fileError);
             layer.shader = shader;
         }
+        if (arguments.contains("shader_values")) {
+            if (!arguments["shader_values"].is_object()) return failResult("shader_values must be an object.");
+            for (const auto& [name, value] : arguments["shader_values"].items()) {
+                Vector4 parsed;
+                if (value.is_null()) {
+                    ShaderUniforms::remove(layer.shaderUniforms, name);
+                } else if (parseShaderUniformValue(Json{{shaderValueField(value), value}}, parsed, error)) {
+                    ShaderUniforms::set(layer.shaderUniforms, name, parsed);
+                } else {
+                    return failResult("The shader value " + name + " must be a number or a vector {x, y, z, w}.");
+                }
+            }
+        }
         if (layer.minScale > layer.maxScale) return failResult("min_scale must not exceed max_scale.");
+        if (arguments.contains("lod_bias") && layer.lodBias <= 0.0f) return failResult("lod_bias must be greater than zero.");
         message = "Set terrain foliage layer " + std::to_string(index) + " through the command history.";
     }
 
@@ -5879,7 +6034,8 @@ ActionResult EditorActionExecutor::exportProject(const Json& arguments, const st
     // Stored references are relative to these roots, so they are not overridable
     config.assetsDir = project->getAssetsPath();
     config.luaDir = project->getLuaPath();
-    config.startSceneId = static_cast<uint32_t>(arguments.value("start_scene_id", static_cast<int>(project->getStartSceneId())));
+    config.startSceneId = arguments.contains("start_scene_id") ? readId(arguments["start_scene_id"]) : project->getStartSceneId();
+    if (arguments.contains("start_scene_id") && !project->getScene(config.startSceneId)) return failResult("Start scene not found.");
     config.packNativeResources = project->shouldPackNativeResources();
     config.overwriteTarget = arguments.value("overwrite", false);
     // the overrides saved with the project, as the Export window applies them
@@ -7104,7 +7260,10 @@ private:
                 const bool digits = std::all_of(chosen.begin(), chosen.end(), [](unsigned char c) { return std::isdigit(c); });
                 node->settings[name] = digits ? GraphValue((float)std::atoi(chosen.c_str())) : GraphValue(chosen);
             } else {
+                const NamedPins before = {inputs, outputs, node->inputs, graph.links};
                 node->settings[name] = value;
+                if (GraphNodes::namesPins(name))
+                    GraphNodes::followPins(graph, *node, before);
             }
             return true;
         }
@@ -7368,8 +7527,11 @@ Json compiledGraphJson(Project* project, const GraphDocument& graph, const std::
         compiled = ShaderGraphCompiler::compile(graph, key, graphReader(project));
         return shaderGraphJson(graph, compiled);
     }
-    compiled = ProjectUtils::compileLogicGraph(project, graph, fs::path(key).filename().string());
-    Json data = graphJson(graph, compiled);
+    compiled = ProjectUtils::compileLogicGraph(project, graph, key);
+    Json data = graphJson(graph, compiled, [&](const GraphNode& node, std::vector<NodePin>& inputs, std::vector<NodePin>& outputs) {
+        // On Call and Call Method have those of the method they name
+        return node.settings.count("method") && GraphNodes::getPins(graph, node, inputs, outputs);
+    });
     // what it is written as, and whether that is its own choice
     data["language"] = LogicGraphCompiler::getLanguageName(ProjectUtils::getLogicLanguage(project, graph));
     data["own_language"] = !graph.language.empty();
@@ -8108,6 +8270,11 @@ ActionResult EditorActionExecutor::readOutputLog(const Json& arguments) {
     return okResult("Recent editor output log.", Json{{"log", log}});
 }
 
+ActionResult EditorActionExecutor::clearOutputLog() {
+    Out::clearLog();
+    return okResult("Cleared the output log.");
+}
+
 ActionResult EditorActionExecutor::setMainCamera(const Json& arguments) {
     uint32_t sceneId = resolveSceneId(project, arguments);
     SceneProject* sceneProject = project->getScene(sceneId);
@@ -8148,6 +8315,10 @@ ActionResult EditorActionExecutor::openScene(const Json& arguments) {
     }
 
     const bool closePrevious = arguments.value("close_previous", false);
+    // openScene would ask about them in a dialog
+    if (closePrevious && project->hasSceneUnsavedChanges(project->getSelectedSceneId())) {
+        return failResult("The selected scene has unsaved changes. Save it with save_scene, or open without close_previous and lose them with close_scene and discard_changes.");
+    }
     project->openScene(rel, closePrevious);
     // a focused scene window would select its own scene back
     getEditorHost().requestScenePlayFocus(project->getSelectedSceneId());
@@ -8166,6 +8337,32 @@ ActionResult EditorActionExecutor::selectScene(const Json& arguments) {
     // a focused scene window would select its own scene back
     getEditorHost().requestScenePlayFocus(sceneId);
     return okResult("Selected scene tab.", Json{{"scene_id", sceneId}, {"scene_name", sceneProject->name}});
+}
+
+ActionResult EditorActionExecutor::closeScene(const Json& arguments) {
+    uint32_t sceneId = resolveSceneId(project, arguments);
+    SceneProject* sceneProject = project->getScene(sceneId);
+    if (!sceneProject || !sceneProject->opened) return failResult("Scene is not open.");
+    if (project->isAnyScenePlaying()) {
+        return failResult(busyError(project, "closing a scene"));
+    }
+    const bool discard = arguments.value("discard_changes", false);
+    if (!discard && project->hasSceneUnsavedChanges(sceneId)) {
+        return failResult("The scene has unsaved changes. Save it with save_scene, or lose them with discard_changes.");
+    }
+    if (project->getSelectedSceneId() == sceneId) {
+        const auto& scenes = project->getScenes();
+        const auto other = std::find_if(scenes.begin(), scenes.end(), [&](const SceneProject& scene) { return scene.opened && scene.id != sceneId; });
+        if (other == scenes.end()) return failResult("Cannot close the last open scene. Open another first.");
+        project->setSelectedSceneId(other->id);
+        // a focused scene window would select its own scene back
+        getEditorHost().requestScenePlayFocus(other->id);
+    }
+
+    const std::string sceneName = sceneProject->name;
+    if (discard) project->discardInlineEdits(sceneId);
+    project->closeScene(sceneId);
+    return okResult("Closed scene " + sceneName + ".", Json{{"scene_id", sceneId}, {"selected_scene_id", project->getSelectedSceneId()}});
 }
 
 ActionResult EditorActionExecutor::regenerateMeshGeometry(const Json& arguments) {
@@ -8276,9 +8473,9 @@ ActionResult EditorActionExecutor::saveProject(const Json& arguments) {
 ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
     // Checked before anything changes, a rejected request keeps the project as it was
     if (arguments.contains("loading_scene_id")) {
-        const uint32_t loadingSceneId = arguments["loading_scene_id"].get<uint32_t>();
-        if (loadingSceneId != NULL_PROJECT_SCENE && !project->getScene(loadingSceneId)) {
-            return failResult("loading_scene_id " + std::to_string(loadingSceneId) + " is not a scene of this project.");
+        const Json& loadingSceneId = arguments["loading_scene_id"];
+        if (loadingSceneId != 0 && !project->getScene(readId(loadingSceneId))) {
+            return failResult("loading_scene_id " + loadingSceneId.dump() + " is not a scene of this project.");
         }
     }
     const bool hasScaling = arguments.contains("scaling_mode") && arguments["scaling_mode"].is_string();
@@ -8295,6 +8492,60 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         return failResult("Unknown texture_strategy: " + strategy + ". Use none or resize.");
     }
 
+    std::map<std::string, std::vector<std::string>> inputActions;
+    if (arguments.contains("input_actions")) {
+        const std::vector<std::string> names = Input::getInputNames();
+        for (const Json& action : arguments["input_actions"]) {
+            std::vector<std::string>& inputs = inputActions[action["name"].get<std::string>()];
+            inputs = action["inputs"].get<std::vector<std::string>>();
+            for (const std::string& input : inputs) {
+                if (std::find(names.begin(), names.end(), input.substr(input.rfind('-', 0) == 0 ? 1 : 0)) == names.end()) {
+                    return failResult("Unknown input: " + input + ". Use the names of Input's constants, as KEY_SPACE or GAMEPAD_BUTTON_A.");
+                }
+            }
+        }
+    }
+
+    WebProjectSettings& web = project->getWebProjectSettings();
+    IOSProjectSettings& ios = project->getIOSProjectSettings();
+    AndroidProjectSettings& android = project->getAndroidProjectSettings();
+    SplashSettings& splash = project->getLoadingSettings().splash;
+    fs::path windowIcon = project->getWindowIcon();
+    const std::vector<std::pair<const char*, fs::path*>> images = {
+        {"window_icon", &windowIcon}, {"web_favicon", &web.favicon}, {"macos_icon", &project->getMacOSProjectSettings().icon},
+        {"ios_icon", &ios.icon}, {"android_icon", &android.launcherIcon}, {"android_icon_foreground", &android.adaptiveIconForeground},
+        {"android_icon_background", &android.adaptiveIconBackground}, {"splash_logo", &splash.logo}};
+    std::vector<std::pair<fs::path*, fs::path>> newImages;
+    for (const auto& [name, setting] : images) {
+        if (!arguments.contains(name)) continue;
+        fs::path& path = newImages.emplace_back(setting, fs::path()).second;
+        if (arguments[name] == "") continue;
+        std::string error;
+        if (!safeRelativePath(project, arguments, name, path, error, true)) return failResult(error);
+        // only the splash rasterizes a svg
+        const bool image = setting == &splash.logo ? Util::isImageFile(path.string()) : SpriteSheet::isSourceImage(path);
+        if (!image) return failResult(std::string(name) + " must be an image" + (setting == &splash.logo ? "." : ", and not a svg."));
+    }
+
+    const auto findOrientation = [&](const char* name, const std::vector<std::string>& names) -> size_t {
+        if (!arguments.contains(name)) return 0;
+        const std::string wanted = lower(optionalString(arguments, name));
+        return std::find_if(names.begin(), names.end(), [&](const std::string& other) { return lower(other) == wanted; }) - names.begin();
+    };
+    const size_t iosOrientation = findOrientation("ios_orientation", iosOrientations);
+    const size_t androidOrientation = findOrientation("android_orientation", androidOrientations);
+    if (iosOrientation == iosOrientations.size()) return failResult("Unknown ios_orientation. Use any, portrait or landscape.");
+    if (androidOrientation == androidOrientations.size()) {
+        return failResult("Unknown android_orientation. Use unspecified, portrait, landscape, sensorPortrait, sensorLandscape or fullSensor.");
+    }
+    Vector3 splashBackground = splash.background;
+    if (arguments.contains("splash_background") && !parseVector3(arguments["splash_background"], splashBackground)) {
+        return failResult("splash_background must be a color {x, y, z}.");
+    }
+    if (std::min({splashBackground.x, splashBackground.y, splashBackground.z}) < 0 || std::max({splashBackground.x, splashBackground.y, splashBackground.z}) > 1) {
+        return failResult("splash_background goes from 0 to 1.");
+    }
+
     if (hasScaling) project->setScalingMode(scaling);
     if (hasStrategy) project->setTextureStrategy(textureStrategy);
     if (arguments.contains("vulkan_upload_budget_mib")) project->setVulkanUploadBudgetMiB(arguments["vulkan_upload_budget_mib"].get<int>());
@@ -8306,6 +8557,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         }
         project->setTextStyles(textStyles);
     }
+    if (arguments.contains("input_actions")) project->setInputActions(inputActions);
     if (arguments.contains("canvas_width") || arguments.contains("canvas_height")) {
         project->setCanvasSize(arguments.value("canvas_width", project->getCanvasWidth()),
                                arguments.value("canvas_height", project->getCanvasHeight()));
@@ -8317,12 +8569,24 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
     if (arguments.contains("vsync")) project->setVSyncEnabled(arguments["vsync"].get<bool>());
 
     LoadingSettings& loading = project->getLoadingSettings();
-    if (arguments.contains("loading_scene_id")) loading.sceneId = arguments["loading_scene_id"].get<uint32_t>();
+    if (arguments.contains("loading_scene_id")) loading.sceneId = readId(arguments["loading_scene_id"]);
     if (arguments.contains("loading_delay")) loading.delay = arguments["loading_delay"].get<float>();
     if (arguments.contains("loading_timeout")) loading.timeout = arguments["loading_timeout"].get<float>();
     if (arguments.contains("async_loading")) loading.asyncLoading = arguments["async_loading"].get<bool>();
 
-    WebProjectSettings& web = project->getWebProjectSettings();
+    for (const auto& [setting, path] : newImages) *setting = path;
+    project->setWindowIcon(windowIcon);
+    if (arguments.contains("ios_orientation")) ios.orientation = static_cast<IOSOrientation>(iosOrientation);
+    if (arguments.contains("android_orientation")) android.orientation = static_cast<AndroidOrientation>(androidOrientation);
+    if (arguments.contains("compress_images")) project->setCompressImages(arguments["compress_images"].get<bool>());
+    if (arguments.contains("image_quality")) project->setImageQuality(arguments["image_quality"].get<int>());
+    if (arguments.contains("physics_2d")) project->setPhysics2DEnabled(arguments["physics_2d"].get<bool>());
+    if (arguments.contains("physics_3d")) project->setPhysics3DEnabled(arguments["physics_3d"].get<bool>());
+
+    splash.background = splashBackground;
+    if (arguments.contains("splash_enabled")) splash.enabled = arguments["splash_enabled"].get<bool>();
+    if (arguments.contains("splash_duration")) splash.duration = arguments["splash_duration"].get<float>();
+
     if (arguments.contains("web_resize_canvas")) web.resizeCanvasToWindow = arguments["web_resize_canvas"].get<bool>();
     if (arguments.contains("web_hide_emscripten_ui")) web.hideEmscriptenUI = arguments["web_hide_emscripten_ui"].get<bool>();
     if (arguments.contains("web_max_pixel_ratio")) web.maxPixelRatio = arguments["web_max_pixel_ratio"].get<float>();
@@ -8334,17 +8598,8 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
         return failResult("Failed to save the project settings.");
     }
 
-    return okResult(strategy == "fit" ? "Changed project settings. texture_strategy fit is deprecated and was set as resize." : "Changed project settings.", Json{
-        {"canvas", {{"width", project->getCanvasWidth()}, {"height", project->getCanvasHeight()}}},
-        {"scaling_mode", Stream::scalingModeToString(project->getScalingMode())},
-        {"texture_strategy", Stream::textureStrategyToString(project->getTextureStrategy())},
-        {"vulkan_upload_budget_mib", project->getVulkanUploadBudgetMiB()},
-        {"max_anisotropy", project->getMaxAnisotropy()},
-        {"text_styles", project->getTextStyles()},
-        {"window", {{"width", project->getWindowWidth()}, {"height", project->getWindowHeight()}}},
-        {"vsync", project->isVSyncEnabled()},
-        {"loading", loadingSettingsJson(project->getLoadingSettings())},
-        {"web", {{"resize_canvas", web.resizeCanvasToWindow}, {"hide_emscripten_ui", web.hideEmscriptenUI}, {"max_pixel_ratio", web.maxPixelRatio}}}});
+    return okResult(strategy == "fit" ? "Changed project settings. texture_strategy fit is deprecated and was set as resize." : "Changed project settings.",
+                    projectSettingsJson(project));
 }
 
 ActionResult EditorActionExecutor::createProject(const Json& arguments) {
@@ -8683,11 +8938,7 @@ ActionResult EditorActionExecutor::setEntitiesProperties(const Json& arguments) 
     const std::unordered_set<Entity> authored(sceneProject->entities.begin(), sceneProject->entities.end());
     std::vector<Entity> entities;
     for (const Json& id : arguments["entity_ids"]) {
-        // the whole number, before it is cut to an entity's size
-        const bool fits = (id.is_number_unsigned() && id.get<uint64_t>() <= std::numeric_limits<Entity>::max())
-            || (id.is_number_integer() && !id.is_number_unsigned() && id.get<int64_t>() >= 0
-                && static_cast<uint64_t>(id.get<int64_t>()) <= std::numeric_limits<Entity>::max());
-        const Entity entity = fits ? static_cast<Entity>(id.get<uint64_t>()) : NULL_ENTITY;
+        const Entity entity = readId(id);
         if (entity == NULL_ENTITY || !authored.count(entity) || !scene->isEntityCreated(entity)) {
             return failResult("Entity not found: " + id.dump() + ". Nothing was changed.");
         }
@@ -8877,12 +9128,9 @@ ActionResult EditorActionExecutor::addAnimationAction(const Json& arguments) {
     frame.startTime = arguments.value("start_time", 0.0f);
     frame.duration = arguments.value("duration", 0.0f); // 0 = auto (the action's own duration)
     frame.track = static_cast<uint32_t>(std::max(0, arguments.value("track", 0)));
-    if (arguments.contains("action_entity_id")) {
-        frame.action = static_cast<Entity>(std::max(0, arguments.value("action_entity_id", 0)));
-    } else if (arguments.contains("action_entity_name")) {
-        Json tmp = Json::object();
-        tmp["entity_name"] = arguments["action_entity_name"];
-        frame.action = resolveEntity(sceneProject, tmp);
+    if (arguments.contains("action_entity_id") || arguments.contains("action_entity_name")) {
+        frame.action = resolveEntityByKeys(sceneProject, arguments, "action_entity_id", "action_entity_name");
+        if (frame.action == NULL_ENTITY) return failResult("Action entity not found.");
     }
 
     ActionSystem* actionSystem = sceneProject->scene->getSystem<ActionSystem>().get();

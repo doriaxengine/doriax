@@ -24,7 +24,7 @@ uniform u_fs_waterParams {
     vec4 flags;                    // x = scene lights on, y = IBL ambient available, z = planar reflection, w = eye inside the water
     vec4 refraction;               // x = distortion, y = 1 when this pass has the scene copy
     vec4 refractionRect;           // xy = view origin, zw = view size, in scene copy uv
-    vec4 caustics;                 // x = strength, y = 1 / cell size
+    vec4 caustics;                 // x = strength, y = 1 / cell size, z = 1 / foam tile size
     vec4 waves[4];                 // as in water_waves.glsl; the last of an ocean has x = foam limit, y = 1 / slope
     vec4 waveScale;                // x = longest wavelength, yz = its direction on world XZ, w = wavelengths its crests have run
     vec4 waveParams;               // x = crest steepness, y = water level
@@ -44,7 +44,7 @@ uniform u_fs_waterParams {
 uniform u_fs_lighting {
     vec4 direction_range[MAX_LIGHTS]; //direction.xyz and range.w
     vec4 color_intensity[MAX_LIGHTS]; //color.xyz and intensity.w
-    vec4 position_type[MAX_LIGHTS]; //position.xyz and type.w
+    vec4 position_type[MAX_LIGHTS]; //position.xyz (directional: where the first cascades end) and type.w
     vec4 inCone_ouCone_shadows_cascades[MAX_LIGHTS]; //innerConeCos.x, outerConeCos.y, shadowMapIndex.z, numCascades.w
     vec4 spotUp_maskAspect[MAX_LIGHTS]; //spot projection up.xyz; mask width/height in .w (0 = default circle)
     vec4 eyePos; //eyePos.xyz
@@ -52,11 +52,16 @@ uniform u_fs_lighting {
     vec4 globalIllum; //globalColor.xyz and globalIntensity.w
     vec4 envColor; //environment color.rgb (linear) and environment rotation.w (radians)
     vec4 viewportInfo; //1.0/viewportSize.xy in .xy, rendering-flipped flag in .w
-    vec4 viewportOrigin; //where the color pass starts in gl_FragCoord.xy
+    vec4 viewportOrigin; //where the color pass starts in gl_FragCoord.xy, number of lights in .z
 } lighting;
 
 uniform texture2D u_waterNormalTexture;
 uniform sampler u_waterNormal_smp;
+
+#ifdef USE_FOAM_TEXTURE
+    uniform texture2D u_waterFoamTexture;
+    uniform sampler u_waterFoam_smp;
+#endif
 
 uniform textureCube u_lambertianEnvTexture;
 uniform sampler u_lambertianEnv_smp;
@@ -107,7 +112,7 @@ uniform sampler u_waterWake_smp;
     // as in mesh.frag; shadows.glsl projects v_position here
     uniform u_fs_shadows {
         mat4 lightVPMatrix[MAX_SHADOW_ATLAS_SLOTS];
-        vec4 shadowParams[MAX_SHADOW_ATLAS_SLOTS]; // normalBias in .x, splitBlend in .y
+        vec4 shadowParams[MAX_SHADOW_ATLAS_SLOTS]; // normalBias in .x, splitBlend in .y, endFade in .z
         vec4 bias_texSize_nearFar[MAX_SHADOW_ATLAS_SLOTS];
         vec4 atlasRect[MAX_SHADOW_ATLAS_SLOTS];
         vec4 pointBias_texSize_nearFar[MAX_POINT_SHADOW_ATLAS_SLOTS];
@@ -125,7 +130,7 @@ uniform sampler u_waterWake_smp;
 
 const float M_PI = 3.141592653589793;
 const float WATER_F0 = 0.02;
-const float FOAM_CELLS = 3.0; // per meter
+const float FOAM_CELLS = 3.0; // per tile
 const float CREST_REPEAT = 468.0; // wavelengths before the whitecaps repeat, as in RenderSystem
 
 float clampedDot(vec3 x, vec3 y){
@@ -200,12 +205,17 @@ float cellEdge(vec2 p, float phase, float drift){
     return sqrt(second) - sqrt(nearest);
 }
 
-// density the foam needs to stay, lowest on the cell edges
-float foamPattern(vec2 p, float time){
+// density the foam needs to stay, lowest on the cell edges or where the texture is white
+float foamPattern(vec2 p, vec4 slopes, float time){
     p += 0.3 * vec2(valueNoise(p * 0.7 + time * 0.11), valueNoise(p * 0.7 - time * 0.09 + 5.3));
-    float inside = clamp(cellEdge(p, time * 0.5, 0.38) * 1.6, 0.0, 1.0);
-    float flecks = valueNoise(p * 3.7 + vec2(time * 0.21, -time * 0.13));
-    return clamp(0.12 + 0.62 * inside + 0.3 * flecks, 0.0, 1.0);
+    #ifdef USE_FOAM_TEXTURE
+        vec4 texel = textureGrad(sampler2D(u_waterFoamTexture, u_waterFoam_smp), p / FOAM_CELLS, slopes.xy, slopes.zw);
+        return 1.0 - texel.r * texel.a;
+    #else
+        float inside = clamp(cellEdge(p, time * 0.5, 0.38) * 1.6, 0.0, 1.0);
+        float flecks = valueNoise(p * 3.7 + vec2(time * 0.21, -time * 0.13));
+        return clamp(0.12 + 0.62 * inside + 0.3 * flecks, 0.0, 1.0);
+    #endif
 }
 
 // share of a noise kept, its cells under a pixel would flicker
@@ -255,11 +265,14 @@ float getWhitecaps(vec2 p, float crest, float amount, float footprint, float tim
     return max(spill, 0.5 * smoothstep(level - 0.07, level + 0.07, behind)) * 0.65;
 }
 
-// x = density the foam needs to stay, y = edge width
-vec2 getFoamCells(vec2 p, float footprint, float time){
+// x = density the foam needs to stay, y = edge width; slopes = derivatives of the tiles
+vec2 getFoamCells(vec2 tiles, vec4 slopes, float footprint, float time){
     // cells under a pixel blend into an even cover
-    float detail = noiseDetail(footprint * FOAM_CELLS);
-    float pattern = mix(0.55, foamPattern(p * FOAM_CELLS, time), detail);
+    float detail = noiseDetail(footprint * water.caustics.z * FOAM_CELLS);
+    float pattern = foamPattern(tiles * FOAM_CELLS, slopes, time);
+    #ifndef USE_FOAM_TEXTURE
+        pattern = mix(0.55, pattern, detail);
+    #endif
     return vec2(pattern, 0.16 + 0.2 * (1.0 - detail));
 }
 
@@ -503,7 +516,7 @@ float getShadowVisibility(Light light, vec3 pointToLight){
     if (light.type == LightType_Directional){
         // cascades are fitted to the main camera
         float viewDepth = dot(lighting.cameraDir.xyz, lighting.eyePos.xyz - v_position);
-        return 1.0 - shadowCascadedCalculationPCF(light.shadowMapIndex, light.numShadowCascades, viewDepth, NdotL);
+        return 1.0 - shadowCascadedCalculationPCF(light.shadowMapIndex, light.numShadowCascades, light.position, viewDepth, NdotL);
     }
     return 1.0 - shadowCubeCalculationPCF(light.shadowMapIndex, -pointToLight, NdotL);
 }
@@ -615,6 +628,7 @@ void main(){
         // first, or the surf would need more registers than some GPUs have
         float visibility[MAX_LIGHTS];
         for (int i = 0; i < MAX_LIGHTS; ++i){
+            if (i >= int(lighting.viewportOrigin.z)) break;
             Light light = getSceneLight(i);
             visibility[i] = 1.0;
             if (water.flags.x > 0.5 && light.intensity > 0.0){
@@ -749,6 +763,7 @@ void main(){
 
     if (water.flags.x > 0.5){
         for (int i = 0; i < MAX_LIGHTS; ++i){
+            if (i >= int(lighting.viewportOrigin.z)) break;
             Light light = getSceneLight(i);
 
             if (light.intensity <= 0.0){
@@ -860,10 +875,12 @@ void main(){
         crestCover *= calm;
         density = max(density, look.foam);
     #endif
+    vec2 foamTiles = carried * water.caustics.z;
+    vec4 foamSlopes = vec4(dFdx(foamTiles), dFdy(foamTiles)); // not inside the branch
     float foam = 0.0;
     vec3 foamLight = bodyLight;
     if (max(max(density, shoreDensity), max(whitecaps, crestCover)) > 0.001){
-        vec2 cells = getFoamCells(carried, footprint, water.eyePos.w);
+        vec2 cells = getFoamCells(foamTiles, foamSlopes, footprint, water.eyePos.w);
         foam = max(getFoam(density, cells), shoreCover * getFoam(shoreDensity, cells));
         // 0.65 is a full streak
         foam = max(foam, crestDetail * getFoam(whitecaps, cells) + crestCover * getFoam(0.65, cells));

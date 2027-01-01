@@ -177,7 +177,8 @@ namespace {
         return instmesh.cullNearDistance;
     }
 
-    // shadow-map texels of error a caster may lose, well inside the PCF blur
+    // shadow-map texels of error a caster may lose for each pixel of the scene's threshold,
+    // well inside the PCF blur at the default
     const float SHADOW_LOD_TEXELS = 2.0f;
 
     // an instanced mesh with culling off keeps its whole batch, bounds or not
@@ -744,14 +745,6 @@ void RenderSystem::destroy(){
         destroyMirrorCamera(mirrorCameras.begin()->first);
     }
 
-    // cannot destroy static textures because it affects other scenes
-    //emptyWhite.destroyTexture();
-    //emptyBlack.destroyTexture();
-    //emptyCubeBlack.destroyTexture();
-    //emptyNormal.destroyTexture();
-
-    emptyTexturesCreated = false;
-
     destroyFroxels();
     instanceComputes.clear();
     skinCaches.clear();
@@ -978,6 +971,18 @@ void RenderSystem::createEmptyTextures(){
     }
 }
 
+// every scene uses them, so they go with the view
+void RenderSystem::destroyEmptyTextures(){
+    for (TextureRender* texture : {&emptyWhite, &emptyArrayWhite, &emptyBlack, &emptyCubeBlack, &emptyCubeWhite, &emptyNormal, &emptyShadowDepth}){
+        texture->destroyTexture();
+    }
+    for (TextureRender& sampler : shaderSamplers){
+        sampler.destroyTexture();
+    }
+
+    emptyTexturesCreated = false;
+}
+
 // a light without a range reaches everything
 bool RenderSystem::isLightInView(size_t index, const CameraComponent& camera){
     auto lights = scene->getComponentArray<LightComponent>();
@@ -1114,7 +1119,13 @@ void RenderSystem::setLightSlot(int slot, size_t index){
     auto lights = scene->getComponentArray<LightComponent>();
     const LightComponent& light = lights->getComponentFromIndex(index);
     Transform* transform = scene->findComponent<Transform>(lights->getEntity(index));
-    const Vector3 worldPosition = transform ? transform->worldPosition : Vector3::ZERO;
+    Vector3 position = transform ? transform->worldPosition : Vector3::ZERO;
+    // no position, so where its first cascades end
+    if (light.type == LightType::DIRECTIONAL){
+        const int last = (int)getShadowCascades(light) - 1;
+        for (int c = 0; c < 3; c++)
+            position[c] = light.cameras[std::min(c, last)].nearFar.y;
+    }
 
     int type = 0;
     if (light.type == LightType::POINT)
@@ -1124,7 +1135,7 @@ void RenderSystem::setLightSlot(int slot, size_t index){
 
     fs_lighting.direction_range[slot] = Vector4(light.worldDirection.x, light.worldDirection.y, light.worldDirection.z, light.range);
     fs_lighting.color_intensity[slot] = Vector4(light.color.x, light.color.y, light.color.z, light.intensity);
-    fs_lighting.position_type[slot] = Vector4(worldPosition.x, worldPosition.y, worldPosition.z, (float)type);
+    fs_lighting.position_type[slot] = Vector4(position.x, position.y, position.z, (float)type);
     fs_lighting.inCon_ouCon_shadows_cascades[slot] = Vector4(light.innerConeCos, light.outerConeCos, light.shadowMapIndex, getShadowCascades(light));
     fs_lighting.spotUp_maskAspect[slot] = Vector4(
         light.worldUp.x,
@@ -1171,7 +1182,11 @@ void RenderSystem::checkLightsAndShadow(){
 unsigned int RenderSystem::getShadowCascades(const LightComponent& light) const{
     // an orthographic camera has one cascade
     const CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera());
-    return (!camera || camera->type == CameraType::CAMERA_PERSPECTIVE) ? light.numShadowCascades : 1;
+    if (camera && camera->type != CameraType::CAMERA_PERSPECTIVE)
+        return 1;
+
+    static_assert(MAX_SHADOWCASCADES >= 1 && MAX_SHADOWCASCADES <= 6, "A light has a camera for up to 6 cascades");
+    return std::clamp(light.numShadowCascades, 1u, (unsigned int)MAX_SHADOWCASCADES);
 }
 
 bool RenderSystem::loadLights(int numLights){
@@ -1524,7 +1539,11 @@ void RenderSystem::processLights(int numLights, CameraComponent& camera, Transfo
                         float projScale = std::max(std::abs(light.cameras[c].lightProjectionMatrix[0][0]),
                                                    std::abs(light.cameras[c].lightProjectionMatrix[1][1]));
                         float texelSizeWorld = (projScale > 0.0f) ? 2.0f / (projScale * (float)shadowAtlasSlotResolution) : 0.0f;
-                        fs_shadows.shadowParams[light.shadowMapIndex+c] = Vector4(light.shadowNormalBias * texelSizeWorld, light.cameras[c].splitBlend, 0.0, 0.0);
+                        // the last cascade fades out, unless the view ends with it
+                        float endFade = 0.0f;
+                        if (light.type == LightType::DIRECTIONAL && c + 1 == (int)numMaps && light.shadowCameraNearFar.y < getCameraNearFar(camera).y)
+                            endFade = std::min(0.1f * light.cameras[c].nearFar.y, light.cameras[c].nearFar.y - light.cameras[c].nearFar.x);
+                        fs_shadows.shadowParams[light.shadowMapIndex+c] = Vector4(light.shadowNormalBias * texelSizeWorld, light.cameras[c].splitBlend, endFade, 0.0);
 
                         fs_shadows.bias_texSize_nearFar[light.shadowMapIndex+c] = Vector4(
                             light.shadowBias,
@@ -1570,6 +1589,7 @@ void RenderSystem::processLights(int numLights, CameraComponent& camera, Transfo
     }
 
     // Setting intensity of other lights to zero
+    fs_lighting.viewportOrigin.z = (float)numLights;
     for (int i = numLights; i < MAX_LIGHTS; i++){
         fs_lighting.color_intensity[i].w = 0.0;
         fs_lighting.spotUp_maskAspect[i].w = 0.0;
@@ -5259,7 +5279,7 @@ unsigned int RenderSystem::selectMeshLod(const MeshComponent& mesh, const LodVie
 RenderSystem::LodView RenderSystem::shadowLodView(const LightComponent& light, int cameraIndex, int slot) const{
     LodView view;
     view.enabled = scene->isMeshLodEnabled();
-    view.threshold = SHADOW_LOD_TEXELS;
+    view.threshold = SHADOW_LOD_TEXELS * scene->getMeshLodThreshold();
 
     const Matrix4& projection = light.cameras[cameraIndex].lightProjectionMatrix;
     float texel = 2.0f / (std::abs(projection[1][1]) * std::max(getShadowAtlasSlotRect(slot).getHeight(), 1.0f));
@@ -6371,9 +6391,13 @@ void RenderSystem::applySpriteBatchUniforms(ObjectRender& render, MeshComponent&
         render.applyUniformBlock(submesh.slotVSSprite, sizeof(float) * 4, &fullRect);
     }
 
-    float materialParams[8];
-    std::memcpy(materialParams, &submesh.material, sizeof(materialParams));
-    std::fill(materialParams, materialParams + 4, 1.0f);
+    float materialParams[8] = {
+        1.0f, 1.0f, 1.0f, 1.0f,
+        submesh.material.metallicFactor,
+        submesh.material.roughnessFactor,
+        submesh.material.alphaCutoff,
+        0.0f
+    };
     const bool alphaMask = submesh.shaderProperties & (1u << 24);
     applyMaterialParameters(render, submesh, materialParams, sizeof(float) * (alphaMask ? 8 : 4), effectView, passResolution);
     ShaderParameterBlock& paramsVS = submesh.paramsVS;
@@ -10064,10 +10088,15 @@ namespace {
             return crest;
         };
 
-        for (size_t s = 1; s < exclusion.wakeHistory.size(); s++){
+        const Vector2 center(exclusion.wakeLastPosition.x, exclusion.wakeLastPosition.z);
+        const bool churning = crossing && speed > 0.05f;
+        // ends the track, so waves grow with the hull instead of a sample at a time
+        const WaterWakeSample bow = {center + direction * halfLength, direction, speed, exclusion.wakeTime, waterEntity};
+        const size_t samples = exclusion.wakeHistory.size();
+        for (size_t s = 1; s < samples + (churning ? 1 : 0); s++){
             const WaterWakeSample& a = exclusion.wakeHistory[s - 1];
-            const WaterWakeSample& b = exclusion.wakeHistory[s];
-            if (a.water != waterEntity || b.water != waterEntity || (b.position - a.position).length() > std::max(3.0f, halfLength))
+            const WaterWakeSample& b = (s < samples) ? exclusion.wakeHistory[s] : bow;
+            if (a.last || a.water != waterEntity || b.water != waterEntity || (b.position - a.position).length() > std::max(3.0f, halfLength))
                 continue;
 
             const Crest crestA = getCrest(a);
@@ -10105,11 +10134,10 @@ namespace {
             }
         }
 
-        if (!crossing || speed <= 0.05f)
+        if (!churning)
             return;
 
         const float ratio = speed / hullSpeed;
-        const Vector2 center(exclusion.wakeLastPosition.x, exclusion.wakeLastPosition.z);
         const Vector2 across(-direction.y, direction.x);
         const Vector2 stern = center - direction * halfLength;
         const Vector2 from = (exclusion.wakeSternValid && (stern - exclusion.wakeLastStern).length() < 3.0f) ? exclusion.wakeLastStern : stern;
@@ -10542,7 +10570,7 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
     const bool receiveShadows = hasLights && hasShadows && water.receiveShadows;
     water.colorShaderType = froxelReady && hasFog ? ShaderType::VOLUME_WATER : ShaderType::WATER;
     water.shaderProperties = ShaderPool::getWaterProperties(hasFog, water.depthEffects, water.planarReflection, receiveShadows, water.refraction,
-        water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f);
+        water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f, !water.foamTexture.empty());
     const std::string& waterShaderSrc = water.shader.empty() ? scene->getDefaultCustomShader(ShaderType::WATER) : water.shader;
     water.customShaderId = ShaderPool::registerCustomShader(waterShaderSrc);
     water.shaderRender = ShaderPool::get(water.colorShaderType, water.shaderProperties, water.customShaderId);
@@ -10567,6 +10595,12 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
     if (!normalRender || !normalRender->isCreated())
         return false;
     render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERNORMAL), ShaderStageType::FRAGMENT, normalRender);
+    if (!water.foamTexture.empty()){
+        TextureRender* foamRender = getMaterialTextureRender(water.foamTexture, &emptyWhite, true);
+        if (!foamRender || !foamRender->isCreated())
+            return false;
+        render.addTexture(shaderData.getTextureIndex(TextureShaderType::WATERFOAM), ShaderStageType::FRAGMENT, foamRender);
+    }
     if (!loadShaderTextures(water.shaderTextures, shaderData, render))
         return false;
     water.needUpdateTexture = false;
@@ -10751,7 +10785,7 @@ void RenderSystem::updateWater(Entity entity, WaterComponent& water, Transform& 
     if (water.loaded && !water.needReload &&
             water.shaderProperties != ShaderPool::getWaterProperties(hasFog, water.depthEffects, water.planarReflection,
                 hasLights && hasShadows && water.receiveShadows, water.refraction, water.waveType == WaterWaveType::OCEAN,
-                water.surfHeight > 0.0f)){
+                water.surfHeight > 0.0f, !water.foamTexture.empty())){
         water.needReload = true;
     }
     if (water.loaded && water.adaptiveGrid && WaterGrid::getRings(water, WaterGrid::getWorldSize(water, transform.modelMatrix)) > water.gridRings){
@@ -10963,8 +10997,9 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     ObjectRender& render = water.render;
     ShaderData& shaderData = water.shaderRender.get()->shaderData;
 
-    if (water.needUpdateTexture || water.normalTexture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(water.shaderTextures)){
-        water.needUpdateTexture = !updateTextures(water.normalTexture, TextureShaderType::WATERNORMAL, water.defaultNormalMap.get(), water.shaderTextures, shaderData, render, true);
+    if (water.needUpdateTexture || water.normalTexture.isFramebufferOutdated() || water.foamTexture.isFramebufferOutdated() || ShaderTextures::isFramebufferOutdated(water.shaderTextures)){
+        water.needUpdateTexture = !updateTextures(water.normalTexture, TextureShaderType::WATERNORMAL, water.defaultNormalMap.get(), water.shaderTextures, shaderData, render, true) ||
+            (!water.foamTexture.empty() && !updateTextures(water.foamTexture, TextureShaderType::WATERFOAM, &emptyWhite, water.shaderTextures, shaderData, render, true));
 
         if (water.needUpdateTexture && !keepsTexture(render, currentTarget))
             return false;
@@ -11113,7 +11148,7 @@ bool RenderSystem::drawWater(Entity entity, WaterComponent& water, Transform& tr
     // only a pass that copied its scene refracts, the others blend over it
     fsParams.refraction = Vector4(water.refractionDistortion, (water.refraction && currentSceneCopy) ? 1.0f : 0.0f, 0.0f, 0.0f);
     fsParams.refractionRect = currentSceneCopyRect;
-    fsParams.caustics = Vector4(std::max(water.caustics, 0.0f), 1.0f / std::max(water.causticsScale, 0.01f), 0.0f, 0.0f);
+    fsParams.caustics = Vector4(std::max(water.caustics, 0.0f), 1.0f / std::max(water.causticsScale, 0.01f), 1.0f / std::max(water.foamScale, 0.01f), 0.0f);
     fsParams.waveScale = Vector4(std::max(water.waveLength, 0.01f), waves[0].direction.x, waves[0].direction.y, water.crestTravel);
     fsParams.waveParams = Vector4(steepness, transform.modelMatrix[3][1], 0.0f, 0.0f);
     setWaterExclusionParams(water, camTransform.worldPosition, fsParams);
@@ -11200,6 +11235,7 @@ void RenderSystem::destroyWater(Entity entity, WaterComponent& water){
 
         //Destroy texture
         water.normalTexture.destroy();
+        water.foamTexture.destroy();
         ShaderTextures::destroy(water.shaderTextures);
 
         // the pool keeps the built-in ripples while another water still uses them
@@ -11479,6 +11515,7 @@ void RenderSystem::updateWaterWakes(double dt, const CameraComponent& camera, co
             }
         }else{
             exclusion.wakeSternValid = false;
+            if (!exclusion.wakeHistory.empty()) exclusion.wakeHistory.back().last = true;
         }
         size_t expired = 0;
         while (exclusion.wakeHistory.size() - expired > 256 || (expired < exclusion.wakeHistory.size() && exclusion.wakeTime - exclusion.wakeHistory[expired].time > 60.0f)){
@@ -11760,7 +11797,7 @@ static Rect getCoveredPixels(const Rect& rect){
     return Rect(left, bottom, right - left, top - bottom);
 }
 
-Rect RenderSystem::getScissorRect(UILayoutComponent& layout, const ImageComponent& img, Transform& transform, const Rect& passViewport){
+Rect RenderSystem::getScissorRect(UILayoutComponent& layout, const PatchBorder& border, Transform& transform, const Rect& passViewport){
     // the scissor is in the pass target pixels, so it follows the viewport the color pass
     // applied: offscreen targets start at (0,0), a swapchain keeps the letterbox offset
     float viewX = passViewport.getX();
@@ -11771,10 +11808,10 @@ Rect RenderSystem::getScissorRect(UILayoutComponent& layout, const ImageComponen
     if (viewWidth <= 0.0f || viewHeight <= 0.0f)
         return Rect(0, 0, 0, 0);
 
-    float localLeft = (float) img.patchMarginLeft;
-    float localTop = (float) img.patchMarginTop;
-    float localRight = (float) layout.width - (float) img.patchMarginRight;
-    float localBottom = (float) layout.height - (float) img.patchMarginBottom;
+    float localLeft = border.left;
+    float localTop = border.top;
+    float localRight = (float) layout.width - border.right;
+    float localBottom = (float) layout.height - border.bottom;
 
     if (localRight < localLeft)
         localRight = localLeft;
@@ -13856,25 +13893,26 @@ void RenderSystem::updateLightFromScene(LightComponent& light, Transform& transf
                 float fov = atanf(1.f / projection[1][1]) * 2.f;
                 float ratio = projection[1][1] / projection[0][0];
 
-                splitFar.resize(light.numShadowCascades);
-                splitNear.resize(light.numShadowCascades);
+                const unsigned int cascades = getShadowCascades(light);
+                splitFar.resize(cascades);
+                splitNear.resize(cascades);
                 splitNear[0] = zNear;
-                splitFar[light.numShadowCascades - 1] = zFar;
+                splitFar[cascades - 1] = zFar;
 
                 float j = 1.f;
-                for (auto i = 0u; i < light.numShadowCascades - 1; ++i, j += 1.f) {
+                for (auto i = 0u; i < cascades - 1; ++i, j += 1.f) {
                     splitFar[i] = lerp(
-                        zNear + (j / (float)light.numShadowCascades) * (zFar - zNear),
-                        zNear * powf(zFar / zNear, j / (float)light.numShadowCascades),
+                        zNear + (j / (float)cascades) * (zFar - zNear),
+                        zNear * powf(zFar / zNear, j / (float)cascades),
                         shadowSplitLogFactor
                     );
                     splitNear[i + 1] = splitFar[i];
                 }
 
                 // Get slice bounding sphere and create light ortho
-                for (int ca = 0; ca < light.numShadowCascades; ca++) {
+                for (int ca = 0; ca < cascades; ca++) {
                     // the next cascade fades in over a band past the split
-                    float splitBlend = (light.shadowCascadeBlend && ca + 1 < (int)light.numShadowCascades)
+                    float splitBlend = (light.shadowCascadeBlend && ca + 1 < (int)cascades)
                         ? std::min(planeFarOffset, 0.2f * (splitFar[ca] - splitNear[ca])) : 0.0f;
 
                     projectionMatrix[ca] = getStableDirLightProjection(viewMatrix, camera.viewMatrix, fov, ratio, splitNear[ca], splitFar[ca] + splitBlend, shadowMaxDistance * 0.5f);
@@ -14124,7 +14162,7 @@ void RenderSystem::updateFixedResolution(){
     CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera());
     bool active = !disableFixedResolution && scene->isFixedResolutionEnabled() && Engine::getMainScene() == scene &&
         camera && !camera->renderToTexture && Engine::isViewLoaded() &&
-        scene->getFixedResolutionWidth() > 0 && scene->getFixedResolutionHeight() > 0;
+        (scene->getFixedResolutionScale() > 0 || (scene->getFixedResolutionWidth() > 0 && scene->getFixedResolutionHeight() > 0));
     // smooth scroll draws a pixel around the view
     unsigned int border = (active && scene->isFixedResolutionSmoothScroll() && camera->type != CameraType::CAMERA_PERSPECTIVE) ? 1 : 0;
     // the draw takes the target as it is now, so a later change waits for the next update
@@ -14136,6 +14174,10 @@ void RenderSystem::updateFixedResolution(){
         if (fitted.x > 0 && fitted.y > 0){
             width = (unsigned int)fitted.x;
             height = (unsigned int)fitted.y;
+        }
+        if (const float scale = scene->getFixedResolutionScale(); scale > 0){
+            width = std::max(1u, (unsigned int)std::lround(Engine::getViewRect().getWidth() * scale));
+            height = std::max(1u, (unsigned int)std::lround(Engine::getViewRect().getHeight() * scale));
         }
         loadBlit();
         active = blitLoaded && ensureFixedResFramebuffer(width + 2 * border, height + 2 * border, scene->getFixedResolutionFilter());
@@ -15728,7 +15770,8 @@ void RenderSystem::draw(){
             // a water cannot sample its own reflection while rendering it
             if (!water.loaded || water.needReload || !waterTransform || !isVisibleTo(*waterTransform, camera) ||
                     getMirrorCamera(waterEntity) == cameraEntity || !isInsideCamera(camera, water.worldAABB) ||
-                    samplesTarget(currentTarget, water.normalTexture) || samplesTarget(currentTarget, water.shaderTextures, water.shaderRender.get()))
+                    samplesTarget(currentTarget, water.normalTexture) || samplesTarget(currentTarget, water.foamTexture) ||
+                    samplesTarget(currentTarget, water.shaderTextures, water.shaderRender.get()))
                 continue;
 
             const Vector3& eye = cameraTransform.worldPosition;
@@ -15867,7 +15910,8 @@ void RenderSystem::draw(){
         fs_lighting.viewportInfo = Vector4(passWidth > 0.0f ? 1.0f / passWidth : 0.0f, passHeight > 0.0f ? 1.0f / passHeight : 0.0f,
                                            (isMainCamera && scene->isGTAODebug()) ? 1.0f : 0.0f, isRenderingFlipped(camera) ? 1.0f : 0.0f);
         // bars are centered: same origin from the top or bottom
-        fs_lighting.viewportOrigin = Vector4(colorPassViewport.getX(), colorPassViewport.getY(), 0.0f, 0.0f);
+        fs_lighting.viewportOrigin.x = colorPassViewport.getX();
+        fs_lighting.viewportOrigin.y = colorPassViewport.getY();
 
 
         //---------Draw opaque meshes and UI----------
@@ -16112,10 +16156,8 @@ void RenderSystem::draw(){
                 const ImageComponent* image = findComponent<ImageComponent>(scene, entity, signature);
                 // buttons do not clip their label to the patch margins
                 if (view || (image && !signature.test(scene->getComponentId<ButtonComponent>()))){
-                    static const ImageComponent noImage;
-                    const ImageComponent& img = image ? *image : noImage;
-
-                    layout.scissor = getScissorRect(layout, img, transform, colorPassViewport);
+                    PatchBorder border = image ? image->getPatchBorder() : PatchBorder();
+                    layout.scissor = getScissorRect(layout, border, transform, colorPassViewport);
                     // applied or not: a clipped away element still passes the empty rect down
                     if (inheritsScissor){
                         layout.scissor.fitOnRect(parentScissor);
@@ -16124,10 +16166,9 @@ void RenderSystem::draw(){
 
                     if (view){
                         const Vector2 bars = scene->getSystem<UISystem>()->getScrollBarsSize(*view);
-                        ImageComponent area = img;
-                        area.patchMarginRight += (unsigned int)bars.x;
-                        area.patchMarginBottom += (unsigned int)bars.y;
-                        view->scissor = getCoveredPixels(getScissorRect(layout, area, transform, colorPassViewport).fitOnRect(layout.scissor));
+                        border.right += bars.x;
+                        border.bottom += bars.y;
+                        view->scissor = getCoveredPixels(getScissorRect(layout, border, transform, colorPassViewport).fitOnRect(layout.scissor));
                     }
                 }
 

@@ -285,6 +285,9 @@ void processEvents() {
                 // the window loses focus so it can never be trapped.
                 WindowLinux::releasePointerGrab();
                 WindowLinux::setTextInputFocus(false);
+                // a key of the desktop, as the volume's, takes it for a moment
+                if (event.xfocus.mode != NotifyGrab)
+                    Engine::systemFocusLost();
                 break;
             case FocusIn:
                 WindowLinux::setTextInputFocus(true);

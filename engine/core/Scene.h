@@ -306,6 +306,10 @@ namespace doriax{
         void setFixedResolutionSmoothScroll(bool smoothScroll);
         bool isFixedResolutionSmoothScroll() const;
 
+        // share of the view, in place of the size in pixels; 0 goes back to the size
+        void setFixedResolutionScale(float scale);
+        float getFixedResolutionScale() const;
+
         void setLightState(LightState state);
         LightState getLightState() const;
 

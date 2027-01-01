@@ -185,6 +185,7 @@
 #define D_GAMEPAD_AXIS_LAST              D_GAMEPAD_AXIS_RIGHT_TRIGGER
 
 #include <map>
+#include <tuple>
 #include <vector>
 #include <string>
 #include "math/Vector2.h"
@@ -217,6 +218,48 @@ namespace doriax {
         static std::vector<Gamepad> gamepads;
         static bool mousedEntered;
         static int modifiers;
+
+        enum class InputSource { KEY, MOUSE_BUTTON, GAMEPAD_BUTTON, GAMEPAD_AXIS };
+
+        struct InputName{
+            const char* name;
+            InputSource source;
+            int code;
+        };
+
+        struct ActionBinding{
+            InputSource source;
+            int code;
+            float scale;
+            unsigned int since; // one held as it was bound counts from its next press
+        };
+
+        struct InputAction{
+            std::vector<ActionBinding> bindings;
+            float scriptValue = 0.0f;
+            float value = 0.0f;
+            bool pressed = false;
+            bool told = false; // what the events said last
+        };
+
+        struct ActionInput{
+            float value;
+            unsigned int press; // its number among all presses
+        };
+
+        static std::map<std::string, InputAction> actions;
+        // what gameplay holds, by source, gamepad and code
+        static std::map<std::tuple<InputSource, int, int>, ActionInput> actionInputs;
+        static unsigned int actionPresses;
+
+        static const std::vector<InputName>& getNames();
+        static std::string getName(InputSource source, int code);
+        static const InputAction* findAction(const std::string& action);
+        // a press the UI took is not sent, a release always is
+        static void setActionInput(InputSource source, int gamepad, int code, float value);
+        static void releaseActionInputs(std::initializer_list<InputSource> sources, int gamepad);
+        static void updateActions();
+        static void tellActions();
 
         static void addKeyPressed(int key);
         static void releaseKeyPressed(int key);
@@ -270,6 +313,25 @@ namespace doriax {
         static int getGamepadId(size_t index);
 
         static int getModifiers();
+
+        // An action is a name with the inputs that give it a value from -1 to 1, by
+        // the names of their constants: "KEY_SPACE", or "-KEY_A" for the opposite way.
+        static void setActionBindings(const std::string& action, const std::vector<std::string>& inputs);
+        static std::vector<std::string> getActionBindings(const std::string& action);
+        static std::vector<std::string> getActions();
+        static void clearActions();
+
+        static bool isActionPressed(const std::string& action);
+        static float getActionValue(const std::string& action);
+        // added to its inputs, as from a button on the screen
+        static void setActionValue(const std::string& action, float value);
+
+        // the names that setActionBindings takes
+        static std::string getKeyName(int key);
+        static std::string getMouseButtonName(int button);
+        static std::string getGamepadButtonName(int button);
+        static std::string getGamepadAxisName(int axis);
+        static std::vector<std::string> getInputNames();
 
         static size_t findTouchIndex(int pointer);
         static size_t findGamepadIndex(int id);

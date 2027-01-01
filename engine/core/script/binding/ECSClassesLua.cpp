@@ -76,6 +76,7 @@
 #include "component/Joint3DComponent.h"
 #include "component/Character3DComponent.h"
 #include "component/Ragdoll3DComponent.h"
+#include "component/Vehicle3DComponent.h"
 #include "component/SoftBody3DComponent.h"
 
 using namespace doriax;
@@ -463,6 +464,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("expand", &UILayoutComponent::expand, &UILayoutComponent::expand)
         .addProperty("stretch", &UILayoutComponent::stretch, &UILayoutComponent::stretch)
         .addProperty("scissor", &UILayoutComponent::scissor, &UILayoutComponent::scissor)
+        .addProperty("safeArea", &UILayoutComponent::safeArea, &UILayoutComponent::safeArea)
         .addProperty("ignoreScissor", &UILayoutComponent::ignoreScissor, &UILayoutComponent::ignoreScissor)
         .addProperty("ignoreEvents", &UILayoutComponent::ignoreEvents, &UILayoutComponent::ignoreEvents)
         .addProperty("needUpdateSizes", &UILayoutComponent::needUpdateSizes, &UILayoutComponent::needUpdateSizes)
@@ -1265,7 +1267,21 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("seed", &TerrainFoliageLayer::seed, &TerrainFoliageLayer::seed)
         .addProperty("castShadows", &TerrainFoliageLayer::castShadows, &TerrainFoliageLayer::castShadows)
         .addProperty("windSway", &TerrainFoliageLayer::windSway, &TerrainFoliageLayer::windSway)
+        .addProperty("collisionRadius", &TerrainFoliageLayer::collisionRadius, &TerrainFoliageLayer::collisionRadius)
+        .addProperty("collisionHeight", &TerrainFoliageLayer::collisionHeight, &TerrainFoliageLayer::collisionHeight)
+        .addProperty("lodBias", &TerrainFoliageLayer::lodBias, &TerrainFoliageLayer::lodBias)
         .addProperty("shader", &TerrainFoliageLayer::shader, &TerrainFoliageLayer::shader)
+        .addFunction("setShaderUniform", [](TerrainFoliageLayer* layer, const std::string& name, const Vector4& value) { ShaderUniforms::set(layer->shaderUniforms, name, value); })
+        .addFunction("getShaderUniform", [](const TerrainFoliageLayer* layer, const std::string& name) { return ShaderUniforms::get(layer->shaderUniforms, name); })
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<FoliageInstance>("FoliageInstance")
+        .addProperty("layer", &FoliageInstance::layer)
+        .addProperty("index", &FoliageInstance::index)
+        .addProperty("position", &FoliageInstance::position)
+        .addProperty("rotation", &FoliageInstance::rotation)
+        .addProperty("scale", &FoliageInstance::scale)
         .endClass();
 
     luabridge::getGlobalNamespace(L)
@@ -1328,6 +1344,8 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("specularIntensity", &WaterComponent::specularIntensity, &WaterComponent::specularIntensity)
         .addProperty("roughness", &WaterComponent::roughness, &WaterComponent::roughness)
         .addProperty("foamColor", &WaterComponent::foamColor, &WaterComponent::foamColor)
+        .addProperty("foamTexture", &WaterComponent::foamTexture, &WaterComponent::foamTexture)
+        .addProperty("foamScale", &WaterComponent::foamScale, &WaterComponent::foamScale)
         .addProperty("shoreFoam", &WaterComponent::shoreFoam, &WaterComponent::shoreFoam)
         .addProperty("crestFoam", &WaterComponent::crestFoam, &WaterComponent::crestFoam)
         .addProperty("receiveShadows", &WaterComponent::receiveShadows, &WaterComponent::receiveShadows)
@@ -1389,6 +1407,7 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("patchMarginRight", &ImageComponent::patchMarginRight, &ImageComponent::patchMarginRight)
         .addProperty("patchMarginTop", &ImageComponent::patchMarginTop, &ImageComponent::patchMarginTop)
         .addProperty("patchMarginBottom", &ImageComponent::patchMarginBottom, &ImageComponent::patchMarginBottom)
+        .addProperty("patchScale", &ImageComponent::patchScale, &ImageComponent::patchScale)
         .addProperty("textureScaleFactor", &ImageComponent::textureScaleFactor, &ImageComponent::textureScaleFactor)
         .addProperty("fillAmount", &ImageComponent::fillAmount, &ImageComponent::fillAmount)
         .addProperty("fillDirection", &ImageComponent::fillDirection, &ImageComponent::fillDirection)
@@ -1628,11 +1647,17 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("overrideMassProperties", &Body3DComponent::overrideMassProperties, &Body3DComponent::overrideMassProperties)
         .addProperty("solidBoxSize", &Body3DComponent::solidBoxSize, &Body3DComponent::solidBoxSize)
         .addProperty("solidBoxDensity", &Body3DComponent::solidBoxDensity, &Body3DComponent::solidBoxDensity)
+        .addProperty("overrideCenterOfMass", &Body3DComponent::overrideCenterOfMass, &Body3DComponent::overrideCenterOfMass)
+        .addProperty("centerOfMass", &Body3DComponent::centerOfMass, &Body3DComponent::centerOfMass)
         .addProperty("type", &Body3DComponent::type, &Body3DComponent::type)
         .addProperty("motionQuality", &Body3DComponent::motionQuality, &Body3DComponent::motionQuality)
         .addProperty("gravityFactor", &Body3DComponent::gravityFactor, &Body3DComponent::gravityFactor)
         .addProperty("friction", &Body3DComponent::friction, &Body3DComponent::friction)
         .addProperty("restitution", &Body3DComponent::restitution, &Body3DComponent::restitution)
+        .addProperty("linearDamping", &Body3DComponent::linearDamping, &Body3DComponent::linearDamping)
+        .addProperty("angularDamping", &Body3DComponent::angularDamping, &Body3DComponent::angularDamping)
+        .addProperty("maxLinearVelocity", &Body3DComponent::maxLinearVelocity, &Body3DComponent::maxLinearVelocity)
+        .addProperty("maxAngularVelocity", &Body3DComponent::maxAngularVelocity, &Body3DComponent::maxAngularVelocity)
         .addProperty("buoyancy", &Body3DComponent::buoyancy, &Body3DComponent::buoyancy)
         .addProperty("waterDrag", &Body3DComponent::waterDrag, &Body3DComponent::waterDrag)
         .addProperty("waterAngularDrag", &Body3DComponent::waterAngularDrag, &Body3DComponent::waterAngularDrag)
@@ -1720,6 +1745,9 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("friction", &SoftBody3DComponent::friction, &SoftBody3DComponent::friction)
         .addProperty("restitution", &SoftBody3DComponent::restitution, &SoftBody3DComponent::restitution)
         .addProperty("gravityFactor", &SoftBody3DComponent::gravityFactor, &SoftBody3DComponent::gravityFactor)
+        .addProperty("windFactor", &SoftBody3DComponent::windFactor, &SoftBody3DComponent::windFactor)
+        .addProperty("windVelocity", &SoftBody3DComponent::windVelocity, &SoftBody3DComponent::windVelocity)
+        .addProperty("windTurbulence", &SoftBody3DComponent::windTurbulence, &SoftBody3DComponent::windTurbulence)
         .addProperty("categoryBits", &SoftBody3DComponent::categoryBits, &SoftBody3DComponent::categoryBits)
         .addProperty("maskBits", &SoftBody3DComponent::maskBits, &SoftBody3DComponent::maskBits)
         .addProperty("vertexRadius", &SoftBody3DComponent::vertexRadius, &SoftBody3DComponent::vertexRadius)
@@ -1768,6 +1796,39 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("influence", &Ragdoll3DComponent::influence, &Ragdoll3DComponent::influence)
         .addProperty("needReloadRagdoll", &Ragdoll3DComponent::needReloadRagdoll, &Ragdoll3DComponent::needReloadRagdoll)
         .addProperty("needUpdateMode", &Ragdoll3DComponent::needUpdateMode, &Ragdoll3DComponent::needUpdateMode)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<Vehicle3DAxle>("Vehicle3DAxle")
+        .addConstructor <void (*) ()> ()
+        .addProperty("leftWheel", &Vehicle3DAxle::leftWheel, &Vehicle3DAxle::leftWheel)
+        .addProperty("rightWheel", &Vehicle3DAxle::rightWheel, &Vehicle3DAxle::rightWheel)
+        .addProperty("wheelRadius", &Vehicle3DAxle::wheelRadius, &Vehicle3DAxle::wheelRadius)
+        .addProperty("wheelWidth", &Vehicle3DAxle::wheelWidth, &Vehicle3DAxle::wheelWidth)
+        .addProperty("steerAngle", &Vehicle3DAxle::steerAngle, &Vehicle3DAxle::steerAngle)
+        .addProperty("driven", &Vehicle3DAxle::driven, &Vehicle3DAxle::driven)
+        .addProperty("handbrake", &Vehicle3DAxle::handbrake, &Vehicle3DAxle::handbrake)
+        .addProperty("grip", &Vehicle3DAxle::grip, &Vehicle3DAxle::grip)
+        .addProperty("suspensionTravel", &Vehicle3DAxle::suspensionTravel, &Vehicle3DAxle::suspensionTravel)
+        .addProperty("suspensionFrequency", &Vehicle3DAxle::suspensionFrequency, &Vehicle3DAxle::suspensionFrequency)
+        .addProperty("suspensionDamping", &Vehicle3DAxle::suspensionDamping, &Vehicle3DAxle::suspensionDamping)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<Vehicle3DComponent>("Vehicle3DComponent")
+        .addProperty("axles", &Vehicle3DComponent::axles, &Vehicle3DComponent::axles)
+        .addProperty("topSpeed", &Vehicle3DComponent::topSpeed, &Vehicle3DComponent::topSpeed)
+        .addProperty("acceleration", &Vehicle3DComponent::acceleration, &Vehicle3DComponent::acceleration)
+        .addProperty("braking", &Vehicle3DComponent::braking, &Vehicle3DComponent::braking)
+        .addProperty("gears", &Vehicle3DComponent::gears, &Vehicle3DComponent::gears)
+        .addProperty("grip", &Vehicle3DComponent::grip, &Vehicle3DComponent::grip)
+        .addProperty("steerTime", &Vehicle3DComponent::steerTime, &Vehicle3DComponent::steerTime)
+        .addProperty("bodyRoll", &Vehicle3DComponent::bodyRoll, &Vehicle3DComponent::bodyRoll)
+        .addProperty("assist", &Vehicle3DComponent::assist, &Vehicle3DComponent::assist)
+        .addProperty("throttle", &Vehicle3DComponent::throttle, &Vehicle3DComponent::throttle)
+        .addProperty("steering", &Vehicle3DComponent::steering, &Vehicle3DComponent::steering)
+        .addProperty("brake", &Vehicle3DComponent::brake, &Vehicle3DComponent::brake)
+        .addProperty("handbrake", &Vehicle3DComponent::handbrake, &Vehicle3DComponent::handbrake)
         .endClass();
 #endif
 

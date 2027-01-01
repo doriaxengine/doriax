@@ -20,6 +20,7 @@
 #include "util/Util.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 
 #include <algorithm>
 #include <cctype>
@@ -767,6 +768,8 @@ void editor::ExtensionManager::runShortcuts() {
             if (shortcut.key.size() > 1) key = static_cast<ImGuiKey>(ImGuiKey_F1 + std::atoi(shortcut.key.c_str() + 1) - 1);
             else if (first >= '0' && first <= '9') key = static_cast<ImGuiKey>(ImGuiKey_0 + (first - '0'));
             if (!ImGui::IsKeyPressed(key, false)) continue;
+            // no window takes the key too
+            ImGui::SetKeyOwner(key, ImGuiKeyOwner_Any, ImGuiInputFlags_LockUntilRelease);
             // a copy: the item can add others
             const std::function<void()> run = item.run;
             run();

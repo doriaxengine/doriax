@@ -281,6 +281,18 @@ bool UILayout::isUsingAnchors() const{
     return layout.usingAnchors;
 }
 
+void UILayout::setSafeArea(bool safeArea){
+    UILayoutComponent& layout = getComponent<UILayoutComponent>();
+
+    layout.safeArea = safeArea;
+}
+
+bool UILayout::isSafeArea() const{
+    UILayoutComponent& layout = getComponent<UILayoutComponent>();
+
+    return layout.safeArea;
+}
+
 void UILayout::setIgnoreScissor(bool ignoreScissor){
     UILayoutComponent& layout = getComponent<UILayoutComponent>();
 

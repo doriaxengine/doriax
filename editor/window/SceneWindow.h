@@ -58,10 +58,8 @@ namespace doriax::editor {
         ImVec2 fullscreenMousePos = ImVec2(0, 0);
         double fullscreenMouseTime = 0.0;
 
-        // Engine keys sent down during play but not yet released, and the
-        // scene the play session belongs to. Engine Input state is static,
-        // so a missed key-up would stay pressed into the next play session.
-        std::set<int> playPressedKeys;
+        // The scene whose play session gets the keys. Engine Input state is
+        // static, so a missed key-up would stay pressed into the next one.
         uint32_t playKeysSceneId = NULL_PROJECT_SCENE;
         // released when no view takes them in a frame
         bool playKeysClaimed = false;
@@ -104,7 +102,7 @@ namespace doriax::editor {
         void exitFullscreen();
         void sceneEventHandler(SceneProject* sceneProject);
         void forwardPlayKeyboardInput(ImGuiIO& io, int mods);
-        void releasePlayKeys(int mods);
+        void releasePlayKeys();
         void releasePlayMouseButtons(int mods);
         void endLook(uint32_t sceneId);
         void handleResourceFileDragDrop(SceneProject* sceneProject);

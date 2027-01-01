@@ -421,6 +421,7 @@ namespace doriax::editor{
         TilemapEditWindow* getTilemapEditWindow() const;
         ExtensionManager& getExtensions();
         AiChatWindow* getAiChatWindow() const;
+        bool hasSceneKeys() const;
         ai::McpServer* getMcpServer() const;
         DebugAdapterServer* getDebugAdapterServer() const;
         void openEditorSettings(EditorSettingsWindow::Tab tab, bool expandAiChat = false);

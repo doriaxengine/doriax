@@ -27,7 +27,7 @@ bool Image::createImage(){
     UIComponent& ui = getComponent<UIComponent>();
     UILayoutComponent& layout = getComponent<UILayoutComponent>();
 
-    return scene->getSystem<UISystem>()->createOrUpdateImage(img, ui, layout);
+    return scene->getSystem<UISystem>()->createOrUpdateImage(entity, img, ui, layout);
 }
 
 bool Image::load(){
@@ -35,6 +35,13 @@ bool Image::load(){
 
     auto renderSystem = scene->getSystem<RenderSystem>();
     return renderSystem->loadUI(entity, ui, renderSystem->getScenePipelines(), false);
+}
+
+// The header of a panel and the text of a text edit stand inside the margins
+static void updatePatchBorder(Scene* scene, Entity entity){
+    scene->getComponent<ImageComponent>(entity).needUpdatePatches = true;
+    if (PanelComponent* panel = scene->findComponent<PanelComponent>(entity)) panel->needUpdatePanel = true;
+    if (TextEditComponent* textedit = scene->findComponent<TextEditComponent>(entity)) textedit->needUpdateTextEdit = true;
 }
 
 void Image::setPatchMargin(unsigned int margin){
@@ -45,7 +52,7 @@ void Image::setPatchMargin(unsigned int margin){
     img.patchMarginBottom = margin;
     img.patchMarginTop = margin;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 void Image::setPatchMargin(unsigned int marginLeft, unsigned int marginRight, unsigned int marginTop, unsigned int marginBottom){
@@ -56,7 +63,7 @@ void Image::setPatchMargin(unsigned int marginLeft, unsigned int marginRight, un
     img.patchMarginBottom = marginBottom;
     img.patchMarginTop = marginTop;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 void Image::setPatchMarginBottom(unsigned int marginBottom){
@@ -64,7 +71,7 @@ void Image::setPatchMarginBottom(unsigned int marginBottom){
     
     img.patchMarginBottom = marginBottom;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 void Image::setPatchMarginLeft(unsigned int marginLeft){
@@ -72,7 +79,7 @@ void Image::setPatchMarginLeft(unsigned int marginLeft){
     
     img.patchMarginLeft = marginLeft;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 void Image::setPatchMarginRight(unsigned int marginRight){
@@ -80,7 +87,7 @@ void Image::setPatchMarginRight(unsigned int marginRight){
     
     img.patchMarginRight = marginRight;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 void Image::setPatchMarginTop(unsigned int marginTop){
@@ -88,7 +95,7 @@ void Image::setPatchMarginTop(unsigned int marginTop){
 
     img.patchMarginTop = marginTop;
 
-    img.needUpdatePatches = true;
+    updatePatchBorder(scene, entity);
 }
 
 unsigned int Image::getPatchMarginBottom() const{
@@ -113,6 +120,21 @@ unsigned int Image::getPatchMarginTop() const{
     ImageComponent& img = getComponent<ImageComponent>();
     
     return img.patchMarginTop;
+}
+
+void Image::setPatchScale(float patchScale){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    if (img.patchScale != patchScale){
+        img.patchScale = patchScale;
+        updatePatchBorder(scene, entity);
+    }
+}
+
+float Image::getPatchScale() const{
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    return img.patchScale;
 }
 
 void Image::setFillAmount(float fillAmount){
@@ -185,6 +207,145 @@ float Image::getTextureScaleFactor() const{
     ImageComponent& img = getComponent<ImageComponent>();
     
     return img.textureScaleFactor;
+}
+
+void Image::applyFrame(const SpriteFrameData& frame){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    // one that left its sheet only keeps the place
+    if (frame.rect.isZero()){
+        Log::error("Image frame without a part of the texture: %s", frame.name.c_str());
+        return;
+    }
+
+    if (img.frame != frame){
+        img.frame = frame;
+        img.needUpdatePatches = true;
+    }
+}
+
+void Image::setTextureRect(float x, float y, float width, float height){
+    setTextureRect(Rect(x, y, width, height));
+}
+
+void Image::setTextureRect(Rect textureRect){
+    applyFrame({"", textureRect, Rect()});
+}
+
+Rect Image::getTextureRect() const{
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    return img.frame.rect;
+}
+
+void Image::addFrame(const std::string& name, Rect rect){
+    addFrame(name, rect, Rect());
+}
+
+void Image::addFrame(const std::string& name, Rect rect, Rect region){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    for (SpriteFrameData& frame : img.frames){
+        if (frame.name == name){
+            frame = {name, rect, region};
+            return;
+        }
+    }
+    img.frames.push_back({name, rect, region});
+}
+
+void Image::addFrame(const std::string& name, float x, float y, float width, float height){
+    addFrame(name, Rect(x, y, width, height));
+}
+
+void Image::removeFrame(const std::string& name){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    img.frames.erase(std::remove_if(img.frames.begin(), img.frames.end(), [&name](const SpriteFrameData& frame){
+        return frame.name == name;
+    }), img.frames.end());
+}
+
+void Image::setFrame(int id){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    if (id >= 0 && (size_t)id < img.frames.size()){
+        applyFrame(img.frames[id]);
+    }else{
+        Log::error("Cannot use invalid image frame: %i", id);
+    }
+}
+
+void Image::setFrame(const std::string& name){
+    ImageComponent& img = getComponent<ImageComponent>();
+
+    for (const SpriteFrameData& frame : img.frames){
+        if (frame.name == name){
+            applyFrame(frame);
+            return;
+        }
+    }
+    Log::error("Cannot use nonexistent image frame: %s", name.c_str());
+}
+
+void Image::startAnimation(std::vector<int> frames, std::vector<int> framesTime, bool loop){
+    if (frames.empty() || framesTime.empty()){
+        stopAnimation();
+        Log::error("Cannot start image animation without frames or intervals");
+        return;
+    }
+
+    if (!animation){
+        animation = std::make_shared<SpriteAnimation>(scene);
+        animation->setTarget(entity);
+    }
+
+    animation->setAnimation(std::move(frames), std::move(framesTime), loop);
+    animation->restart();
+}
+
+void Image::startAnimation(std::initializer_list<int> frames, std::initializer_list<int> framesTime, bool loop){
+    startAnimation(std::vector<int>(frames), std::vector<int>(framesTime), loop);
+}
+
+void Image::startAnimation(int startFrame, int endFrame, int interval, bool loop){
+    const int last = std::min(endFrame, (int)getComponent<ImageComponent>().frames.size() - 1);
+    std::vector<int> frames;
+    for (int id = startFrame; id >= 0 && id <= last; id++){
+        frames.push_back(id);
+    }
+
+    startAnimation(std::move(frames), {interval}, loop);
+}
+
+void Image::startAnimation(const std::string& name, int interval, bool loop){
+    const std::vector<SpriteFrameData>& all = getComponent<ImageComponent>().frames;
+    std::vector<int> frames;
+    for (size_t id = 0; id < all.size(); id++){
+        if (all[id].name.find(name) != std::string::npos){
+            frames.push_back((int)id);
+        }
+    }
+
+    startAnimation(std::move(frames), {interval}, loop);
+}
+
+void Image::pauseAnimation(){
+    if (animation){
+        animation->pause();
+    }
+}
+
+void Image::resumeAnimation(){
+    if (animation){
+        animation->start();
+    }
+}
+
+void Image::stopAnimation(){
+    if (animation){
+        animation->stop();
+    }
 }
 
 void Image::setColor(Vector4 color){

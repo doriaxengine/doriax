@@ -67,6 +67,9 @@ namespace doriax::editor {
         std::vector<SheetFrame> frames;
 
         const SheetFrame* findFrame(const std::string& name) const;
+        // every frame, as a component holds them; the ones before keep
+        // their places, which animations count, empty if they left the sheet
+        std::vector<SpriteFrameData> getSpriteFrames(const std::vector<SpriteFrameData>& before = {}) const;
         // the same names in the same places
         bool hasSameFrames(const PackedSheet& other) const;
         // old name to new, of the entries renamed since this packing;

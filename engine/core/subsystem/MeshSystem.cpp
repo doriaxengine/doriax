@@ -17,6 +17,7 @@
 #include "thread/ResourceProgress.h"
 #include "thread/ThreadPoolManager.h"
 #include "subsystem/RenderSystem.h"
+#include "texture/WebPImage.h"
 #include "util/Angle.h"
 
 #include <algorithm>
@@ -1207,7 +1208,7 @@ bool MeshSystem::createTilemap(TilemapComponent& tilemap, MeshComponent& mesh){
             texWidth = tileTexture->getWidth();
             texHeight = tileTexture->getHeight();
             if (texWidth != 0 && texHeight != 0){
-                tileRect = normalizeTileRect(tileRect, texWidth, texHeight);
+                tileRect = tileRect.normalized(texWidth, texHeight);
             }
         }
 
@@ -1325,19 +1326,6 @@ void MeshSystem::changeFlipY(bool& flipY, CameraComponent& camera, MeshComponent
     }
 }
 
-Rect MeshSystem::normalizeTileRect(Rect tileRect, unsigned int texWidth, unsigned int texHeight){
-    Rect normalized = tileRect;
-
-    if (!tileRect.isNormalized()){
-        normalized.setRect((tileRect.getX()) / (float) texWidth,
-                            (tileRect.getY()) / (float) texHeight,
-                            (tileRect.getWidth()) / (float) texWidth,
-                            (tileRect.getHeight()) / (float) texHeight);
-    }
-
-    return normalized;
-}
-
 // An async texture load has no size yet, so the frame is kept in pixels and converted
 // by createOrUpdateSprite once the size arrives
 void MeshSystem::setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite, Rect frameRect){
@@ -1358,7 +1346,7 @@ void MeshSystem::setSpriteFrameRect(MeshComponent& mesh, SpriteComponent& sprite
             return;
         }
 
-        frameRect = normalizeTileRect(frameRect, texture.getWidth(), texture.getHeight());
+        frameRect = frameRect.normalized(texture.getWidth(), texture.getHeight());
     }
 
     // a held frame is written every update
@@ -1460,17 +1448,31 @@ bool MeshSystem::fileExists(const std::string &abs_filename, void *) {
 
 bool MeshSystem::loadGLTFFile(tinygltf::TinyGLTF& loader, tinygltf::Model* model, std::string* err, std::string* warn, const std::string& filename){
     const std::string ext = getModelExtension(filename);
+    bool loaded = false;
     if (ext == "fbx"){
         std::vector<unsigned char> data;
-        if (!readWholeFile(&data, err, getImportedModelPath(filename), nullptr) || data.empty()){
-            return false;
+        loaded = readWholeFile(&data, err, getImportedModelPath(filename), nullptr) && !data.empty() &&
+            loader.LoadBinaryFromMemory(model, err, warn, data.data(), static_cast<unsigned int>(data.size()), FileData::getBaseDir(filename));
+    }else if (ext == "glb"){
+        loaded = loader.LoadBinaryFromFile(model, err, warn, filename);
+    }else{
+        loaded = loader.LoadASCIIFromFile(model, err, warn, filename);
+    }
+
+    // a texture with no other image than a WebP
+    for (tinygltf::Texture& texture : model->textures){
+        const auto webp = texture.extensions.find("EXT_texture_webp");
+        if (texture.source < 0 && webp != texture.extensions.end() && webp->second.Get("source").IsInt()){
+            texture.source = webp->second.Get("source").GetNumberAsInt();
         }
-        return loader.LoadBinaryFromMemory(model, err, warn, data.data(), static_cast<unsigned int>(data.size()), FileData::getBaseDir(filename));
     }
-    if (ext == "glb"){
-        return loader.LoadBinaryFromFile(model, err, warn, filename);
-    }
-    return loader.LoadASCIIFromFile(model, err, warn, filename);
+    return loaded;
+}
+
+// Keeps the encoded bytes for decodeGLTFImage. SetImagesAsIs would warn of each WebP.
+bool MeshSystem::keepGLTFImage(tinygltf::Image* image, const int, std::string*, std::string*, int, int, const unsigned char* bytes, int size, void*){
+    image->image.assign(bytes, bytes + size);
+    return true;
 }
 
 bool MeshSystem::readWholeFile(std::vector<unsigned char> *out, std::string *err, const std::string &filepath, void *) {
@@ -1638,7 +1640,7 @@ void MeshSystem::releaseModelLoad(ModelComponent& model){
     }
 }
 
-// Decodes one image that SetImagesAsIs left still encoded in image.image.
+// Decodes one image that keepGLTFImage left still encoded in image.image.
 void MeshSystem::decodeGLTFImage(tinygltf::Image& image, size_t index, int maxDimension) {
     if (image.image.empty()) {
         return; // no encoded bytes (e.g. external/unsupported image)
@@ -1649,8 +1651,19 @@ void MeshSystem::decodeGLTFImage(tinygltf::Image& image, size_t index, int maxDi
     image.image.clear();
     std::string err;
     std::string warn;
-    if (!tinygltf::LoadImageData(&image, static_cast<int>(index), &err, &warn, 0, 0,
-                                 encoded.data(), static_cast<int>(encoded.size()), nullptr)) {
+    if (WebPImage::isWebP(encoded.data(), encoded.size())) {
+        unsigned char* pixels = WebPImage::decode(encoded.data(), encoded.size(), image.width, image.height);
+        if (!pixels) {
+            Log::error("Failed to decode GLTF image %zu: damaged or animated WebP", index);
+            return;
+        }
+        image.image.assign(pixels, pixels + static_cast<size_t>(image.width) * image.height * 4);
+        image.component = 4;
+        image.bits = 8;
+        image.pixel_type = TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE;
+        std::free(pixels);
+    } else if (!tinygltf::LoadImageData(&image, static_cast<int>(index), &err, &warn, 0, 0,
+                                        encoded.data(), static_cast<int>(encoded.size()), nullptr)) {
         Log::error("Failed to decode GLTF image %zu: %s", index, err.c_str());
         return;
     }
@@ -1818,7 +1831,7 @@ std::shared_ptr<MeshSystem::AsyncModelLoadResult> MeshSystem::loadModelFileOnWor
 
             tinygltf::TinyGLTF loader;
             loader.SetFsCallbacks({&fileExists, &tinygltf::ExpandFilePath, &readWholeFile, &tinygltf::WriteWholeFile, &getFileSizeInBytes});
-            loader.SetImagesAsIs(true); // keep images encoded; decode in parallel below
+            loader.SetImageLoader(&keepGLTFImage, nullptr); // decoded in parallel below
 
             result->success = loadGLTFFile(loader, result->gltfModel.get(), &result->err, &result->warn, filename);
             if (result->success) {
@@ -4374,6 +4387,32 @@ void MeshSystem::sampleTerrainSurface(TerrainComponent& terrain, float localX, f
     normal = Vector3(height - sampleHeight(localX + delta, localZ), delta, height - sampleHeight(localX, localZ + delta)).normalized();
 }
 
+// init() of a script runs before the update that loads the map
+static void waitForTerrainMap(Texture& map){
+    map.setReleaseDataAfterLoad(false);
+    ResourceLoadingBudget::AtOnce atOnce(true);
+    while (map.load().state == ResourceLoadState::Loading){
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+}
+
+void MeshSystem::getTerrainSurface(Entity entity, float x, float z, float& height, Vector3& normal){
+    TerrainComponent& terrain = scene->getComponent<TerrainComponent>(entity);
+    const Transform& transform = scene->getComponent<Transform>(entity);
+    scene->getSystem<RenderSystem>()->updateTransformChain(entity);
+
+    if (!terrain.heightMap.hasData() && !terrain.heightMap.empty()){
+        terrain.heightMap.setHeightMapMode(true);
+        waitForTerrainMap(terrain.heightMap);
+    }
+
+    const Vector3 local = transform.modelMatrix.inverse() * Vector3(x, transform.worldPosition.y, z);
+    sampleTerrainSurface(terrain, local.x, local.z, height, normal);
+
+    height = (transform.modelMatrix * Vector3(local.x, height, local.z)).y;
+    normal = (transform.worldRotation * (normal / transform.worldScale)).normalized();
+}
+
 float MeshSystem::sampleFoliageDensity(TerrainComponent& terrain, TerrainFoliageLayer& layer, float localX, float localZ){
     if (layer.densityMap.empty() || layer.densityMap.isFramebuffer() || !layer.densityMap.hasData()){
         return 0.0f;
@@ -4465,6 +4504,86 @@ void MeshSystem::appendFoliageCell(TerrainComponent& terrain, TerrainFoliageLaye
     }
 }
 
+bool MeshSystem::loadFoliageDensity(TerrainFoliageLayer& layer){
+    // A density map restored from a scene holds only a path, and the resolve reads it on the CPU.
+    layer.densityMap.setReleaseDataAfterLoad(false);
+    return layer.densityMap.load().state != ResourceLoadState::Loading;
+}
+
+// Calls fn(cellX, cellZ, number) for the cells within reach of a place, numbered over the terrain
+template<typename Function>
+static void forEachFoliageCell(const TerrainComponent& terrain, const Vector3& center, float reach, Function fn){
+    const int side = std::max(1, static_cast<int>(std::ceil(terrain.terrainSize * 0.5f / TERRAIN_FOLIAGE_CELL_SIZE)));
+    auto cell = [side](float position){
+        return static_cast<int>(std::floor(std::clamp(position / TERRAIN_FOLIAGE_CELL_SIZE, -side - 1.0f, static_cast<float>(side))));
+    };
+
+    for (int cellZ = cell(center.z - reach); cellZ <= cell(center.z + reach); cellZ++){
+        for (int cellX = cell(center.x - reach); cellX <= cell(center.x + reach); cellX++){
+            fn(cellX, cellZ, static_cast<uint64_t>(cellZ + side + 1) * (2 * side + 2) + cellX + side + 1);
+        }
+    }
+}
+
+void MeshSystem::getFoliageInstances(TerrainComponent& terrain, TerrainFoliageLayer& layer, const Vector3& center, float reach, std::vector<InstanceData>& instances){
+    forEachFoliageCell(terrain, center, reach, [&](int cellX, int cellZ, uint64_t){
+        appendFoliageCell(terrain, layer, cellX, cellZ, instances);
+    });
+}
+
+FoliageInstance MeshSystem::findFoliage(Entity terrainEntity, const Vector3& worldPoint, float reach, int layerIndex){
+    float height;
+    Vector3 normal;
+    getTerrainSurface(terrainEntity, worldPoint.x, worldPoint.z, height, normal); // loads the map the placement reads
+
+    TerrainComponent& terrain = scene->getComponent<TerrainComponent>(terrainEntity);
+    const Transform& transform = scene->getComponent<Transform>(terrainEntity);
+    const Vector3 scale = transform.worldScale;
+    const float smallest = std::min(std::fabs(scale.x), std::fabs(scale.z));
+    const float largest = std::max(std::fabs(scale.x), std::fabs(scale.z));
+    // as the collision has it: turned back, not scaled back
+    const Vector3 point = transform.worldRotation.inverse() * (worldPoint - transform.worldPosition);
+
+    FoliageInstance found;
+    if (smallest <= 0.0f){
+        return found;
+    }
+    float nearest = reach;
+    std::vector<InstanceData> instances;
+    for (int i = 0; i < static_cast<int>(terrain.foliageLayers.size()); i++){
+        TerrainFoliageLayer& layer = terrain.foliageLayers[i];
+        const bool wanted = (layerIndex < 0) ? layer.collisionRadius > 0.0f : i == layerIndex;
+        if (!wanted || layer.meshPath.empty()){
+            continue;
+        }
+        waitForTerrainMap(layer.densityMap);
+
+        const float lean = (layer.alignToNormal > 0.0f) ? layer.collisionHeight : 0.0f;
+        const float width = (layer.collisionRadius + lean) * std::max(layer.minScale, layer.maxScale) * largest;
+        forEachFoliageCell(terrain, Vector3(point.x / scale.x, 0.0f, point.z / scale.z), (reach + width) / smallest, [&](int cellX, int cellZ, uint64_t number){
+            instances.clear();
+            appendFoliageCell(terrain, layer, cellX, cellZ, instances);
+            for (size_t k = 0; k < instances.size(); k++){
+                Vector3 foot, top;
+                const float radius = getFoliageCapsule(layer, instances[k], scale, foot, top);
+                const Vector3 axis = (radius > 0.0f) ? top - foot : Vector3::ZERO;
+                const float along = std::clamp((point - foot).dotProduct(axis) / std::max(axis.squaredLength(), std::numeric_limits<float>::min()), 0.0f, 1.0f);
+                const float distance = point.distance(foot + axis * along) - radius;
+                if (distance <= nearest){
+                    nearest = distance;
+                    found.layer = i;
+                    found.index = number * TERRAIN_FOLIAGE_MAX_CHUNK_INSTANCES + k;
+                    const Matrix4 placed = transform.modelMatrix * Matrix4::translateMatrix(instances[k].position) *
+                        instances[k].rotation.getRotationMatrix() * Matrix4::scaleMatrix(instances[k].scale);
+                    placed.decompose(found.position, found.scale, found.rotation);
+                }
+            }
+        });
+    }
+
+    return found;
+}
+
 void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLayer& layer, TerrainFoliageInstances& instances, const Vector3& viewLocal, bool preview){
     const unsigned int attempts = std::max(1u, foliageCellAttempts(layer));
     const int placementRadius = std::max(1, static_cast<int>(std::ceil(terrain.terrainSize * 0.5f / TERRAIN_FOLIAGE_CELL_SIZE)));
@@ -4532,9 +4651,7 @@ void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLay
         }
     }
 
-    // A density map restored from a scene holds only a path, and the resolve reads it on the CPU.
-    layer.densityMap.setReleaseDataAfterLoad(false);
-    if (layer.densityMap.load().state == ResourceLoadState::Loading){
+    if (!loadFoliageDensity(layer)){
         instances.needUpdate = true;
         instances.pending = true;
         return;
@@ -4547,6 +4664,9 @@ void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLay
     // Each chunk entity parses the mesh for itself, so a new grid spreads its loads over frames.
     int meshLoadBudget = 2;
     const std::string layerShader = getFoliageLayerShader(layer);
+    ShaderUniformValues layerUniforms = layer.shaderUniforms;
+    // set even at 0, or the file's own default would sway it
+    ShaderUniforms::set(layerUniforms, "windSway", Vector4(layer.windSway, 0.0f, 0.0f, 0.0f));
 
     for (int offsetZ = 0; offsetZ < ringSide; offsetZ++){
         for (int offsetX = 0; offsetX < ringSide; offsetX++){
@@ -4617,19 +4737,16 @@ void MeshSystem::updateFoliageLayer(TerrainComponent& terrain, TerrainFoliageLay
             instmesh.fadeEnd = fadeEnd;
             instmesh.cullNearDistance = preview ? 0.0f : std::clamp(layer.minDrawDistance * distanceScale, 0.0f, drawDistance);
             mesh.castShadows = layer.castShadows;
-            const float swayHeight = mesh.verticesAABB.getMaximum().y;
+            mesh.lodBias = layer.lodBias;
+            ShaderUniforms::set(layerUniforms, "windSwayHeight", Vector4(mesh.verticesAABB.getMaximum().y, 0.0f, 0.0f, 0.0f));
             for (unsigned int s = 0; s < mesh.numSubmeshes; s++){
                 std::string& shader = mesh.submeshes[s].material.shader;
                 if (shader != layerShader){
                     shader = layerShader;
                     mesh.needReload = true;
                 }
-                ShaderUniformValues& values = mesh.submeshes[s].material.shaderUniforms;
-                // set even at 0, or the file's own default would sway it
-                if (!ShaderUniforms::has(values, "windSway") || ShaderUniforms::get(values, "windSway").x != layer.windSway ||
-                        ShaderUniforms::get(values, "windSwayHeight").x != swayHeight){
-                    ShaderUniforms::set(values, "windSway", Vector4(layer.windSway, 0.0f, 0.0f, 0.0f));
-                    ShaderUniforms::set(values, "windSwayHeight", Vector4(swayHeight, 0.0f, 0.0f, 0.0f));
+                if (mesh.submeshes[s].material.shaderUniforms != layerUniforms){
+                    mesh.submeshes[s].material.shaderUniforms = layerUniforms;
                     mesh.needUpdateShaderUniforms = true;
                 }
             }
@@ -5566,7 +5683,7 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
 
             tinygltf::TinyGLTF loader;
             loader.SetFsCallbacks({&fileExists, &tinygltf::ExpandFilePath, &readWholeFile, &tinygltf::WriteWholeFile, &getFileSizeInBytes});
-            loader.SetImagesAsIs(true); // keep images encoded; decode in parallel below
+            loader.SetImageLoader(&keepGLTFImage, nullptr); // decoded in parallel below
 
             res = loadGLTFFile(loader, model.gltfModel.get(), &err, &warn, filename);
 
@@ -7676,9 +7793,13 @@ void MeshSystem::update(double dt){
     }
 
     RenderSystem* render = scene->getSystem<RenderSystem>().get();
+    // what was built for a camera with the other Y direction is built again
+    const bool flipY = !hasUICamera(scene);
     auto sprites = scene->getComponentArray<SpriteComponent>();
     for (int i = 0; i < sprites->size(); i++){
         SpriteComponent& sprite = sprites->getComponentFromIndex(i);
+        if (sprite.automaticFlipY && sprite.flipY != flipY)
+            sprite.needUpdateSprite = true;
         if (!sprite.needUpdateSprite && !sprite.needUpdateFrameRect && !sprite.needUpdateBatch)
             continue;
 
@@ -7712,6 +7833,8 @@ void MeshSystem::update(double dt){
     auto tilemaps = scene->getComponentArray<TilemapComponent>();
     for (int i = 0; i < tilemaps->size(); i++){
         TilemapComponent& tilemap = tilemaps->getComponentFromIndex(i);
+        if (tilemap.automaticFlipY && tilemap.flipY != flipY)
+            tilemap.needUpdateTilemap = true;
 
         Entity entity = tilemaps->getEntity(i);
         Signature signature = scene->getSignature(entity);
@@ -7726,6 +7849,8 @@ void MeshSystem::update(double dt){
     auto polygons = scene->getComponentArray<MeshPolygonComponent>();
     for (int i = 0; i < polygons->size(); i++){
         MeshPolygonComponent& polygon = polygons->getComponentFromIndex(i);
+        if (polygon.automaticFlipY && polygon.flipY != flipY)
+            polygon.needUpdatePolygon = true;
 
         Entity entity = polygons->getEntity(i);
         Signature signature = scene->getSignature(entity);

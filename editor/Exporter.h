@@ -102,6 +102,8 @@ namespace doriax::editor {
         std::set<fs::path> luaCopiedSources;
         // images their sprite sheets keep out
         std::set<std::string> sheetImagesLeftOut;
+        // images that compressImages() keeps every pixel of
+        std::set<std::string> dataImages;
         // FBX the scenes use, and the source id they were saved from
         std::map<std::string, std::string> sceneFbxModels;
         std::set<fs::path> luaExportedPaths;
@@ -162,6 +164,7 @@ namespace doriax::editor {
         bool loadAndSaveAllScenes();
         bool copyGenerated();
         bool copyAssets();
+        bool compressImages();
         bool copyLua();
         bool copyPluginLua();
         bool copyCppScripts();

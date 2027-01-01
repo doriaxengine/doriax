@@ -23,6 +23,7 @@
 #include <limits>
 #include <map>
 #include <mutex>
+#include <set>
 #include <unordered_set>
 
 #include "component/ActionComponent.h"
@@ -59,12 +60,14 @@
 #include "component/Body2DComponent.h"
 #include "subsystem/UISystem.h"
 #include "subsystem/MeshSystem.h"
+#include "subsystem/PhysicsSystem.h"
 #include "component/Body3DComponent.h"
 #include "component/Joint2DComponent.h"
 #include "component/Joint3DComponent.h"
 
 #include "component/TilemapComponent.h"
 #include "component/InstancedMeshComponent.h"
+#include "command/type/AddComponentCmd.h"
 #include "command/type/MultiPropertyCmd.h"
 #include "command/type/PropertyCmd.h"
 
@@ -162,6 +165,120 @@ void editor::ProjectUtils::addSheetFramesCmds(Project* project, uint32_t sceneId
     multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, cpType, "frameRegion", toVector4(first->region));
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "width", first->width);
     multiCmd->addPropertyCmd<unsigned int>(project, sceneId, entity, cpType, "height", first->height);
+}
+
+std::vector<editor::ProjectUtils::UIFrame> editor::ProjectUtils::getUIFrames(EntityRegistry* registry, Entity entity) {
+    std::vector<UIFrame> frames;
+    const std::string sheetPath = getShownSheet(registry, entity);
+    const std::string shownTexture = getShownTexture(registry, entity).second;
+    if (ImageComponent* image = registry->findComponent<ImageComponent>(entity)) {
+        frames.push_back({ComponentType::ImageComponent, "frame", &image->frame, shownTexture, sheetPath});
+    }
+    if (ButtonComponent* button = registry->findComponent<ButtonComponent>(entity)) {
+        const auto add = [&](const std::string& state, SpriteFrameData& frame, const Texture& texture) {
+            // a state without its own texture keeps the normal one
+            const bool own = !texture.getPath().empty();
+            frames.push_back({ComponentType::ButtonComponent, "frame" + state, &frame, own ? "texture" + state : shownTexture,
+                              own ? SpriteSheet::getSheetPath(texture.getPath()) : sheetPath});
+        };
+        add("Hovered", button->frameHovered, button->textureHovered);
+        add("Pressed", button->framePressed, button->texturePressed);
+        add("Disabled", button->frameDisabled, button->textureDisabled);
+    }
+    return frames;
+}
+
+void editor::ProjectUtils::addUIFrameCmds(Project* project, uint32_t sceneId, Entity entity, ComponentType component, const std::string& property,
+                                          const SheetFrame* frame, MultiPropertyCmd* multiCmd) {
+    SpriteFrameData shown = component == ComponentType::ImageComponent ? ImageComponent().frame : SpriteFrameData::none();
+    if (frame) {
+        shown = {frame->name, frame->rect, frame->region};
+    }
+    multiCmd->addPropertyCmd<std::string>(project, sceneId, entity, component, property + ".name", shown.name);
+    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, component, property + ".rect", shown.rect.getVector());
+    multiCmd->addPropertyCmd<Vector4>(project, sceneId, entity, component, property + ".region", shown.region.getVector());
+}
+
+std::vector<SpriteFrameData> editor::ProjectUtils::getAnimationFrames(Project* project, EntityRegistry* registry, Entity target) {
+    if (const ImageComponent* image = registry->findComponent<ImageComponent>(target)) {
+        const std::string sheetPath = image->frames.empty() ? getShownSheet(registry, target) : "";
+        const PackedSheet* packed = sheetPath.empty() ? nullptr : project->getPackedSheet(sheetPath);
+        return packed ? packed->getSpriteFrames() : image->frames;
+    }
+    if (const SpriteComponent* sprite = registry->findComponent<SpriteComponent>(target)) {
+        return std::vector<SpriteFrameData>(sprite->framesRect.data(), sprite->framesRect.data() + sprite->numFramesRect);
+    }
+    return {};
+}
+
+std::set<Entity> editor::ProjectUtils::getAnimatedEntities(EntityRegistry* registry) {
+    std::set<Entity> targets;
+    auto animations = registry->getComponentArray<SpriteAnimationComponent>();
+    for (size_t i = 0; i < animations->size(); i++) {
+        if (const ActionComponent* action = registry->findComponent<ActionComponent>(animations->getEntity(i))) {
+            targets.insert(action->target);
+        }
+    }
+    return targets;
+}
+
+void editor::ProjectUtils::addAnimationFramesCmd(Project* project, uint32_t sceneId, Entity target, MultiPropertyCmd* multiCmd) {
+    Scene* scene = project->getScene(sceneId)->scene;
+    const ImageComponent* image = scene->findComponent<ImageComponent>(target);
+    if (image && image->frames.empty()) {
+        multiCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneId, target, ComponentType::ImageComponent, "frames",
+            getAnimationFrames(project, scene, target));
+    }
+}
+
+std::pair<editor::ComponentType, std::string> editor::ProjectUtils::getShownTexture(EntityRegistry* registry, Entity entity) {
+    if (registry->findComponent<ButtonComponent>(entity)) {
+        return {ComponentType::ButtonComponent, "textureNormal"};
+    }
+    return {ComponentType::UIComponent, "texture"};
+}
+
+std::string editor::ProjectUtils::getShownSheet(EntityRegistry* registry, Entity entity) {
+    const UIComponent* ui = registry->findComponent<UIComponent>(entity);
+    const ButtonComponent* button = registry->findComponent<ButtonComponent>(entity);
+    // a button without its own takes the one of the image when it loads
+    if (button && !button->textureNormal.empty()) {
+        return SpriteSheet::getSheetPath(button->textureNormal.getPath());
+    }
+    return ui ? SpriteSheet::getSheetPath(ui->texture.getPath()) : "";
+}
+
+void editor::ProjectUtils::addTextureCmds(Project* project, uint32_t sceneId, Entity entity, ComponentType component, const std::string& property,
+                                          const Texture& texture, MultiPropertyCmd* multiCmd, std::function<void()> onValueChanged) {
+    multiCmd->addPropertyCmd<Texture>(project, sceneId, entity, component, property, texture, onValueChanged);
+
+    Scene* scene = project->getScene(sceneId)->scene;
+    const ImageComponent* image = scene->findComponent<ImageComponent>(entity);
+    if (!image) {
+        return;
+    }
+
+    const std::string sheetPath = SpriteSheet::getSheetPath(texture.getPath());
+    const bool shownChanged = getShownTexture(scene, entity) == std::make_pair(component, property);
+    for (const UIFrame& frame : getUIFrames(scene, entity)) {
+        std::string newSheet = frame.sheetPath;
+        if (component == frame.component && property == "texture" + frame.property.substr(std::string("frame").size())) {
+            // a state that loses its texture is back to the normal one
+            newSheet = texture.getPath().empty() ? getShownSheet(scene, entity) : sheetPath;
+        } else if (shownChanged && property == frame.textureProperty) {
+            newSheet = sheetPath;
+        }
+        if (newSheet == frame.sheetPath) {
+            continue;
+        }
+
+        const PackedSheet* packed = newSheet.empty() ? nullptr : project->getPackedSheet(newSheet);
+        addUIFrameCmds(project, sceneId, entity, frame.component, frame.property, packed ? packed->findFrame(frame.frame->name) : nullptr, multiCmd);
+        if (frame.frame == &image->frame && !image->frames.empty()) {
+            multiCmd->addPropertyCmd<std::vector<SpriteFrameData>>(project, sceneId, entity, ComponentType::ImageComponent, "frames",
+                packed ? packed->getSpriteFrames() : std::vector<SpriteFrameData>());
+        }
+    }
 }
 
 bool editor::ProjectUtils::isEdgeClampedSlot(Scene* scene, Entity entity, ComponentType component, const std::string& property) {
@@ -410,7 +527,7 @@ namespace {
 
     // the graph text and compiler version, as a stamp; raise it when the written code changes
     std::string logicStamp(const std::string& graphText) {
-        constexpr int compilerVersion = 4;
+        constexpr int compilerVersion = 14;
         uint64_t hash = 1469598103934665603ull;
         for (unsigned char c : graphText) {
             hash ^= c;
@@ -477,8 +594,10 @@ editor::LogicLanguage editor::ProjectUtils::getLogicLanguage(const Project* proj
     return logicLanguage(project, known.language);
 }
 
-editor::GraphResult editor::ProjectUtils::compileLogicGraph(const Project* project, const GraphDocument& graph, const std::string& fileName) {
-    return LogicGraphCompiler::compile(graph, fileName, LogicGraphCompiler::getModuleName(fileName), getLogicLanguage(project, graph));
+editor::GraphResult editor::ProjectUtils::compileLogicGraph(const Project* project, const GraphDocument& graph, const std::filesystem::path& path) {
+    // the errors of its script name it as Output finds it
+    const std::string name = FileUtils::pathToGenericUtf8(project->normalizeToProjectRelative(path));
+    return LogicGraphCompiler::compile(graph, name, LogicGraphCompiler::getModuleName(name), getLogicLanguage(project, graph));
 }
 
 std::filesystem::path editor::ProjectUtils::getLogicScriptPath(const Project* project, const std::filesystem::path& graph, LogicLanguage language) {
@@ -492,6 +611,17 @@ std::filesystem::path editor::ProjectUtils::getLogicScriptPath(const Project* pr
     else
         script.replace_extension(".lua");
     return project->getProjectInternalPath() / "generated" / "logic" / script;
+}
+
+std::filesystem::path editor::ProjectUtils::findLogicGraph(const Project* project, const std::filesystem::path& script) {
+    const std::filesystem::path relative = script.lexically_relative(project->getProjectInternalPath() / "generated" / "logic");
+    if (relative.empty() || *relative.begin() == "..")
+        return {};
+    std::error_code ec;
+    for (const auto& entry : std::filesystem::directory_iterator(project->getLuaPath() / relative.parent_path(), ec))
+        if (Util::isLogicGraphFile(entry.path().string()) && getLogicScriptPath(project, entry.path(), LogicLanguage::CPP) == script)
+            return entry.path();
+    return {};
 }
 
 bool editor::ProjectUtils::writeLogicScript(const Project* project, const std::filesystem::path& graph, const std::string& graphText, const GraphResult& compiled,
@@ -594,8 +724,7 @@ std::filesystem::path editor::ProjectUtils::buildLogicScript(const Project* proj
     if (language == LogicLanguage::CPP)
         current = current && std::filesystem::exists(std::filesystem::path(script).replace_extension(".h"), ec);
     if (read && !current) {
-        const std::string name = fullPath.filename().string();
-        const GraphResult compiled = LogicGraphCompiler::compile(document, name, LogicGraphCompiler::getModuleName(name), language);
+        const GraphResult compiled = compileLogicGraph(project, document, fullPath);
         if (compiled.success)
             writeLogicScript(project, fullPath, text.str(), compiled, language, problem);
         else
@@ -1734,6 +1863,13 @@ void editor::ProjectUtils::addEntityComponent(EntityRegistry* registry, Entity e
                 registry->addComponent<Ragdoll3DComponent>(entity, Stream::decodeRagdoll3DComponent(componentNode));
             }
             break;
+        case ComponentType::Vehicle3DComponent:
+            if (!componentNode.IsDefined() || componentNode.IsNull()){
+                registry->addComponent<Vehicle3DComponent>(entity, {});
+            }else{
+                registry->addComponent<Vehicle3DComponent>(entity, Stream::decodeVehicle3DComponent(componentNode));
+            }
+            break;
         case ComponentType::KeyframeTracksComponent:
             if (!componentNode.IsDefined() || componentNode.IsNull()){
                 registry->addComponent<KeyframeTracksComponent>(entity, {});
@@ -2023,6 +2159,26 @@ std::vector<Entity> editor::ProjectUtils::getBones2DUnder(Scene* scene, const st
         }
     }
     return bones;
+}
+
+bool editor::ProjectUtils::addVehicle3DCmds(Project* project, uint32_t sceneId, Entity entity, MultiPropertyCmd* multiCmd) {
+    Scene* scene = project->getScene(sceneId)->scene;
+    const std::vector<Vehicle3DAxle> axles = PhysicsSystem::findVehicle3DAxles(scene, entity);
+
+    if (!scene->findComponent<Vehicle3DComponent>(entity)) {
+        multiCmd->addCommand(std::make_unique<AddComponentCmd>(project, sceneId, entity, ComponentType::Vehicle3DComponent));
+    }
+    if (!axles.empty()) {
+        multiCmd->addPropertyCmd<std::vector<Vehicle3DAxle>>(project, sceneId, entity, ComponentType::Vehicle3DComponent, "axles", axles);
+    }
+    if (!scene->findComponent<Body3DComponent>(entity)) {
+        multiCmd->addCommand(std::make_unique<AddComponentCmd>(project, sceneId, entity, ComponentType::Body3DComponent));
+        multiCmd->addPropertyCmd<BodyType>(project, sceneId, entity, ComponentType::Body3DComponent, "type", BodyType::DYNAMIC);
+        multiCmd->addPropertyCmd<Shape3D>(project, sceneId, entity, ComponentType::Body3DComponent, "shapes[0]", PhysicsSystem::fitVehicle3DBody(scene, entity, axles));
+        multiCmd->addPropertyCmd<size_t>(project, sceneId, entity, ComponentType::Body3DComponent, "numShapes", 1);
+    }
+
+    return !axles.empty();
 }
 
 void editor::ProjectUtils::addMissingBone2DRests(Project* project, uint32_t sceneId, Entity skeleton, MultiPropertyCmd* multiCmd) {
@@ -2363,6 +2519,12 @@ YAML::Node editor::ProjectUtils::removeEntityComponent(EntityRegistry* registry,
                 oldComponent = Stream::encodeRagdoll3DComponent(registry->getComponent<Ragdoll3DComponent>(entity));
             }
             registry->removeComponent<Ragdoll3DComponent>(entity);
+            break;
+        case ComponentType::Vehicle3DComponent:
+            if (encodeComponent){
+                oldComponent = Stream::encodeVehicle3DComponent(registry->getComponent<Vehicle3DComponent>(entity));
+            }
+            registry->removeComponent<Vehicle3DComponent>(entity);
             break;
         case ComponentType::KeyframeTracksComponent:
             if (encodeComponent){
@@ -3110,6 +3272,7 @@ editor::ProjectUtils::EntityClassInfo editor::ProjectUtils::getEntityClassInfo(S
     if (signature.test(scene->getComponentId<WaterExclusionComponent>())) return objectClass("WaterExclusion");
     if (signature.test(scene->getComponentId<Body2DComponent>()))      return handleClass("Body2D");
     if (signature.test(scene->getComponentId<Character2DComponent>())) return handleClass("Character2D");
+    if (signature.test(scene->getComponentId<Vehicle3DComponent>())) return handleClass("Vehicle3D");
     if (signature.test(scene->getComponentId<Body3DComponent>()))      return handleClass("Body3D");
     if (signature.test(scene->getComponentId<Character3DComponent>())) return handleClass("Character3D");
     if (signature.test(scene->getComponentId<SoftBody3DComponent>())) return handleClass("SoftBody3D");
@@ -3158,7 +3321,7 @@ static std::string decodeUri(const std::string& uri) {
     return decoded;
 }
 
-std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const std::filesystem::path& modelFile, const std::filesystem::path& folder) {
+std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const std::filesystem::path& modelFile, const std::filesystem::path& folder, bool dataOnly) {
     namespace fs = std::filesystem;
     std::vector<fs::path> images;
     const fs::path base = folder.empty() ? modelFile.parent_path() : folder;
@@ -3192,8 +3355,19 @@ std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const st
         if (json.is_discarded() || !json.contains("images") || !json["images"].is_array()) {
             return images;
         }
-        for (const nlohmann::json& image : json["images"]) {
-            if (!image.is_object() || !image.contains("uri") || !image["uri"].is_string()) {
+        std::set<int> data; // images
+        const auto getIndex = [](const nlohmann::json& node, const std::string& path) {
+            const nlohmann::json::json_pointer pointer(path);
+            return node.contains(pointer) && node[pointer].is_number_integer() ? node[pointer].get<int>() : -1;
+        };
+        for (const nlohmann::json& material : json.contains("materials") ? json["materials"] : nlohmann::json::array()) {
+            for (const char* slot : {"/normalTexture/index", "/occlusionTexture/index", "/pbrMetallicRoughness/metallicRoughnessTexture/index"}) {
+                data.insert(getIndex(json, "/textures/" + std::to_string(getIndex(material, slot)) + "/source"));
+            }
+        }
+        for (size_t i = 0; i < json["images"].size(); i++) {
+            const nlohmann::json& image = json["images"][i];
+            if (!image.is_object() || !image.contains("uri") || !image["uri"].is_string() || (dataOnly && !data.count((int)i))) {
                 continue;
             }
             const std::string uri = image["uri"].get<std::string>();
@@ -3222,8 +3396,10 @@ std::vector<std::filesystem::path> editor::ProjectUtils::getModelImages(const st
                 if (!(materialWords >> keyword)) {
                     continue;
                 }
-                const bool map = keyword.rfind("map_", 0) == 0 || keyword == "bump" || keyword == "disp" ||
-                    keyword == "decal" || keyword == "norm" || keyword == "refl";
+                // the normal and the occlusion maps, see MeshSystem::loadOBJ
+                const bool data = keyword == "norm" || keyword == "map_Ka";
+                const bool map = data || (!dataOnly && (keyword.rfind("map_", 0) == 0 || keyword == "bump" || keyword == "disp" ||
+                    keyword == "decal" || keyword == "refl"));
                 // the file comes after the options
                 while (map && materialWords >> word) {
                     last = word;

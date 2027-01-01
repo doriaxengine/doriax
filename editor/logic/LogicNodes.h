@@ -8,6 +8,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace doriax::editor {
@@ -50,6 +51,14 @@ namespace doriax::editor {
         bool runs() const;
     };
 
+    // a method of a script, written as bool held(string what)
+    struct LogicMethod {
+        std::string name;
+        std::string result;                                         // a variable type, empty when it gives nothing
+        std::vector<std::pair<std::string, std::string>> params;    // type and name
+        bool listed = false;                                        // with parentheses, which tell what it takes
+    };
+
     class LogicNodes : public NodeRegistry {
     public:
         static const LogicNodes& get();
@@ -59,8 +68,8 @@ namespace doriax::editor {
 
         const LogicNodeType* find(const std::string& id) const;
 
-        // a node's pins, with variable types and Self's class
-        static void getPins(const GraphDocument& graph, const GraphNode& node, const LogicNodeType& type, std::vector<NodePin>& inputs, std::vector<NodePin>& outputs);
+        // a node's pins, with variable types and Self's class; false on a bad method
+        static bool getPins(const GraphDocument& graph, const GraphNode& node, const LogicNodeType& type, std::vector<NodePin>& inputs, std::vector<NodePin>& outputs);
         static bool canLink(const std::string& fromType, const std::string& toType);
 
         // the pin type of a variable type, as float gives number
@@ -68,6 +77,12 @@ namespace doriax::editor {
         static const std::vector<std::string>& getVariableTypes();
         // what a new variable of a type holds
         static GraphValue getVariableDefault(const std::string& variableType);
+        // the method On Call or Call Method names; false when it does not read as one
+        static bool getMethod(const GraphNode& node, LogicMethod& method);
+        // the On Call of that name
+        static const GraphNode* findMethod(const GraphDocument& graph, const std::string& name, LogicMethod& method);
+        // the pin type of what it takes or gives: an entity itself, not the object a variable holds
+        static std::string getMethodPinType(const std::string& variableType);
         // numbers in a pin type, 1 for scalars
         static int getComponentCount(const std::string& pinType);
         // a method, property or constant of the engine API
@@ -80,7 +95,7 @@ namespace doriax::editor {
         static const std::string* findCppSymbol(const std::string& key, bool write = false);
         // what that symbol gives when read
         static CppResult getCppResult(const std::string& key);
-        // classes C++ holds by pointer, as Scene
+        // what C++ holds by pointer, as Scene
         static bool isPointerClass(const std::string& type);
         // the header of an engine class or enum, null for another type
         static const std::string* findHeader(const std::string& type);
@@ -90,6 +105,8 @@ namespace doriax::editor {
         static bool isEntityClass(const std::string& type);
         // an entity in general read as one of those, or the reverse
         static bool isEntityCast(const std::string& fromType, const std::string& toType);
+        // collision bits, a whole number from 0 to 65535
+        static bool isBits(const GraphValue& value);
 
     private:
         LogicNodes();

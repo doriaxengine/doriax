@@ -92,6 +92,7 @@ namespace doriax{
         // Resolve of each terrain's foliageLayers. Kept here so the authored component stays copiable.
         std::unordered_map<Entity, std::vector<TerrainFoliageInstances>> terrainFoliage;
 
+        static bool keepGLTFImage(tinygltf::Image* image, const int index, std::string* err, std::string* warn, int reqWidth, int reqHeight, const unsigned char* bytes, int size, void* userData);
         static void decodeGLTFImage(tinygltf::Image& image, size_t index, int maxDimension);
         template<typename Fn>
         static void parallelForIndexed(size_t count, Fn&& fn, size_t maxWorkers = 0);
@@ -102,7 +103,6 @@ namespace doriax{
         bool createTilemap(TilemapComponent& tilemap, MeshComponent& mesh);
 
         void changeFlipY(bool& flipY, CameraComponent& camera, MeshComponent& mesh);
-        static Rect normalizeTileRect(Rect tileRect, unsigned int texWidth, unsigned int texHeight);
 
         // Mesh aux
         std::vector<float> getCylinderSideNormals(float baseRadius, float topRadius, float height, float slices);
@@ -253,6 +253,12 @@ namespace doriax{
         // Foliage ownership, for editor shader collection and selection.
         std::vector<Entity> getFoliageEntities(Entity terrainEntity) const;
         Entity getFoliageOwner(Entity foliageEntity) const;
+        // Loads the map the placement reads, false while it is on its way
+        bool loadFoliageDensity(TerrainFoliageLayer& layer);
+        // Instances in terrain-local space, drawn or not, of the cells within reach of a place
+        void getFoliageInstances(TerrainComponent& terrain, TerrainFoliageLayer& layer, const Vector3& center, float reach, std::vector<InstanceData>& instances);
+        // Nearest instance within reach of a world point. Layer -1 looks at the solid ones
+        FoliageInstance findFoliage(Entity terrainEntity, const Vector3& worldPoint, float reach, int layer);
         // Reloads the foliage chunks drawn from a model file that changed on disk
         void reloadFoliageMesh(const std::string& filename);
         // Retries the failed loads of a file that appeared or changed on disk
@@ -386,6 +392,8 @@ namespace doriax{
         bool raycastTerrainSurface(const Ray& ray, TerrainComponent& terrain, Transform& transform, Vector3& worldPoint);
         // Height and normal in terrain-local space, the surface the foliage scatter uses
         void sampleTerrainSurface(TerrainComponent& terrain, float localX, float localZ, float& height, Vector3& normal);
+        // the same in world space, where the terrain is now, loading the height map if it is still missing
+        void getTerrainSurface(Entity entity, float x, float z, float& height, Vector3& normal);
 
         bool hasPendingAsyncModelLoads() const;
         void cancelAsyncModelLoads();

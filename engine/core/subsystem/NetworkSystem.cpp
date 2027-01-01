@@ -16,6 +16,7 @@
 #ifdef DORIAX_PHYSICS_3D
 #include "object/physics/Body3D.h"
 #include "component/Character3DComponent.h"
+#include "component/Vehicle3DComponent.h"
 #endif
 
 #include <algorithm>
@@ -250,6 +251,13 @@ void NetworkSystem::setFollowing(Replica& replica, bool following){
             body.setAngularVelocity(Vector3::ZERO);
         }
         replica.dynamic = following;
+
+        if (Vehicle3DComponent* vehicle = scene->findComponent<Vehicle3DComponent>(replica.entity)){
+            vehicle->throttle = 0;
+            vehicle->steering = 0;
+            vehicle->brake = 0;
+            vehicle->handbrake = 0;
+        }
     }
 
     Character3DComponent* character = scene->findComponent<Character3DComponent>(replica.entity);

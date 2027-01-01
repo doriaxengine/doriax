@@ -6,6 +6,7 @@
 #include "editor/Out.h"
 #include "util/ShapeParameters.h"
 #include "util/ProjectUtils.h"
+#include "subsystem/PhysicsSystem.h"
 #include "util/ScopedRedoEntityIds.h"
 #include "Stream.h"
 #include "command/type/DeleteEntityCmd.h"
@@ -534,6 +535,47 @@ bool editor::CreateEntityCmd::execute(){
         }
         scene->addComponent<SoftBody3DComponent>(entity, softBody);
 
+    }else if (type == EntityCreationType::VEHICLE3D){
+
+        scene->addComponent<Transform>(entity, {});
+
+        auto addPart = [&](const char* name, const Vector3& position, const Vector4& color) -> MeshComponent& {
+            Entity part = scene->createUserEntity();
+            scene->setEntityName(part, name);
+            scene->addComponent<Transform>(part, {});
+            scene->addComponent<MeshComponent>(part, {});
+            scene->getComponent<Transform>(part).position = position;
+            scene->addEntityChild(entity, part, false);
+            registerChildEntity(part, entity);
+
+            MeshComponent& mesh = scene->getComponent<MeshComponent>(part);
+            mesh.submeshes[0].material.baseColorFactor = color;
+            return mesh;
+        };
+        auto meshes = scene->getSystem<MeshSystem>();
+        const Vector4 dark(0.03f, 0.03f, 0.03f, 1.0f);
+
+        // standing on the ground, faces +Z
+        meshes->createBox(addPart("Chassis", Vector3(0.0f, 0.65f, 0.0f), Vector4(0.6f, 0.05f, 0.03f, 1.0f)), 1.7f, 0.5f, 4.2f);
+        meshes->createBox(addPart("Cabin", Vector3(0.0f, 1.15f, -0.4f), dark), 1.5f, 0.5f, 2.0f);
+        for (const char* name : {"WheelFrontLeft", "WheelFrontRight", "WheelBackLeft", "WheelBackRight"}){
+            const std::string wheel = name;
+            const Vector3 position(wheel.find("Left") != std::string::npos ? 0.8f : -0.8f, 0.35f, wheel.find("Front") != std::string::npos ? 1.3f : -1.3f);
+            meshes->createCylinder(addPart(name, position, dark), 0.35f, 0.35f, 0.25f);
+            scene->getComponent<Transform>(childEntities.back().entity).rotation = Quaternion(90.0f, Vector3::UNIT_Z);
+        }
+
+        Vehicle3DComponent vehicle;
+        vehicle.axles = PhysicsSystem::findVehicle3DAxles(scene, entity);
+
+        Body3DComponent body;
+        body.type = BodyType::DYNAMIC;
+        body.shapes[0] = PhysicsSystem::fitVehicle3DBody(scene, entity, vehicle.axles);
+        body.numShapes = 1;
+
+        scene->addComponent<Body3DComponent>(entity, body);
+        scene->addComponent<Vehicle3DComponent>(entity, vehicle);
+
     }else if (type == EntityCreationType::SKY){
 
         scene->addComponent<SkyComponent>(entity, {});
@@ -815,9 +857,6 @@ bool editor::CreateEntityCmd::execute(){
     addToBundle = addToBundle && !project->isScenePlaying(sceneId);
     if (addToBundle){
         project->addEntityToBundle(sceneId, std::vector<Entity>{entity}, parent, false);
-        for (const auto& child : childEntities){
-            project->addEntityToBundle(sceneId, std::vector<Entity>{child.entity}, child.parent, false);
-        }
     }
 
     if (!quiet){
@@ -832,9 +871,6 @@ void editor::CreateEntityCmd::undo(){
 
     if (sceneProject){
         if (addToBundle){
-            for (const auto& child : childEntities){
-                project->removeEntityFromBundle(sceneId, child.entity, false);
-            }
             project->removeEntityFromBundle(sceneId, entity, false);
         }
 

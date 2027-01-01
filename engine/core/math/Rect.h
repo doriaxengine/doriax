@@ -20,14 +20,14 @@ namespace doriax {
         
         Rect();
         Rect(float x, float y, float width, float height);
-        Rect(const Rect& t) noexcept;
+        Rect(const Rect& t) noexcept = default;
         Rect(const Vector4& v);
 
         std::string toString() const;
         
         float operator [] ( const size_t i ) const;
         float& operator [] ( const size_t i );
-        Rect& operator = (const Rect& t) noexcept;
+        Rect& operator = (const Rect& t) noexcept = default;
         Rect& operator = (const Vector4& v);
         bool operator == (const Rect& t) const;
         bool operator != (const Rect& t) const;
@@ -41,7 +41,7 @@ namespace doriax {
         float getHeight() const;
         void setHeight(float height);
 
-        Vector4 getVector();
+        Vector4 getVector() const;
         
         float* ptr();
         
@@ -53,6 +53,8 @@ namespace doriax {
         bool contains(Vector2 point);
 
         bool isNormalized() const;
+        // from pixels of a picture of this size to shares of it
+        Rect normalized(unsigned int width, unsigned int height) const;
         bool isZero() const;
     };
         

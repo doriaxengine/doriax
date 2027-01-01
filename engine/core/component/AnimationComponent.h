@@ -14,6 +14,7 @@ namespace doriax{
         Entity action = NULL_ENTITY;
         uint32_t track = 0; // Used for editor timeline organization
         bool started = false; // the action already started in this run of the animation
+        float time = -1; // into the action in the last update, negative before its start
     };
 
     struct DORIAX_API AnimationComponent{
@@ -35,6 +36,7 @@ namespace doriax{
         float fadeTarget = 1.0f;
         float fadeSpeed = 0.0f;      // 0 = no fade in progress (instant)
         bool stopOnFadeOut = false;  // stop() the animation once a fade reaches 0
+        bool fadingOut = false;      // on its way out in the last update
         bool keepWeight = false;     // weight set for the next start, which keeps it
 
         unsigned int nestedUpdate = 0; // last update another animation set its time in

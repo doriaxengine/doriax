@@ -13,6 +13,7 @@ struct VertexContext {
     vec4 instance;        // the instance's custom value, 0 without instancing
     vec3 objectPosition;  // the object's world origin, an instance's own if instanced
     vec3 objectScale;
+    mat3 objectToWorld;   // turns the object's directions into world space, scale left out
     float character;      // place of a letter in a rich text, 0 elsewhere
     vec4 fx;              // values of the [fx] tag around it
 };
@@ -84,12 +85,15 @@ struct VertexContext {
         context.instance = vec4(0.0);
         context.objectPosition = vec3(0.0);
         context.objectScale = vec3(1.0);
+        context.objectToWorld = mat3(1.0);
         context.character = 0.0;
         context.fx = vec4(0.0);
         #ifdef HOOK_OBJECT
             mat4 objectMatrix = getHookObjectMatrix();
             context.objectPosition = objectMatrix[3].xyz;
             context.objectScale = vec3(length(objectMatrix[0].xyz), length(objectMatrix[1].xyz), length(objectMatrix[2].xyz));
+            vec3 unscale = 1.0 / max(context.objectScale, vec3(1e-6));
+            context.objectToWorld = mat3(objectMatrix[0].xyz * unscale.x, objectMatrix[1].xyz * unscale.y, objectMatrix[2].xyz * unscale.z);
         #endif
         #ifdef HOOK_NORMAL
             context.normal = getHookNormal(boneTransform);

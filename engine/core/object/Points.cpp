@@ -3,6 +3,7 @@
 
 #include "Points.h"
 #include "subsystem/RenderSystem.h"
+#include "util/Angle.h"
 
 using namespace doriax;
 
@@ -93,7 +94,7 @@ void Points::addPoint(Vector3 position, Vector4 color, float size, float rotatio
     point.position = position;
     point.color = color;
     point.size = size;
-    point.rotation = rotation;
+    point.rotation = Angle::defaultToRad(rotation);
 
     addPoint(point);
 }
@@ -104,7 +105,7 @@ void Points::addPoint(Vector3 position, Vector4 color, float size, float rotatio
     point.position = position;
     point.color = color;
     point.size = size;
-    point.rotation = rotation;
+    point.rotation = Angle::defaultToRad(rotation);
     point.textureRect = textureRect;
 
     addPoint(point);
@@ -164,7 +165,7 @@ void Points::updatePoint(size_t index, Vector3 position, Vector4 color, float si
     point.position = position;
     point.color = color;
     point.size = size;
-    point.rotation = rotation;
+    point.rotation = Angle::defaultToRad(rotation);
 
     updatePoint(index, point);
 }
@@ -175,7 +176,7 @@ void Points::updatePoint(size_t index, Vector3 position, Vector4 color, float si
     point.position = position;
     point.color = color;
     point.size = size;
-    point.rotation = rotation;
+    point.rotation = Angle::defaultToRad(rotation);
     point.textureRect = textureRect;
 
     updatePoint(index, point);

@@ -57,6 +57,9 @@ void Animation::fadeIn(float duration){
     action.stopTrigger = false;
     action.pauseTrigger = false;
 
+    // one on its way out would only play what is left of it, a loop goes on
+    const bool playAgain = alreadyRunning && animation.stopOnFadeOut && animation.fadingOut && !animation.loop;
+
     animation.weight = std::clamp(animation.weight, 0.0f, 1.0f);
     animation.keepWeight = false;
 
@@ -66,7 +69,8 @@ void Animation::fadeIn(float duration){
         animation.fadeSpeed = 0.0f;
         animation.stopOnFadeOut = false;
     }else{
-        if (!alreadyRunning){
+        // the last pose of one that ended on its way out still has a weight
+        if (!alreadyRunning && !animation.stopOnFadeOut){
             animation.weight = 0.0f;
         }
 
@@ -75,7 +79,10 @@ void Animation::fadeIn(float duration){
         animation.stopOnFadeOut = false;
     }
 
-    if (!alreadyRunning){
+    // last, a callback can move the components
+    if (playAgain){
+        scene->getSystem<ActionSystem>()->animationRestart(entity);
+    }else if (!alreadyRunning){
         start();
     }
 }
@@ -88,7 +95,8 @@ void Animation::fadeOut(float duration){
 
     // A clip that has not reached the action-system tick yet can still have a
     // pending start. Cancel it directly instead of allowing both clips to start.
-    if (action.state == ActionState::Stopped){
+    // The last pose of one that ended while it faded out goes on with the new fade.
+    if (action.state == ActionState::Stopped && (!animation.stopOnFadeOut || duration <= 0.0f)){
         action.startTrigger = false;
         action.stopTrigger = false;
         action.pauseTrigger = false;
@@ -170,10 +178,8 @@ void Animation::setOwnedActions(bool ownedActions){
     animation.ownedActions = ownedActions;
 }
 
-const float &Animation::getDuration() const{
-    AnimationComponent& animation = getComponent<AnimationComponent>();
-
-    return animation.duration;
+float Animation::getDuration() const{
+    return scene->getSystem<ActionSystem>()->getDuration(entity);
 }
 
 void Animation::setDuration(const float &duration){
@@ -264,7 +270,10 @@ void Animation::setActionFrameEntity(unsigned int index, Entity action){
     AnimationComponent& animation = getComponent<AnimationComponent>();
 
     try{
-        animation.actions.at(index).action = action;
+        ActionFrame& frame = animation.actions.at(index);
+        frame.action = action;
+        frame.started = false;
+        frame.time = -1;
     }catch (const std::out_of_range& e){
         Log::error("Retrieving non-existent action: %s", e.what());
         throw;

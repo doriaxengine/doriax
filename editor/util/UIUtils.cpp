@@ -4,6 +4,7 @@
 #include "UIUtils.h"
 #include "App.h"
 #include "FileUtils.h"
+#include "Theme.h"
 #include "external/IconsFontAwesome6.h"
 #include "window/widget/InputTextContextMenu.h"
 #include "imgui_internal.h"
@@ -755,6 +756,52 @@ void UIUtils::toolbarSameLine(const char* label, float spacing) {
 void UIUtils::toolbarSameLine(float width, float spacing) {
     ImGui::SameLine(0.0f, spacing);
     if (ImGui::GetContentRegionAvail().x < width) ImGui::NewLine();
+}
+
+int UIUtils::maskGrid(const char* id, int count, uint32_t lit, uint32_t any, const char* help, float trailing) {
+    int clicked = -1;
+    int hovered = -1;
+
+    ImGui::PushID(id);
+    ImGui::PushFont(ImGui::GetFont(), ImGui::GetFontSize() * 0.8f);
+    const float spacing = 1.0f;
+    const ImVec2 size(ImGui::CalcTextSize("20").x + 4.0f, ImGui::GetFontSize() + 4.0f);
+    // two rows when they fit, else four
+    const int perRow = (ImGui::GetContentRegionAvail().x - trailing >= size.x * (count / 2) + spacing * (count / 2 - 1)) ? count / 2 : count / 4;
+    const ImVec4 dimmed = ImLerp(ImGui::GetStyle().Colors[ImGuiCol_Button], Theme::Colors::ButtonActivated, 0.5f);
+
+    // the reset button's baseline would make the first row taller
+    ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset = 0.0f;
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(spacing, spacing));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, 0.0f));
+    for (int cell = 0; cell < count; cell++) {
+        if (cell % perRow != 0)
+            ImGui::SameLine();
+        const bool colored = (any >> cell) & 1;
+        if (colored)
+            ImGui::PushStyleColor(ImGuiCol_Button, ((lit >> cell) & 1) ? Theme::Colors::ButtonActivated : dimmed);
+        if (ImGui::Button(std::to_string(cell + 1).c_str(), size))
+            clicked = cell;
+        if (colored)
+            ImGui::PopStyleColor();
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_ForTooltip))
+            hovered = cell;
+    }
+    ImGui::PopStyleVar(2);
+    ImGui::PopFont();
+    ImGui::PopID();
+
+    if (hovered >= 0 && ImGui::BeginTooltip()) {
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 35.0f);
+        if (count == 16)
+            ImGui::Text("Category %d: 0x%04X", hovered + 1, 1u << hovered);
+        else
+            ImGui::Text("Layer %d", hovered + 1);
+        ImGui::TextDisabled("%s", help);
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+    return clicked;
 }
 
 bool UIUtils::cancelButton(const char* label, const ImVec2& size, bool whileTyping) {

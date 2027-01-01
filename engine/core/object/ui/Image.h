@@ -5,9 +5,17 @@
 #define IMAGE_H
 
 #include "UILayout.h"
+#include "action/SpriteAnimation.h"
+
+#include <memory>
 
 namespace doriax{
     class DORIAX_API Image: public UILayout{
+    private:
+        std::shared_ptr<SpriteAnimation> animation;
+
+        void applyFrame(const SpriteFrameData& frame);
+
     public:
         Image(Scene* scene);
         Image(Scene* scene, Entity entity);
@@ -29,6 +37,10 @@ namespace doriax{
         unsigned int getPatchMarginRight() const;
         unsigned int getPatchMarginTop() const;
 
+        // size on the canvas of a pixel of the margins
+        void setPatchScale(float patchScale);
+        float getPatchScale() const;
+
         // share of the image that is drawn, cut and not squeezed
         void setFillAmount(float fillAmount);
         float getFillAmount() const;
@@ -42,6 +54,32 @@ namespace doriax{
 
         void setTextureScaleFactor(float textureScaleFactor);
         float getTextureScaleFactor() const;
+
+        // part of the texture that is drawn, in pixels or in shares of it
+        void setTextureRect(float x, float y, float width, float height);
+        void setTextureRect(Rect textureRect);
+        Rect getTextureRect() const;
+
+        // a name it has already takes the new rect
+        void addFrame(const std::string& name, Rect rect);
+        // region is the part of the image a trimmed frame fills
+        void addFrame(const std::string& name, Rect rect, Rect region);
+        void addFrame(const std::string& name, float x, float y, float width, float height);
+        void removeFrame(const std::string& name);
+
+        void setFrame(int id);
+        void setFrame(const std::string& name);
+
+        // the frames in the order they were added, the times in ms
+        void startAnimation(std::vector<int> frames, std::vector<int> framesTime, bool loop);
+        // {0, 1}, {100} would be a name
+        void startAnimation(std::initializer_list<int> frames, std::initializer_list<int> framesTime, bool loop);
+        void startAnimation(int startFrame, int endFrame, int interval, bool loop);
+        // the frames with the text in their names
+        void startAnimation(const std::string& name, int interval, bool loop);
+        void pauseAnimation();
+        void resumeAnimation();
+        void stopAnimation();
 
         void setColor(Vector4 color);
         void setColor(const float red, const float green, const float blue, const float alpha);

@@ -311,6 +311,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             set(IS_ARM ON)
         endif()
 
+        # Android Studio runs the debug variant, which is about 6 times slower without it
+        add_compile_options($<$<CONFIG:Debug>:-O2>)
+
         set(PLATFORM_ROOT ${DORIAX_ROOT}/platform/android)
 
         list(APPEND PLATFORM_SOURCE
@@ -845,6 +848,7 @@ endif()
 include_directories(SYSTEM libs/harfbuzz)
 include_directories(SYSTEM libs/sheenbidi/Headers)
 include_directories(SYSTEM libs/meshoptimizer)
+include_directories(SYSTEM libs/webp/src)
 
 # On Vulkan, SokolTexture.cpp owns SOKOL_IMPL so its image-view adapter
 # also runs in standalone builds. Do not link a second copy from libsokol.
@@ -872,6 +876,7 @@ endforeach()
 add_subdirectory(libs/harfbuzz)
 add_subdirectory(libs/sheenbidi)
 add_subdirectory(libs/meshoptimizer)
+add_subdirectory(libs/webp)
 
 # Set again here because standalone builds skip the root CMakeLists
 if(MSVC)
@@ -883,7 +888,7 @@ endif()
 
 foreach(lib IN ITEMS
     sokol stb soloud tinyobjloader tinygltf tinyxml2
-    harfbuzz sheenbidi meshoptimizer ${DORIAX_LUA_LIBS} ${DORIAX_PHYSICS_LIBS})
+    harfbuzz sheenbidi meshoptimizer webp ${DORIAX_LUA_LIBS} ${DORIAX_PHYSICS_LIBS})
     get_target_property(lib_type ${lib} TYPE)
     if(NOT lib_type STREQUAL "INTERFACE_LIBRARY")
         target_compile_options(${lib} PRIVATE ${EXTERNAL_WARNING_FLAG})
@@ -1032,6 +1037,7 @@ set(DORIAX_SRCS
     core/texture/IBLEnvironment.cpp
     core/texture/Texture.cpp
     core/texture/TextureData.cpp
+    core/texture/WebPImage.cpp
     core/thread/ParallelLoop.cpp
     core/thread/ResourceLoad.cpp
     core/thread/ResourceLoadingBudget.cpp
@@ -1103,6 +1109,7 @@ if(DORIAX_PHYSICS_3D)
         core/object/physics/Joint3D.cpp
         core/object/physics/Ragdoll3D.cpp
         core/object/physics/SoftBody3D.cpp
+        core/object/physics/Vehicle3D.cpp
     )
 endif()
 
@@ -1162,7 +1169,7 @@ target_link_libraries(
 
     PUBLIC
 
-    sokol stb tinyobjloader tinygltf tinyxml2 soloud harfbuzz sheenbidi meshoptimizer
+    sokol stb tinyobjloader tinygltf tinyxml2 soloud harfbuzz sheenbidi meshoptimizer webp
     ${DORIAX_LUA_LIBS}
     ${DORIAX_PHYSICS_LIBS}
 )

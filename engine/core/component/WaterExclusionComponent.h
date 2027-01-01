@@ -30,6 +30,7 @@ namespace doriax{
         float speed = 0.0f;
         float time = 0.0f;
         Entity water = NULL_ENTITY; // the one it crossed
+        bool last = false; // the hull stopped after it, what follows is another track
     };
 
     // Volume that keeps water out, like a boat: the water surface inside it is not drawn,

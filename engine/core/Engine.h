@@ -90,6 +90,11 @@
 #define MAX_SPRITE_FRAMES 32
 #endif
 
+// played by one animation, which can repeat them
+#ifndef MAX_SPRITE_ANIMATION_FRAMES
+#define MAX_SPRITE_ANIMATION_FRAMES MAX_SPRITE_FRAMES
+#endif
+
 // main font of a text plus its fallbacks
 #ifndef MAX_TEXT_FONTS
 #define MAX_TEXT_FONTS 4
@@ -151,6 +156,7 @@
 #include "util/FunctionSubscribe.h"
 #include "math/Rect.h"
 #include "util/ThreadUtils.h"
+#include "ecs/Entity.h"
 #include "texture/Framebuffer.h"
 #include <atomic>
 #include <mutex>
@@ -349,6 +355,7 @@ namespace doriax {
         static std::vector<Scene*> getScenesSnapshot();
         // releases what the finger holds in the UI, without a click
         static void cancelUIPointer(int pointer);
+        static void releaseMouseTouch(int pointer);
         static bool ensureCompositeFramebuffer();
         static void beginCompositeFramebuffer();
         static void endCompositeFramebuffer();
@@ -359,6 +366,7 @@ namespace doriax {
         static bool holdNavigation(NavigationDirection direction);
         static bool isNavigationHeld(NavigationDirection direction);
         static bool updateStickNavigation(int gamepad);
+        static void sendGamepadAxis(int gamepad, int axis, float value);
         static void releaseStick(int gamepad);
         static void repeatNavigation(double dt);
         static bool pressSubmit(int gamepad, int button, bool repeat);
@@ -401,6 +409,8 @@ namespace doriax {
         static int getPreferredCanvasHeight();
         
         static Rect getViewRect();
+        // part of the canvas on the screen that no notch or system bar covers
+        static Rect getSafeArea();
         // what Integer Scale renders the main scene at, zero without it
         static Vector2 getIntegerScaleRenderSize();
         
@@ -438,6 +448,8 @@ namespace doriax {
 
         static bool isUIEventReceived();
         static bool isTypingInUI(Scene* except = nullptr);
+        // the field being typed in and its text up to the caret, NULL_ENTITY when there is none
+        static Entity getTypedText(std::wstring& text);
         
         static void setUpdateTimeMS(unsigned int updateTimeMS);
         static void setUpdateTime(float updateTime);
@@ -540,8 +552,13 @@ namespace doriax {
         // true when a text of the UI took it
         static bool systemKeyDown(int key, bool repeat, int mods);
         static void systemKeyUp(int key, bool repeat, int mods);
+        // held keys are let go, the window won't be told when they are
+        static void systemFocusLost();
 
         static void systemCharInput(wchar_t codepoint);
+        // a virtual keyboard changes a text of its own: types the difference,
+        // and returns the length both have in common
+        static size_t systemTextInput(const std::wstring& oldText, const std::wstring& newText);
 
         static void systemGamepadConnect(int gamepad, const std::string& name);
         static void systemGamepadDisconnect(int gamepad);
@@ -586,6 +603,9 @@ namespace doriax {
         static FunctionSubscribe<void(int,int)> onGamepadButtonDown;
         static FunctionSubscribe<void(int,int)> onGamepadButtonUp;
         static FunctionSubscribe<void(int,int,float)> onGamepadAxisMove;
+        // with the name of an input action, see Input::setActionBindings
+        static FunctionSubscribe<void(std::string)> onActionDown;
+        static FunctionSubscribe<void(std::string)> onActionUp;
 
     };
     

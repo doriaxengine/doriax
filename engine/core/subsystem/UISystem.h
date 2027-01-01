@@ -88,7 +88,7 @@ namespace doriax{
         void calculateUIAABB(UIComponent& ui);
 
         //Image
-        bool createImagePatches(ImageComponent& img, UIComponent& ui, UILayoutComponent& layout);
+        bool createImagePatches(Entity entity, ImageComponent& img, UIComponent& ui, UILayoutComponent& layout);
 
         // Text
         std::string getFontId(const TextComponent& text) const;
@@ -103,6 +103,9 @@ namespace doriax{
 
         //Button
         bool isButtonHighlighted(const ButtonComponent& button, const UIComponent& ui) const;
+        // the texture and the frame of its state, an empty frame for the one of the image
+        std::pair<const Texture&, const SpriteFrameData&> getButtonLook(const ButtonComponent& button, const UIComponent& ui) const;
+        SpriteFrameData getShownFrame(Entity entity, const ImageComponent& img, const UIComponent& ui) const;
         void applyButtonVisual(Entity entity, ButtonComponent& button, UIComponent& ui, bool transition);
         void refreshButtonVisual(Entity entity);
         void updateButtonTransition(double dt, Entity entity, ButtonComponent& button, UIComponent& ui);
@@ -158,6 +161,7 @@ namespace doriax{
         bool textEditInsert(TextEditComponent& textedit, TextComponent& text, std::string inserted);
         void textEditCopySelection(const TextEditComponent& textedit, const TextComponent& text) const;
         void textEditResetBlink(TextEditComponent& textedit) const;
+        Entity getTypingTextEdit();
         TextEditComponent* findTextEditForTextChild(Entity textEntity) const;
 
         //UI Polygon
@@ -251,6 +255,8 @@ namespace doriax{
         bool isTextEditFocused();
         // focused and still visible and enabled, so it keeps the arrows and the submit keys
         bool isTextEditTyping();
+        // that field and its text up to the caret, NULL_ENTITY when there is none
+        Entity getTypedText(std::wstring& typed);
         bool hasNavigationTargets();
 
         // an image is still waiting for its texture to build its geometry
@@ -297,7 +303,7 @@ namespace doriax{
 
         // basic UIs
         bool createOrUpdatePolygon(PolygonComponent& polygon, UIComponent& ui, UILayoutComponent& layout);
-        bool createOrUpdateImage(ImageComponent& img, UIComponent& ui, UILayoutComponent& layout);
+        bool createOrUpdateImage(Entity entity, ImageComponent& img, UIComponent& ui, UILayoutComponent& layout);
         bool createOrUpdateText(TextComponent& text, UIComponent& ui, UILayoutComponent& layout);
 
         // advanced UIs

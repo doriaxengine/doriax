@@ -32,6 +32,7 @@ namespace doriax::editor {
         int m_anisotropyIndex = 0;
         int m_vulkanUploadBudgetMiB = 0;
         std::vector<std::pair<std::string, std::string>> m_textStyles;
+        std::vector<std::pair<std::string, std::vector<std::string>>> m_inputActions;
         bool m_vsyncEnabled = true;
         int m_windowModeIndex = 0;
         int m_windowWidth = 0;
@@ -60,6 +61,8 @@ namespace doriax::editor {
         bool m_physics3DEnabled = true;
         SceneMaxValues m_capacities;
         bool m_packNativeResources = false;
+        bool m_compressImages = false;
+        int m_imageQuality = 100;
         bool m_versionControlMetadata = true;
         char m_webApplicationNameBuffer[256] = {0};
         fs::path m_webFavicon;
@@ -88,6 +91,7 @@ namespace doriax::editor {
         char m_iosVersionNameBuffer[64] = {0};
         char m_iosBuildNumberBuffer[64] = {0};
         fs::path m_iosIcon;
+        int m_iosOrientationIndex = 0;
         bool m_iosHideStatusBar = true;
         bool m_iosHideHomeIndicator = true;
         bool m_iosSupportsHighRefreshRate = true;
@@ -133,6 +137,7 @@ namespace doriax::editor {
         void drawWindowSettings();
         Texture* findThumbnail(const std::string& path);
         void drawTextStylesSettings();
+        void drawInputSettings();
         void drawDirectoriesSettings();
         void drawBuildSettings();
 

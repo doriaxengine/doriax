@@ -25,21 +25,9 @@ Ray::Ray(){
 
 }
 
-Ray::Ray(const Ray &ray) noexcept{
-    (*this) = ray;
-}
-
 Ray::Ray(Vector3 origin, Vector3 direction){
     this->origin = origin;
     this->direction = direction;
-}
-
-Ray& Ray::operator=(const Ray &r) noexcept{
-
-    this->origin = r.origin;
-    this->direction = r.direction;
-
-    return *this;
 }
 
 Vector3 Ray::operator*(float t){
@@ -399,16 +387,15 @@ RayReturn Ray::intersects(const Body3D& body) const{
     std::shared_ptr<PhysicsSystem> physicsSystem = body.getScene()->getSystem<PhysicsSystem>();
 
     if (!bodycomp.body.IsInvalid()){
-        JPH::RayCast ray(JPH::Vec3(origin.x, origin.y, origin.z), JPH::Vec3(direction.x, direction.y, direction.z));
-        JPH::SubShapeIDCreator id_creator;
+        JPH::RRayCast ray(JPH::RVec3(origin.x, origin.y, origin.z), JPH::Vec3(direction.x, direction.y, direction.z));
         JPH::RayCastResult hit;
 
-        JPH::ShapeRefC shapeRef = physicsSystem->getBodyInterface3D().GetShape(bodycomp.body);
+        const JPH::TransformedShape bodyShape = physicsSystem->getBodyInterface3D().GetTransformedShape(bodycomp.body);
 
-        if (shapeRef->CastRay(ray, id_creator, hit)){
-            JPH::Vec3 normal = shapeRef->GetSurfaceNormal(hit.mSubShapeID2, ray.GetPointOnRay(hit.mFraction));
+        if (bodyShape.CastRay(ray, hit)){
+            JPH::Vec3 normal = bodyShape.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, ray.GetPointOnRay(hit.mFraction));
 
-            size_t shapeIndex = shapeRef->GetSubShapeUserData(hit.mSubShapeID2);
+            size_t shapeIndex = bodyShape.mShape->GetSubShapeUserData(hit.mSubShapeID2);
 
             return {true, hit.mFraction, getPoint(hit.mFraction), Vector3(normal.GetX(), normal.GetY(), normal.GetZ()), body.getEntity(), shapeIndex};
         }
@@ -419,18 +406,27 @@ RayReturn Ray::intersects(const Body3D& body) const{
 
 RayReturn Ray::intersects(const Body3D& body, size_t shape) const{
     Body3DComponent& bodycomp = body.getComponent<Body3DComponent>();
+    std::shared_ptr<PhysicsSystem> physicsSystem = body.getScene()->getSystem<PhysicsSystem>();
 
-    if (!bodycomp.body.IsInvalid()){
-        JPH::RayCast ray(JPH::Vec3(origin.x, origin.y, origin.z), JPH::Vec3(direction.x, direction.y, direction.z));
-        JPH::SubShapeIDCreator id_creator;
+    // a shape added since the body was built has nothing to hit yet
+    if (!bodycomp.body.IsInvalid() && shape < bodycomp.numShapes && bodycomp.shapes[shape].shape){
+        JPH::RRayCast ray(JPH::RVec3(origin.x, origin.y, origin.z), JPH::Vec3(direction.x, direction.y, direction.z));
         JPH::RayCastResult hit;
 
-        if (shape < bodycomp.numShapes){
-            if (bodycomp.shapes[shape].shape->CastRay(ray, id_creator, hit)){
-                JPH::Vec3 normal = bodycomp.shapes[shape].shape->GetSurfaceNormal(hit.mSubShapeID2, ray.GetPointOnRay(hit.mFraction));
+        JPH::RVec3 bodyPosition;
+        JPH::Quat bodyRotation;
+        physicsSystem->getBodyInterface3D().GetPositionAndRotation(bodycomp.body, bodyPosition, bodyRotation);
 
-                return {true, hit.mFraction, getPoint(hit.mFraction), Vector3(normal.GetX(), normal.GetY(), normal.GetZ()), body.getEntity(), shape};
-            }
+        const Shape3D& shapeData = bodycomp.shapes[shape];
+        const Vector3 position = shapeData.position * bodycomp.loadedScale;
+        const JPH::Quat rotation = physicsSystem->toValidatedJoltRotation(shapeData.rotation, body.getEntity(), static_cast<int>(shape));
+        JPH::TransformedShape bodyShape(bodyPosition, bodyRotation, shapeData.shape, bodycomp.body);
+        bodyShape.SetWorldTransform(bodyPosition + bodyRotation * JPH::Vec3(position.x, position.y, position.z), bodyRotation * rotation, JPH::Vec3::sOne());
+
+        if (bodyShape.CastRay(ray, hit)){
+            JPH::Vec3 normal = bodyShape.GetWorldSpaceSurfaceNormal(hit.mSubShapeID2, ray.GetPointOnRay(hit.mFraction));
+
+            return {true, hit.mFraction, getPoint(hit.mFraction), Vector3(normal.GetX(), normal.GetY(), normal.GetZ()), body.getEntity(), shape};
         }
     }
 

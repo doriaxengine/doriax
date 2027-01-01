@@ -50,6 +50,7 @@
 #include "util/SHA1.h"
 #include "util/FbxImporter.h"
 #include "util/GraphicUtils.h"
+#include "util/ImageFile.h"
 #include "util/EntityPayload.h"
 
 #include "imgui_internal.h"
@@ -61,7 +62,6 @@
 #include <mutex>
 #include <atomic>
 #include <algorithm>
-#include "stb_image_write.h"
 #include "stb_image_resize2.h"
 
 using namespace doriax;
@@ -141,7 +141,7 @@ bool editor::ResourcesWindow::writeImageThumbnail(const fs::path& sourcePath, co
     );
 
     const bool written = FileUtils::writeFileAtomically(thumbnailPath, [&](const fs::path& temporary){
-        return stbi_write_png(temporary.string().c_str(), newWidth, newHeight, 4, thumbData.data(), newWidth * 4) != 0;
+        return ImageFile::writePng(temporary, thumbData.data(), newWidth, newHeight);
     });
 
     sourceData.releaseImageData();

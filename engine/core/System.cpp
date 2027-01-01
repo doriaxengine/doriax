@@ -78,6 +78,10 @@ void System::setMousePosition(float x, float y){
 
 }
 
+Vector4 System::getSafeInsets(){
+    return Vector4(0, 0, 0, 0);
+}
+
 int System::getSampleCount(){
     return 1;
 }

@@ -17,6 +17,17 @@
 
 using namespace doriax;
 
+// -1 when no animation has the name
+static int findAnimationIndex(Scene* scene, const ModelComponent& model, const std::string& name){
+    for (size_t i = 0; i < model.animations.size(); i++){
+        if (scene->findComponent<AnimationComponent>(model.animations[i]) && scene->getEntityName(model.animations[i]) == name){
+            return (int)i;
+        }
+    }
+
+    return -1;
+}
+
 Model::Model(Scene* scene): Mesh(scene){
     addComponent<ModelComponent>();
     getComponent<ModelComponent>().ownsParts = true;
@@ -98,16 +109,16 @@ Animation Model::getAnimation(int index){
 Animation Model::findAnimation(const std::string& name){
     ModelComponent& model = getComponent<ModelComponent>();
 
-    for (int i = 0; i < model.animations.size(); i++){
-        Signature signature = scene->getSignature(model.animations[i]);
-        if (signature.test(scene->getComponentId<AnimationComponent>())){
-            if (scene->getEntityName(model.animations[i]) == name){
-                return Animation(scene, model.animations[i]);
-            }
-        }
+    const int index = findAnimationIndex(scene, model, name);
+    if (index >= 0){
+        return Animation(scene, model.animations[index]);
     }
     Log::error("Retrieving non-existent animation: %s", name.c_str());
     throw std::out_of_range("vector animations is out of range");
+}
+
+bool Model::hasAnimation(const std::string& name) const{
+    return findAnimationIndex(scene, getComponent<ModelComponent>(), name) >= 0;
 }
 
 void Model::playAnimation(int index, float fadeTime){
@@ -131,8 +142,9 @@ void Model::playAnimation(int index, float fadeTime){
             !signature.test(scene->getComponentId<ActionComponent>()))
             continue;
 
-        ActionComponent& action = scene->getComponent<ActionComponent>(animEntity);
-        if (action.state == ActionState::Running || action.state == ActionState::Paused || action.startTrigger){
+        const ActionComponent& action = scene->getComponent<ActionComponent>(animEntity);
+        const bool fading = scene->getComponent<AnimationComponent>(animEntity).stopOnFadeOut;
+        if (action.state == ActionState::Running || action.state == ActionState::Paused || action.startTrigger || fading){
             Animation(scene, animEntity).fadeOut(fadeTime);
         }
     }
@@ -158,14 +170,10 @@ void Model::playAnimation(int index){
 void Model::playAnimation(const std::string& name, float fadeTime){
     ModelComponent& model = getComponent<ModelComponent>();
 
-    for (int i = 0; i < (int)model.animations.size(); i++){
-        Signature signature = scene->getSignature(model.animations[i]);
-        if (signature.test(scene->getComponentId<AnimationComponent>())){
-            if (scene->getEntityName(model.animations[i]) == name){
-                playAnimation(i, fadeTime);
-                return;
-            }
-        }
+    const int index = findAnimationIndex(scene, model, name);
+    if (index >= 0){
+        playAnimation(index, fadeTime);
+        return;
     }
 
     Log::error("Playing non-existent animation: %s", name.c_str());
@@ -174,14 +182,10 @@ void Model::playAnimation(const std::string& name, float fadeTime){
 void Model::playAnimation(const std::string& name){
     ModelComponent& model = getComponent<ModelComponent>();
 
-    for (int i = 0; i < (int)model.animations.size(); i++){
-        Signature signature = scene->getSignature(model.animations[i]);
-        if (signature.test(scene->getComponentId<AnimationComponent>())){
-            if (scene->getEntityName(model.animations[i]) == name){
-                playAnimation(i, scene->getComponent<AnimationComponent>(model.animations[i]).defaultFadeTime);
-                return;
-            }
-        }
+    const int index = findAnimationIndex(scene, model, name);
+    if (index >= 0){
+        playAnimation(index);
+        return;
     }
 
     Log::error("Playing non-existent animation: %s", name.c_str());
@@ -199,8 +203,9 @@ void Model::stopAnimations(float fadeTime){
             !signature.test(scene->getComponentId<ActionComponent>()))
             continue;
 
-        ActionComponent& action = scene->getComponent<ActionComponent>(animEntity);
-        if (action.state == ActionState::Running || action.state == ActionState::Paused || action.startTrigger){
+        const ActionComponent& action = scene->getComponent<ActionComponent>(animEntity);
+        const bool fading = scene->getComponent<AnimationComponent>(animEntity).stopOnFadeOut;
+        if (action.state == ActionState::Running || action.state == ActionState::Paused || action.startTrigger || fading){
             Animation(scene, animEntity).fadeOut(fadeTime);
         }
     }

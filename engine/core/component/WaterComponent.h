@@ -128,6 +128,8 @@ namespace doriax{
         float roughness = 0.06f;
 
         Vector3 foamColor = Vector3(1.0f, 1.0f, 1.0f); // linear color
+        Texture foamTexture; // white stays the longest, built-in cells when empty
+        float foamScale = 1.0f; // world size of one tile
         float shoreFoam = 0.4f; // depth covered by shore foam
         float crestFoam = 0.15f; // whitecaps, 0 = none
 

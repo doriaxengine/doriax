@@ -50,10 +50,10 @@ namespace doriax {
         static const RayReturn NO_HIT;
 
         Ray();
-        Ray(const Ray &ray) noexcept;
+        Ray(const Ray &ray) noexcept = default;
         Ray(Vector3 origin, Vector3 direction);
 
-        Ray &operator=(const Ray &) noexcept;
+        Ray &operator=(const Ray &) noexcept = default;
         Vector3 operator*(float t);
 
         void setOrigin(Vector3 point);

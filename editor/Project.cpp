@@ -883,6 +883,7 @@ bool editor::Project::visitAssetPathsInRegistry(EntityRegistry* registry, const 
 
     visitComponents(registry->getComponentArray<WaterComponent>(), [&](WaterComponent& water) {
         bool textureChanged = visitTexturePaths(water.normalTexture, transform);
+        textureChanged |= visitTexturePaths(water.foamTexture, transform);
         for (auto& texture : water.shaderTextures) {
             textureChanged |= visitTexturePaths(texture.second, transform);
         }
@@ -1162,6 +1163,7 @@ ResourceList editor::Project::collectResourcesInRegistry(EntityRegistry* registr
 
     visitComponents(registry->getComponentArray<WaterComponent>(), [&](WaterComponent& water) {
         addTexture(water.normalTexture, false, true);
+        addTexture(water.foamTexture, false, true);
         for (auto& texture : water.shaderTextures) {
             addTexture(texture.second, false);
         }
@@ -4506,19 +4508,42 @@ bool editor::Project::syncSheetSprites(EntityRegistry* registry) {
             continue;
         }
 
-        std::vector<SpriteFrameData> icons;
-        if (packed) {
-            for (const SheetFrame& frame : packed->frames) {
-                icons.push_back({frame.name, frame.rect, frame.region});
-            }
-        }
-        const bool same = std::equal(icons.begin(), icons.end(), text.rich->icons.begin(), text.rich->icons.end(), [](const SpriteFrameData& a, const SpriteFrameData& b) {
-            return a.name == b.name && a.rect == b.rect && a.region == b.region;
-        });
-        if (!same) {
+        const std::vector<SpriteFrameData> icons = packed ? packed->getSpriteFrames() : std::vector<SpriteFrameData>();
+        if (text.rich->icons != icons) {
             text.rich.edit().icons = icons;
             text.needUpdateText = true;
             changed = true;
+        }
+    }
+
+    // an image has the names of its frames, or every frame for its animations and scripts
+    const std::set<Entity> animated = ProjectUtils::getAnimatedEntities(registry);
+    auto images = registry->getComponentArray<ImageComponent>();
+    for (size_t i = 0; i < images->size(); i++) {
+        ImageComponent& image = images->getComponentFromIndex(i);
+        const Entity entity = images->getEntity(i);
+        for (const ProjectUtils::UIFrame& shown : ProjectUtils::getUIFrames(registry, entity)) {
+            SpriteFrameData& frame = *shown.frame;
+            const PackedSheet* packed = (frame.name.empty() || shown.sheetPath.empty()) ? nullptr : getPackedSheet(shown.sheetPath);
+            const SheetFrame* source = packed ? packed->findFrame(frame.name) : nullptr;
+            if (source && (frame.rect != source->rect || frame.region != source->region)) {
+                frame.rect = source->rect;
+                frame.region = source->region;
+                image.needUpdatePatches = true;
+                if (shown.component == ComponentType::ButtonComponent) {
+                    registry->getComponent<ButtonComponent>(entity).needUpdateButton = true;
+                }
+                changed = true;
+            }
+        }
+
+        const std::string sheetPath = (image.frames.empty() && !animated.count(entity)) ? "" : ProjectUtils::getShownSheet(registry, entity);
+        if (const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath)) {
+            const std::vector<SpriteFrameData> frames = packed->getSpriteFrames(image.frames);
+            if (image.frames != frames) {
+                image.frames = frames;
+                changed = true;
+            }
         }
     }
     return changed;
@@ -4542,6 +4567,27 @@ void editor::Project::renameSheetFrames(const std::string& sheetPath, const std:
                 if (it != renamed.end()) {
                     sprite.framesRect[f].name = it->second;
                     changed = true;
+                }
+            }
+        }
+
+        auto images = registry->getComponentArray<ImageComponent>();
+        for (size_t i = 0; i < images->size(); i++) {
+            const auto renameFrame = [&](SpriteFrameData& frame) {
+                auto it = renamed.find(frame.name);
+                if (it != renamed.end()) {
+                    frame.name = it->second;
+                    changed = true;
+                }
+            };
+            for (const ProjectUtils::UIFrame& shown : ProjectUtils::getUIFrames(registry, images->getEntity(i))) {
+                if (shown.sheetPath == sheetPath) {
+                    renameFrame(*shown.frame);
+                }
+            }
+            if (ProjectUtils::getShownSheet(registry, images->getEntity(i)) == sheetPath) {
+                for (SpriteFrameData& frame : images->getComponentFromIndex(i).frames) {
+                    renameFrame(frame);
                 }
             }
         }
@@ -4636,6 +4682,37 @@ std::string editor::Project::findSheetSpriteProblem(EntityRegistry* registry, co
             return where + " shows a part of " + sheetPath + " that is none of its frames. Apply one of its frames to it.";
         }
     }
+
+    auto images = registry->getComponentArray<ImageComponent>();
+    for (size_t i = 0; i < images->size(); i++) {
+        for (const ProjectUtils::UIFrame& shown : ProjectUtils::getUIFrames(registry, images->getEntity(i))) {
+            const std::string& name = shown.frame->name;
+            const PackedSheet* packed = (name.empty() || shown.sheetPath.empty()) ? nullptr : getPackedSheet(shown.sheetPath);
+            if (packed && !packed->findFrame(name)) {
+                return "frame \"" + name + "\" of image \"" + registry->getEntityName(images->getEntity(i)) + "\" in " + place +
+                    " is not in " + shown.sheetPath + ". Choose another frame for the image, or put its image back in the sheet.";
+            }
+        }
+    }
+
+    // a sprite cannot lose a frame, see above
+    auto animations = registry->getComponentArray<SpriteAnimationComponent>();
+    for (size_t i = 0; i < animations->size(); i++) {
+        const SpriteAnimationComponent& animation = animations->getComponentFromIndex(i);
+        const ActionComponent* action = registry->findComponent<ActionComponent>(animations->getEntity(i));
+        const ImageComponent* image = action ? registry->findComponent<ImageComponent>(action->target) : nullptr;
+        const std::string sheetPath = image ? ProjectUtils::getShownSheet(registry, action->target) : "";
+        const PackedSheet* packed = sheetPath.empty() ? nullptr : getPackedSheet(sheetPath);
+        for (unsigned int f = 0; packed && f < animation.framesSize; f++) {
+            const int frame = animation.frames[f];
+            const bool listed = frame >= 0 && (size_t)frame < image->frames.size();
+            if (!listed || !packed->findFrame(image->frames[frame].name)) {
+                return "frame " + (listed ? "\"" + image->frames[frame].name + "\"" : std::to_string(frame)) + " of animation \"" +
+                    registry->getEntityName(animations->getEntity(i)) + "\" in " + place + " is not in " + sheetPath +
+                    ". Remove the frame from the animation, or put its image back in the sheet.";
+            }
+        }
+    }
     return "";
 }
 
@@ -4714,6 +4791,67 @@ void editor::Project::refreshSpriteSheets() {
 
 bool editor::Project::hasPendingImports() const {
     return sheetImportScan.valid();
+}
+
+std::set<std::string> editor::Project::findDataImages() const {
+    std::set<std::string> images;
+    const auto add = [&](const Texture& texture) {
+        for (size_t face = 0; face < 6; face++) {
+            std::string path = texture.getPath(face);
+            if (path.empty()) continue;
+            if (path.rfind("asset://", 0) == 0) path.erase(0, 8);
+            images.insert(FileUtils::pathToGenericUtf8(normalizeToAssetsRelative(resolveAssetPath(FileUtils::pathFromUtf8(path)))));
+        }
+    };
+    // only the shader file knows what those of its parameters are
+    const auto addShaderTextures = [&](const ShaderTextureValues& textures) {
+        for (const auto& [name, texture] : textures) add(texture);
+    };
+    const auto visitShaderTextures = [&](const auto& components) {
+        for (size_t i = 0; i < components->size(); i++) addShaderTextures(components->getComponentFromIndex(i).shaderTextures);
+    };
+    const auto visit = [&](EntityRegistry* registry) {
+        visitShaderTextures(registry->getComponentArray<UIComponent>());
+        visitShaderTextures(registry->getComponentArray<SkyComponent>());
+        visitShaderTextures(registry->getComponentArray<WaterComponent>());
+        visitShaderTextures(registry->getComponentArray<PointsComponent>());
+        visitShaderTextures(registry->getComponentArray<LinesComponent>());
+        const auto terrains = registry->getComponentArray<TerrainComponent>();
+        for (size_t i = 0; i < terrains->size(); i++) {
+            const TerrainComponent& terrain = terrains->getComponentFromIndex(i);
+            add(terrain.heightMap);
+            add(terrain.materialMap);
+            for (const Texture& blendMap : terrain.blendMaps) add(blendMap);
+            for (const TerrainFoliageLayer& layer : terrain.foliageLayers) add(layer.densityMap);
+            for (const TerrainSurfaceLayer& layer : terrain.surfaceLayers) {
+                for (const Texture* map : {&layer.normalTexture, &layer.roughnessTexture, &layer.metallicTexture, &layer.occlusionTexture, &layer.heightTexture}) add(*map);
+            }
+        }
+        const auto meshes = registry->getComponentArray<MeshComponent>();
+        for (size_t i = 0; i < meshes->size(); i++) {
+            const MeshComponent& mesh = meshes->getComponentFromIndex(i);
+            for (unsigned int s = 0; s < mesh.numSubmeshes; s++) {
+                const Material& material = mesh.submeshes[s].material;
+                for (const Texture* map : {&material.normalTexture, &material.metallicRoughnessTexture, &material.occlusionTexture}) add(*map);
+                addShaderTextures(material.shaderTextures);
+            }
+        }
+        const auto waters = registry->getComponentArray<WaterComponent>();
+        for (size_t i = 0; i < waters->size(); i++) {
+            const WaterComponent& water = waters->getComponentFromIndex(i);
+            add(water.normalTexture);
+            add(water.foamTexture);
+        }
+    };
+    for (const SceneProject& sceneProject : scenes) {
+        if (!sceneProject.scene) continue;
+        visit(sceneProject.scene);
+        for (const PostProcessPass& pass : sceneProject.scene->getPostProcessPasses()) addShaderTextures(pass.textures);
+    }
+    for (const auto& [bundlePath, bundle] : entityBundles) {
+        if (bundle.registry) visit(bundle.registry.get());
+    }
+    return images;
 }
 
 bool editor::Project::prepareSpriteSheetsForExport(std::string& error, std::set<std::string>& leftOut, const fs::path& assetsSource) {
@@ -5207,6 +5345,26 @@ const std::map<std::string, std::string>& editor::Project::getTextStyles() const
     return textStyles;
 }
 
+static void applyInputActions(const std::map<std::string, std::vector<std::string>>& inputActions){
+    Input::clearActions();
+    for (const auto& [name, inputs] : inputActions){
+        Input::setActionBindings(name, inputs);
+    }
+}
+
+void editor::Project::setInputActions(const std::map<std::string, std::vector<std::string>>& inputActions){
+    this->inputActions = inputActions;
+
+    // a running project keeps those it has until Stop
+    if (!isAnyScenePlaying()){
+        applyInputActions(inputActions);
+    }
+}
+
+const std::map<std::string, std::vector<std::string>>& editor::Project::getInputActions() const{
+    return inputActions;
+}
+
 void editor::Project::setVSyncEnabled(bool enabled){
     this->vsyncEnabled = enabled;
 }
@@ -5421,20 +5579,10 @@ bool editor::Project::isPhysics3DEnabled() const{
 
 void editor::Project::setCapacities(const SceneMaxValues& capacities){
     // only what is raised above the engine default is kept
-    auto raised = [](unsigned int value, unsigned int engineDefault) { return value > engineDefault ? value : 0u; };
-    this->capacities.maxSubmeshes = raised(capacities.maxSubmeshes, MAX_SUBMESHES);
-    this->capacities.maxTilemapTilesRect = raised(capacities.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT);
-    this->capacities.maxTilemapTiles = raised(capacities.maxTilemapTiles, MAX_TILEMAP_TILES);
-    this->capacities.maxTilemapFrames = raised(capacities.maxTilemapFrames, MAX_TILEMAP_FRAMES);
-    this->capacities.maxExternalBuffers = raised(capacities.maxExternalBuffers, MAX_EXTERNAL_BUFFERS);
-    this->capacities.maxSpriteFrames = raised(capacities.maxSpriteFrames, MAX_SPRITE_FRAMES);
-    this->capacities.maxContainerBoxes = raised(capacities.maxContainerBoxes, MAX_CONTAINER_BOXES);
-    this->capacities.maxBones = raised(capacities.maxBones, MAX_BONES);
-    this->capacities.maxShapes2D = raised(capacities.maxShapes2D, MAX_SHAPES_2D);
-    this->capacities.maxShapePoints2D = raised(capacities.maxShapePoints2D, MAX_SHAPE_POINTS_2D);
-    this->capacities.maxShapes3D = raised(capacities.maxShapes3D, MAX_SHAPES_3D);
-    this->capacities.maxShapeVertices3D = raised(capacities.maxShapeVertices3D, MAX_SHAPE_VERTICES_3D);
-    this->capacities.maxShapeIndices3D = raised(capacities.maxShapeIndices3D, MAX_SHAPE_INDICES_3D);
+    for (const Capacity& row : capacityRows) {
+        const unsigned int value = capacities.*row.value;
+        this->capacities.*row.value = value > row.engineDefault ? value : 0u;
+    }
 }
 
 const editor::SceneMaxValues& editor::Project::getCapacities() const{
@@ -6505,6 +6653,22 @@ void editor::Project::setPackNativeResources(bool enabled){
     packNativeResources = enabled;
 }
 
+void editor::Project::setCompressImages(bool enabled){
+    compressImages = enabled;
+}
+
+bool editor::Project::shouldCompressImages() const{
+    return compressImages;
+}
+
+void editor::Project::setImageQuality(int quality){
+    imageQuality = std::clamp(quality, 1, 100);
+}
+
+int editor::Project::getImageQuality() const{
+    return imageQuality;
+}
+
 void editor::Project::setVersionControlMetadata(bool enabled){
     versionControlMetadata = enabled;
 }
@@ -7057,7 +7221,69 @@ editor::SceneMaxValues editor::Project::getBundleMaxValues() const {
     return maxValues;
 }
 
-void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMaxValues& maxValues) const {
+// The most that the scenes, the bundles and the project's capacities hold, and at least
+// the engine default: the count of a scene misses what scripts make, and can miss a model's
+editor::SceneMaxValues editor::Project::getExportCapacities() const {
+    // a script can spawn a bundle that no scene places
+    SceneMaxValues sizes = getBundleMaxValues();
+    auto merge = [&sizes](const SceneMaxValues& values) {
+        for (const Capacity& row : capacityRows) {
+            sizes.*row.value = std::max(sizes.*row.value, values.*row.value);
+        }
+        sizes.maxSpriteAnimationFrames = std::max(sizes.maxSpriteAnimationFrames, values.maxSpriteAnimationFrames);
+    };
+    for (const SceneProject& sceneProject : scenes) {
+        merge(sceneProject.maxValues);
+    }
+    merge(capacities);
+
+    for (const Capacity& row : capacityRows) {
+        sizes.*row.value = std::max(sizes.*row.value, row.engineDefault);
+    }
+    // an animation can play every frame of a sprite
+    sizes.maxSpriteAnimationFrames = std::max(sizes.maxSpriteAnimationFrames, sizes.maxSpriteFrames);
+    return sizes;
+}
+
+void editor::Project::warnPlayCapacities() {
+    const auto now = std::chrono::steady_clock::now();
+    if (!isPlaySessionActive() || now < playCapacitiesCheck) {
+        return;
+    }
+    playCapacitiesCheck = now + std::chrono::seconds(1);
+
+    std::vector<PlayRuntimeScene> runtimeScenes;
+    {
+        std::scoped_lock lock(playSessionMutex);
+        if (activePlaySession && activePlaySession->started) {
+            runtimeScenes = activePlaySession->runtimeScenes;
+        }
+    }
+    SceneMaxValues made;
+    for (const PlayRuntimeScene& entry : runtimeScenes) {
+        if (entry.initialized && entry.runtime && entry.runtime->scene) {
+            calculateMaxValues(entry.runtime->scene, made, true);
+        }
+    }
+
+    // an animation holds at least the frames of a sprite, and has no row of its own
+    const unsigned int animationHolds = std::max(playCapacities.maxSpriteAnimationFrames, playCapacities.maxSpriteFrames);
+    if (made.maxSpriteAnimationFrames > animationHolds) {
+        made.maxSpriteFrames = std::max(made.maxSpriteFrames, made.maxSpriteAnimationFrames);
+        playCapacities.maxSpriteFrames = animationHolds;
+    }
+    for (const Capacity& row : capacityRows) {
+        unsigned int& holds = playCapacities.*row.value;
+        if (made.*row.value > holds) {
+            Out::warning("%s: Play made %u and an export holds %u. Raise it in Project Settings > Build > Capacities",
+                row.label, made.*row.value, holds);
+            // once in a Play
+            holds = std::numeric_limits<unsigned int>::max();
+        }
+    }
+}
+
+void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMaxValues& maxValues, bool inPlay) const {
     if (!registry) {
         return;
     }
@@ -7077,7 +7303,7 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
 
     // models are not loaded on a command line export
     auto addModelFile = [&](const std::string& filename, bool merged) {
-        if (filename.empty()) {
+        if (filename.empty() || inPlay) {
             return;
         }
         fs::path path = resolveAssetPath(FileUtils::pathFromUtf8(filename));
@@ -7105,14 +7331,30 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
         }
     }
 
-    // a box per child with a layout; numBoxes needs a UI update
-    std::unordered_map<Entity, unsigned int> boxes;
-    auto transforms = registry->getComponentArray<Transform>();
-    for (size_t i = 0; i < transforms->size(); ++i) {
-        const Entity parent = transforms->getComponentFromIndex(i).parent;
-        if (parent != NULL_ENTITY && registry->getSignature(transforms->getEntity(i)).test(registry->getComponentId<UILayoutComponent>()) &&
-                registry->getSignature(parent).test(registry->getComponentId<UIContainerComponent>())) {
-            maxValues.maxContainerBoxes = std::max(maxValues.maxContainerBoxes, ++boxes[parent]);
+    if (inPlay) {
+        // a hidden child has no box
+        auto containers = registry->getComponentArray<UIContainerComponent>();
+        for (size_t i = 0; i < containers->size(); ++i) {
+            maxValues.maxContainerBoxes = std::max(maxValues.maxContainerBoxes, containers->getComponentFromIndex(i).numBoxes);
+        }
+    } else {
+        // a box per child with a layout; numBoxes needs a UI update
+        std::unordered_map<Entity, unsigned int> boxes;
+        auto transforms = registry->getComponentArray<Transform>();
+        const auto layout = registry->getComponentId<UILayoutComponent>();
+        for (size_t i = 0; i < transforms->size(); ++i) {
+            if (!registry->getSignature(transforms->getEntity(i)).test(layout)) {
+                continue;
+            }
+            // as the UI does, up to the nearest one with a layout
+            Entity parent = transforms->getComponentFromIndex(i).parent;
+            while (parent != NULL_ENTITY && !registry->getSignature(parent).test(layout)) {
+                const Transform* transform = transforms->findComponent(parent);
+                parent = transform ? transform->parent : NULL_ENTITY;
+            }
+            if (parent != NULL_ENTITY && registry->getSignature(parent).test(registry->getComponentId<UIContainerComponent>())) {
+                maxValues.maxContainerBoxes = std::max(maxValues.maxContainerBoxes, ++boxes[parent]);
+            }
         }
     }
 
@@ -7128,15 +7370,22 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
         maxValues.maxSpriteFrames = std::max(maxValues.maxSpriteFrames, pointsComponent.numFramesRect);
     }
 
-    // SpriteAnimationComponent.frames / framesTime are also HybridArray<int, MAX_SPRITE_FRAMES>.
+    // SpriteAnimationComponent.frames / framesTime are HybridArray<int, MAX_SPRITE_ANIMATION_FRAMES>.
     // Their counts are independent of (and can exceed) a sprite's numFramesRect (e.g. a ping-pong
     // sequence reuses frame indices), and the generated component code writes them with unchecked
-    // operator[], so they must factor into MAX_SPRITE_FRAMES too.
+    // operator[].
     auto spriteAnims = registry->getComponentArray<SpriteAnimationComponent>();
     for (size_t i = 0; i < spriteAnims->size(); ++i) {
         const SpriteAnimationComponent& spriteAnim = spriteAnims->getComponentFromIndex(i);
-        maxValues.maxSpriteFrames = std::max(maxValues.maxSpriteFrames, spriteAnim.framesSize);
-        maxValues.maxSpriteFrames = std::max(maxValues.maxSpriteFrames, spriteAnim.framesTimeSize);
+        maxValues.maxSpriteAnimationFrames = std::max({maxValues.maxSpriteAnimationFrames, spriteAnim.framesSize, spriteAnim.framesTimeSize});
+    }
+
+    // a script can animate every frame of an image
+    if (!inPlay) {
+        auto images = registry->getComponentArray<ImageComponent>();
+        for (size_t i = 0; i < images->size(); ++i) {
+            maxValues.maxSpriteAnimationFrames = std::max(maxValues.maxSpriteAnimationFrames, (unsigned int)images->getComponentFromIndex(i).frames.size());
+        }
     }
 
     auto tilemaps = registry->getComponentArray<TilemapComponent>();
@@ -7161,6 +7410,10 @@ void editor::Project::calculateMaxValues(const EntityRegistry* registry, SceneMa
         const Body3DComponent& body = bodies3d->getComponentFromIndex(i);
         maxValues.maxShapes3D = std::max(maxValues.maxShapes3D, static_cast<unsigned int>(body.numShapes));
         for (size_t s = 0; s < body.numShapes; ++s) {
+            // an export keeps the lists of a mesh that a script makes outside the arrays
+            if (inPlay && body.shapes[s].source == Shape3DSource::RAW_MESH) {
+                continue;
+            }
             maxValues.maxShapeVertices3D = std::max(maxValues.maxShapeVertices3D, static_cast<unsigned int>(body.shapes[s].numVertices));
             maxValues.maxShapeIndices3D = std::max(maxValues.maxShapeIndices3D, static_cast<unsigned int>(body.shapes[s].numIndices));
         }
@@ -7408,7 +7661,7 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
             }
             keys.insert(ShaderPool::getShaderKey(ShaderType::WATER_WAKE, 0));
             insertKeys(ShaderType::WATER, ShaderPool::getWaterProperties(sceneFog, water.depthEffects, water.planarReflection,
-                sceneShadows && water.receiveShadows, water.refraction, water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f),
+                sceneShadows && water.receiveShadows, water.refraction, water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f, !water.foamTexture.empty()),
                 effectiveShaderId(water.shader, ShaderType::WATER));
             if (water.underwater) {
                 insertKeys(ShaderType::UNDERWATER, 0, effectiveShaderId(water.shader, ShaderType::WATER));
@@ -7737,6 +7990,9 @@ Entity editor::Project::getSceneCamera(const SceneProject* sceneProject) const {
 void editor::Project::prepareRuntimeScripts(const PlayRuntimeScene& entry) {
     if (entry.initialized || entry.initializing || !entry.runtime || !entry.runtime->scene) return;
 
+    // what the scene holds before its scripts, saved or not, is what an export counts
+    calculateMaxValues(entry.runtime->scene, playCapacities);
+
     // the edited scene keeps its editor camera for now
     if (entry.ownedRuntime) {
         Entity camera = getSceneCamera(entry.runtime);
@@ -7744,7 +8000,20 @@ void editor::Project::prepareRuntimeScripts(const PlayRuntimeScene& entry) {
             entry.runtime->scene->setCamera(camera);
         }
     }
-    entry.runtime->scene->prepareScripts();
+
+    // bodies and joints made while editing hold the meshes and places of then
+    Scene* scene = entry.runtime->scene;
+    auto remake = [](auto components, auto flag) {
+        for (size_t i = 0; i < components->size(); ++i) {
+            components->getComponentFromIndex(i).*flag = true;
+        }
+    };
+    remake(scene->getComponentArray<Body2DComponent>(), &Body2DComponent::needReloadBody);
+    remake(scene->getComponentArray<Body3DComponent>(), &Body3DComponent::needReloadBody);
+    remake(scene->getComponentArray<Joint2DComponent>(), &Joint2DComponent::needUpdateJoint);
+    remake(scene->getComponentArray<Joint3DComponent>(), &Joint3DComponent::needUpdateJoint);
+
+    scene->prepareScripts();
 }
 
 void editor::Project::prepareRuntimeScene(PlayRuntimeScene& entry) {
@@ -8942,6 +9211,7 @@ void editor::Project::resetEngineConfigs(bool executeViewChanged) {
     // a scene being edited loads faster than a playing one
     Engine::setResourceLoadingBudget(100.0f);
     applyTextStyles(textStyles);
+    applyInputActions(inputActions);
 
     if (executeViewChanged) {
         Engine::systemViewChanged();
@@ -8985,6 +9255,7 @@ void editor::Project::resetConfigs() {
     vulkanUploadBudgetMiB = Engine::defaultVulkanUploadBudgetMiB;
     appliedMaxAnisotropy = defaultMaxAnisotropy;
     textStyles.clear();
+    inputActions.clear();
     vsyncEnabled = defaultVSyncEnabled;
     windowMode = defaultWindowMode;
     windowWidth = defaultWindowWidth;
@@ -9004,6 +9275,8 @@ void editor::Project::resetConfigs() {
     libraryPlugins.clear();
     capacities = SceneMaxValues();
     packNativeResources = defaultPackNativeResources;
+    compressImages = defaultCompressImages;
+    imageQuality = defaultImageQuality;
     versionControlMetadata = defaultVersionControlMetadata;
     shaderOverrides = {};
     sourceCodeExportSettings = {};
@@ -9899,6 +10172,7 @@ const char* versionControlAttributes =
     "*.png     binary\n"
     "*.jpg     binary\n"
     "*.jpeg    binary\n"
+    "*.webp    binary\n"
     "*.tga     binary\n"
     "*.ktx     binary\n"
     "*.dds     binary\n"
@@ -10753,6 +11027,7 @@ void editor::Project::configureGenerator() {
     std::vector<BundleSceneInfo> bundleBuildInfos = collectAllBundles();
     generator.setPlugins(collectEnabledPlugins(false));
     generator.setTextStyles(textStyles);
+    generator.setInputActions(inputActions);
     generator.configure(scenesToConfig, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getBuildScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts(), vulkanUploadBudgetMiB);
 }
 
@@ -14987,6 +15262,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
         std::vector<NativePluginInfo> playPlugins = collectEnabledPlugins(true);
         generator.setPlugins(playPlugins);
         generator.setTextStyles(textStyles);
+        generator.setInputActions(inputActions);
         generator.configure(scenesToGenerate, libName, mergedCppScripts, bundleBuildInfos, getProjectPath(), getProjectInternalPath(), getAssetsPath(), getLuaPath(), getBuildScriptDirs(), getCxxStandard(), scalingMode, textureStrategy, maxAnisotropy, canvasWidth, canvasHeight, vsyncEnabled, getWindowSettings(), loadingSettings, collectLogicLuaScripts(), vulkanUploadBudgetMiB);
         if (hasMissingSceneSources()) {
             generatedSourcesDirty.store(true);
@@ -15055,6 +15331,9 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                     session->startupThreadDone.store(true, std::memory_order_release);
                     return;
                 }
+
+                // refreshSpriteSheets() waits for Stop
+                syncSheetSprites(sceneProject->scene);
 
                 // only here, the scene can be edited until now
                 // with the nodes that models built as they loaded
@@ -15913,6 +16192,7 @@ void editor::Project::startPlay(uint32_t sceneId) {
 
     auto session = std::make_shared<PlaySession>();
     session->mainSceneId = sceneId;
+    playCapacities = getExportCapacities();
 
     doriax::FunctionSubscribeGlobal::getCrashHandler() = 
         [this, session, sceneId](const std::string& tag, const std::string& errorInfo) {
@@ -16002,6 +16282,8 @@ void editor::Project::pause(uint32_t sceneId) {
         if (sceneProject->playState == ScenePlayState::PLAYING) {
             // first, as a fault in these calls pauses again
             sceneProject->playState = ScenePlayState::PAUSED;
+            // held keys are let go while scripts still hear it
+            Engine::systemFocusLost();
             Engine::onPause.call();
             NativePlugin::pausePlugins();
 

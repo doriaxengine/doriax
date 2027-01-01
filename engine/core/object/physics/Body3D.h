@@ -110,6 +110,10 @@ namespace doriax{
 
         void setOverrideMassAndInertia(Vector3 solidBoxSize, float solidBoxDensity);
 
+        // in the body, scaled like the shapes
+        Vector3 getCenterOfMass() const;
+        void setCenterOfMass(Vector3 centerOfMass);
+
         float getGravityFactor() const;
         void setGravityFactor(float gravityFactor);
 
@@ -158,6 +162,16 @@ namespace doriax{
         Vector3 getAngularVelocity() const;
         void setAngularVelocity(Vector3 angularVelocity);
         void setAngularVelocityClamped(Vector3 angularVelocity);
+
+        float getLinearDamping() const;
+        void setLinearDamping(float linearDamping);
+        float getAngularDamping() const;
+        void setAngularDamping(float angularDamping);
+
+        float getMaxLinearVelocity() const;
+        void setMaxLinearVelocity(float maxLinearVelocity);
+        float getMaxAngularVelocity() const;
+        void setMaxAngularVelocity(float maxAngularVelocity);
 
         // center of mass
         Vector3 getPointVelocityCOM(Vector3 pointRelativeToCOM) const;

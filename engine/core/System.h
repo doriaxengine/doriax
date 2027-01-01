@@ -14,6 +14,7 @@
 #include <string>
 #include <vector>
 #include "io/Data.h"
+#include "math/Vector4.h"
 #include "sokol_gfx.h"
 
 namespace doriax {
@@ -76,6 +77,9 @@ namespace doriax {
         // *******
         virtual int getScreenWidth() = 0;
         virtual int getScreenHeight() = 0;
+
+        // pixels a notch or a system bar covers at the left, top, right and bottom
+        virtual Vector4 getSafeInsets();
 
         virtual int getSampleCount();
 

@@ -75,13 +75,8 @@ std::string FileData::getBaseDir(const std::string& filepath){
     if (found == std::string::npos)
         return "";
 
-    std::string baseDir = filepath.substr(0, found);
-
-    if (!baseDir.empty() && baseDir.back() != '/' && baseDir.back() != '\\') {
-        baseDir += System::instance().getDirSeparator();
-    }
-
-    return baseDir;
+    // with the separator, or data:// would lose it
+    return filepath.substr(0, found + 1);
 }
 
 std::string FileData::simplifyPath(const std::string& path) {

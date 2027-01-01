@@ -610,7 +610,6 @@ void NativeEngine::gameLoop() {
                                 AWINDOW_FLAG_FULLSCREEN |
                                 AWINDOW_FLAG_SHOW_WHEN_LOCKED,
                                 0);
-    updateSystemBarOffset();
 
     while (1) {
         int events;
@@ -921,11 +920,19 @@ bool NativeEngine::isAnimating() {
     return mHasFocus && mIsVisible && mHasWindow;
 }
 
-void NativeEngine::updateSystemBarOffset() {
-    ARect insets;
-    // Log all the insets types
-    GameActivity_getWindowInsets(mApp->activity, GAMECOMMON_INSETS_TYPE_SYSTEM_BARS, &insets);
-    mSystemBarOffset = insets.top;
+ARect NativeEngine::getSafeInsets() {
+    // a window that is not full screen has its surface between the bars
+    if (mApp->contentRect.left > 0 || mApp->contentRect.top > 0) {
+        return ARect{};
+    }
+
+    ARect cutout{};
+    ARect bars{};
+    GameActivity_getWindowInsets(mApp->activity, GAMECOMMON_INSETS_TYPE_DISPLAY_CUTOUT, &cutout);
+    GameActivity_getWindowInsets(mApp->activity, GAMECOMMON_INSETS_TYPE_SYSTEM_BARS, &bars);
+
+    return ARect{std::max(cutout.left, bars.left), std::max(cutout.top, bars.top),
+                 std::max(cutout.right, bars.right), std::max(cutout.bottom, bars.bottom)};
 }
 
 // Gamepads are registered lazily on their first event; Android has no NDK-side
@@ -1008,17 +1015,7 @@ void NativeEngine::handleGamepadMotion(GameActivityMotionEvent* motionEvent){
 }
 
 void NativeEngine::handleText(const std::wstring& oldText, const std::wstring& newText, int session){
-    size_t same = 0;
-    while (same < oldText.length() && same < newText.length() && oldText[same] == newText[same]){
-        same++;
-    }
-
-    for (size_t i = same; i < oldText.length(); i++){
-        doriax::Engine::systemCharInput('\b');
-    }
-    for (size_t i = same; i < newText.length(); i++){
-        doriax::Engine::systemCharInput(newText[i]);
-    }
+    const size_t same = doriax::Engine::systemTextInput(oldText, newText);
 
     // typed before a newer keyboard started, so it lacks this
     if (keyboardShown && session != shownSession) {
@@ -1246,9 +1243,6 @@ void NativeEngine::handleCommand(int32_t cmd) {
             if (!mHasWindow) {
                 killContext();
             }
-            break;
-        case APP_CMD_WINDOW_INSETS_CHANGED:
-            updateSystemBarOffset();
             break;
         default:
             break;

@@ -213,6 +213,7 @@ void EditorSettingsWindow::open(Project* project, std::optional<Tab> tab, bool e
     m_debugInfo = projectBuildSettings().debugInfo;
     m_editorVSyncEnabled = AppSettings::getEditorVSyncEnabled();
     m_preciseSelection = AppSettings::getPreciseSelection();
+    m_emulateNumpad = AppSettings::getEmulateNumpad();
     m_uiScalePercent = static_cast<int>(std::lround(AppSettings::getUiScale() * 100.0f));
     m_defaultExportDirectory = AppSettings::getDefaultExportDirectory();
 
@@ -494,6 +495,14 @@ void EditorSettingsWindow::drawGeneralSettings() {
             m_preciseSelection = false;
         }
         ImGui::Checkbox("##PreciseSelection", &m_preciseSelection);
+
+        if (beginSettingsRow("Emulate Numpad",
+                             "The 1, 3, 7 and 9 keys above the letters change the 3D view like the numpad ones. "
+                             "Hold Ctrl for the opposite side.",
+                             !m_emulateNumpad)) {
+            m_emulateNumpad = true;
+        }
+        ImGui::Checkbox("##EmulateNumpad", &m_emulateNumpad);
 
         if (beginSettingsRow("UI Scale",
                              "Size of the editor text and panels, on top of the display scale the system reports.",
@@ -1105,6 +1114,7 @@ void EditorSettingsWindow::drawAdvancedSettings() {
 bool EditorSettingsWindow::applySettings() {
     AppSettings::setEditorVSyncEnabled(m_editorVSyncEnabled);
     AppSettings::setPreciseSelection(m_preciseSelection);
+    AppSettings::setEmulateNumpad(m_emulateNumpad);
     AppSettings::setUiScale(m_uiScalePercent / 100.0f);
     AppSettings::setDefaultExportDirectory(m_defaultExportDirectory);
     AppSettings::setCMakePath(m_cmakeOverride);

@@ -1268,8 +1268,8 @@ void editor::AnimationWindow::triggerTransitionPreview(Scene* scene, SceneProjec
         addAnimationToPreview(scene, transitionTarget);
         previewAnimations.push_back(transitionTarget);
 
-        // A newly added clip starts from frame 0. Reversing an already active
-        // transition intentionally preserves its current playback time.
+        // A newly added clip starts from frame 0. One already active is left to
+        // fadeIn: a loop goes on, any other plays from its beginning.
         if (ActionComponent* targetAction = scene->findComponent<ActionComponent>(transitionTarget)) {
             targetAction->state = ActionState::Stopped;
             targetAction->timecount = 0.0f;

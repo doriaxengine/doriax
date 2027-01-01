@@ -3398,6 +3398,10 @@ void editor::TerrainEditWindow::show(){
             if (UIUtils::dragFloat("##foliage_min_distance", &layer.minDrawDistance, 1.0f, 0.0f, 500.0f, "%.0f")){
                 setFoliageLayerProperty("minDrawDistance", std::max(0.0f, layer.minDrawDistance));
             }
+            terrainPropertyRow("Detail bias", "Scales how far the instances keep their detail: above 1 keeps it longer, below 1 drops it sooner.");
+            if (UIUtils::dragFloat("##foliage_lod_bias", &layer.lodBias, 0.01f, 0.01f, 100.0f)){
+                setFoliageLayerProperty("lodBias", std::max(0.01f, layer.lodBias));
+            }
             terrainPropertyRow("Cast shadows", "Turn off for grass-scale scatter so it skips the shadow cascades.");
             if (ImGui::Checkbox("##foliage_cast_shadows", &layer.castShadows)){
                 setFoliageLayerProperty("castShadows", layer.castShadows);
@@ -3406,12 +3410,27 @@ void editor::TerrainEditWindow::show(){
             if (UIUtils::dragFloat("##foliage_wind_sway", &layer.windSway, 0.01f, 0.0f, 2.0f)){
                 setFoliageLayerProperty("windSway", std::max(0.0f, layer.windSway));
             }
+            terrainPropertyRow("Collision radius", "Makes each instance solid with a capsule of this radius, in the size of the model. Needs a 3D Physics Body on the terrain. 0 lets everything through.");
+            if (UIUtils::dragFloat("##foliage_collision_radius", &layer.collisionRadius, 0.01f, 0.0f, 100.0f)){
+                setFoliageLayerProperty("collisionRadius", std::max(0.0f, layer.collisionRadius));
+            }
+            if (currentLayer.collisionRadius > 0.0f){
+                terrainPropertyRow("Collision height", "How far up from the foot of the instance the capsule goes. 0 makes a sphere at the foot, as for a boulder.");
+                if (UIUtils::dragFloat("##foliage_collision_height", &layer.collisionHeight, 0.05f, 0.0f, 100.0f)){
+                    setFoliageLayerProperty("collisionHeight", std::max(0.0f, layer.collisionHeight));
+                }
+                terrainPropertyRow("Solid instances", "Where the density map is full. The terrain makes them each time it loads, as at every Play: a million take about half a second and 150 MB.");
+                ImGui::TextDisabled("up to %.0f", std::ceil(layer.density * terrain.terrainSize * terrain.terrainSize));
+            }
             terrainPropertyRow("Seed", "Change the seed to reshuffle instance positions.");
             if (UIUtils::inputScalar("##foliage_seed", ImGuiDataType_U32, &layer.seed)){
                 setFoliageLayerProperty("seed", layer.seed);
             }
         }
         ImGui::EndTable();
+        if (layerCount > 0 && !layersChanged){
+            Backend::getApp().getPropertiesWindow()->drawFoliageShaderParameters(getTargetSceneProject(), selectedEntity, selectedFoliageLayer);
+        }
     }
 
     if (ImGui::CollapsingHeader("Objects", ImGuiTreeNodeFlags_DefaultOpen) && beginTerrainProperties("object_properties")){

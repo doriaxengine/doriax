@@ -10,6 +10,7 @@
 #include "Project.h"
 #include "util/FileUtils.h"
 #include "util/PluginScripts.h"
+#include "util/ProjectUtils.h"
 #include "util/Util.h"
 #include "AppSettings.h"
 #include "Theme.h"
@@ -47,7 +48,7 @@ static ImVec4 GetLogTypeColor(LogType type) {
 
 // A source file the editor opens, or ""
 static std::string resolveLinkPath(std::string name) {
-    if (!Util::isScriptFile(name) && !Util::isShaderFile(name) && !PluginScripts::find(name)) {
+    if (!Util::isScriptFile(name) && !Util::isShaderFile(name) && !Util::isLogicGraphFile(name) && !PluginScripts::find(name)) {
         return "";
     }
 
@@ -68,7 +69,8 @@ static std::string resolveLinkPath(std::string name) {
             return (root / path).string();
         }
     }
-    return "";
+    // a debugged scene names a graph's script as the .lua
+    return path.extension() == ".lua" ? resolveLinkPath(FileUtils::pathToUtf8(std::filesystem::path(path).replace_extension(".logic"))) : "";
 }
 
 OutputWindow::OutputWindow() {
@@ -538,6 +540,13 @@ bool OutputWindow::findFileLink(int line, int bufferIndex, OutputFileLink& link)
 }
 
 void OutputWindow::openFileLink(const OutputFileLink& link) {
+    // a graph's script is written again, so its node is shown
+    const std::filesystem::path path = link.path;
+    const std::filesystem::path graph = Util::isLogicGraphFile(link.path) ? path : ProjectUtils::findLogicGraph(Backend::getApp().getProject(), path);
+    if (!graph.empty()) {
+        Backend::getApp().getGraphEditorWindow()->openFileAt(graph, link.line);
+        return;
+    }
     if (CodeEditor* codeEditor = Backend::getApp().getCodeEditor()) {
         codeEditor->openScript(link.path, link.line, link.column);
     }
@@ -1221,6 +1230,7 @@ void OutputWindow::show() {
     const bool keyPageDown = winFocused && ImGui::IsKeyPressed(ImGuiKey_PageDown, false);
     const bool keyHome = winFocused && ImGui::IsKeyPressed(ImGuiKey_Home, false);
     const bool keyEnd = winFocused && ImGui::IsKeyPressed(ImGuiKey_End, false);
+    if (keyHome) ImGui::SetKeyOwner(ImGuiKey_Home, ImGuiKeyOwner_Any, ImGuiInputFlags_LockUntilRelease);
     const bool keyboardScroll = keyPageUp || keyPageDown || keyHome || keyEnd;
     const bool userScrollInput = mouseWheelScroll || keyboardScroll || scrollbarActive;
     const bool userWantsAwayFromBottom = (outputHovered && io.MouseWheel > 0.0f) || keyPageUp || keyHome;

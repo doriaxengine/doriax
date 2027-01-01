@@ -778,6 +778,15 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addVariable("NULL_ENTITY", static_cast<Entity>(NULL_ENTITY));
 
     luabridge::getGlobalNamespace(L)
+        .beginClass<Engine::FrameStats>("FrameStats")
+        .addProperty("drawCalls", &Engine::FrameStats::drawCalls)
+        .addProperty("instances", &Engine::FrameStats::instances)
+        .addProperty("triangles", &Engine::FrameStats::triangles)
+        .addProperty("loadingTime", &Engine::FrameStats::loadingTime)
+        .addProperty("longestLoad", &Engine::FrameStats::longestLoad)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
         .beginClass<Engine>("Engine")
 
         .addStaticProperty("scene", &Engine::getScene, &Engine::setScene)
@@ -799,6 +808,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("preferredCanvasWidth", &Engine::getPreferredCanvasWidth)
         .addStaticProperty("preferredCanvasHeight", &Engine::getPreferredCanvasHeight)
         .addStaticProperty("viewRect", &Engine::getViewRect)
+        .addStaticProperty("safeArea", &Engine::getSafeArea)
         .addStaticProperty("integerScaleRenderSize", &Engine::getIntegerScaleRenderSize)
         .addStaticProperty("scalingMode", &Engine::getScalingMode, &Engine::setScalingMode)
         .addStaticProperty("textureStrategy", &Engine::getTextureStrategy, &Engine::setTextureStrategy)
@@ -821,6 +831,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("graphicBackend", &Engine::getGraphicBackend)
         .addStaticProperty("openGL", &Engine::isOpenGL)
         .addStaticProperty("framerate", &Engine::getFramerate)
+        .addStaticProperty("frameStats", &Engine::getFrameStats)
         .addStaticProperty("deltatime", &Engine::getDeltatime)
         .addStaticProperty("systemTime", &Engine::getSystemTime)
         .addStaticProperty("asyncLoading", &Engine::isAsyncLoading, &Engine::setAsyncLoading)
@@ -865,6 +876,8 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("onGamepadButtonDown", [] () { return &Engine::onGamepadButtonDown; }, [] (lua_State* L) { Engine::onGamepadButtonDown = L; })
         .addStaticProperty("onGamepadButtonUp", [] () { return &Engine::onGamepadButtonUp; }, [] (lua_State* L) { Engine::onGamepadButtonUp = L; })
         .addStaticProperty("onGamepadAxisMove", [] () { return &Engine::onGamepadAxisMove; }, [] (lua_State* L) { Engine::onGamepadAxisMove = L; })
+        .addStaticProperty("onActionDown", [] () { return &Engine::onActionDown; }, [] (lua_State* L) { Engine::onActionDown = L; })
+        .addStaticProperty("onActionUp", [] () { return &Engine::onActionUp; }, [] (lua_State* L) { Engine::onActionUp = L; })
 
         .endClass();
 
@@ -1494,6 +1507,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addProperty("fixedResolutionFilter", &Scene::getFixedResolutionFilter, &Scene::setFixedResolutionFilter)
         .addProperty("fixedResolutionIntegerScale", &Scene::isFixedResolutionIntegerScale, &Scene::setFixedResolutionIntegerScale)
         .addProperty("fixedResolutionSmoothScroll", &Scene::isFixedResolutionSmoothScroll, &Scene::setFixedResolutionSmoothScroll)
+        .addProperty("fixedResolutionScale", &Scene::getFixedResolutionScale, &Scene::setFixedResolutionScale)
         .addFunction("setFixedResolutionSize", &Scene::setFixedResolutionSize)
         .addProperty("defaultMeshShader", &Scene::getDefaultMeshShader, &Scene::setDefaultMeshShader)
         .addProperty("defaultUIShader", &Scene::getDefaultUIShader, &Scene::setDefaultUIShader)
@@ -1728,6 +1742,17 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticFunction("numGamepads", &Input::numGamepads)
         .addStaticFunction("getGamepadId", &Input::getGamepadId)
         .addStaticFunction("getModifiers", &Input::getModifiers)
+        .addStaticFunction("setActionBindings", &Input::setActionBindings)
+        .addStaticFunction("getActionBindings", &Input::getActionBindings)
+        .addStaticFunction("getActions", &Input::getActions)
+        .addStaticFunction("clearActions", &Input::clearActions)
+        .addStaticFunction("isActionPressed", &Input::isActionPressed)
+        .addStaticFunction("getActionValue", &Input::getActionValue)
+        .addStaticFunction("setActionValue", &Input::setActionValue)
+        .addStaticFunction("getKeyName", &Input::getKeyName)
+        .addStaticFunction("getMouseButtonName", &Input::getMouseButtonName)
+        .addStaticFunction("getGamepadButtonName", &Input::getGamepadButtonName)
+        .addStaticFunction("getGamepadAxisName", &Input::getGamepadAxisName)
         .addStaticFunction("findTouchIndex", &Input::findTouchIndex)
         .endClass();
 

@@ -7,6 +7,7 @@
 
 #include <string>
 #include <filesystem>
+#include <set>
 #include <unordered_set>
 #include <vector>
 
@@ -130,12 +131,41 @@ public:
     static Texture slotTexture(Scene* scene, Entity entity, ComponentType component, const std::string& property, const std::string& path);
 
     // the image files a glTF or an OBJ names, beside itself or in
-    // folder, as the import of an FBX names them from the FBX
-    static std::vector<std::filesystem::path> getModelImages(const std::filesystem::path& modelFile, const std::filesystem::path& folder = {});
+    // folder, as the import of an FBX names them from the FBX. With dataOnly,
+    // those its materials do not read as a color
+    static std::vector<std::filesystem::path> getModelImages(const std::filesystem::path& modelFile, const std::filesystem::path& folder = {}, bool dataOnly = false);
 
     // a sprite with no frame takes the first one
     static void addSheetFramesCmds(Project* project, uint32_t sceneId, Entity entity, const PackedSheet& packed,
                                    const std::vector<const SheetFrame*>& frames, MultiPropertyCmd* multiCmd);
+    // a frame property of a UI image or of a state of its button
+    struct UIFrame{
+        ComponentType component;
+        std::string property;
+        SpriteFrameData* frame;
+        std::string textureProperty; // whose sheet it is from
+        std::string sheetPath; // "" for a plain texture
+    };
+    static std::vector<UIFrame> getUIFrames(EntityRegistry* registry, Entity entity);
+    // no frame for the whole texture, or for the frame of the image in a button state
+    static void addUIFrameCmds(Project* project, uint32_t sceneId, Entity entity, ComponentType component, const std::string& property,
+                               const SheetFrame* frame, MultiPropertyCmd* multiCmd);
+    // the frames a Sprite Animation of the sprite or UI image counts, an image without them has the ones of its sheet
+    static std::vector<SpriteFrameData> getAnimationFrames(Project* project, EntityRegistry* registry, Entity target);
+    // the targets of the Sprite Animations
+    static std::set<Entity> getAnimatedEntities(EntityRegistry* registry);
+    // an image has to hold the frames that its animations count
+    static void addAnimationFramesCmd(Project* project, uint32_t sceneId, Entity target, MultiPropertyCmd* multiCmd);
+    // the property with the texture a UI object shows, a button writes its own over the one of the image
+    static std::pair<ComponentType, std::string> getShownTexture(EntityRegistry* registry, Entity entity);
+    // the sheet of that texture, whatever the state of the button
+    static std::string getShownSheet(EntityRegistry* registry, Entity entity);
+    // a UI image leaves the frames of the sheet it had
+    static void addTextureCmds(Project* project, uint32_t sceneId, Entity entity, ComponentType component, const std::string& property,
+                               const Texture& texture, MultiPropertyCmd* multiCmd, std::function<void()> onValueChanged = nullptr);
+
+    // The axles of the wheels under it, and a body when it has none. False with no wheels
+    static bool addVehicle3DCmds(Project* project, uint32_t sceneId, Entity entity, MultiPropertyCmd* multiCmd);
 
     // The 2D bones under the roots, roots included, parents first
     static std::vector<Entity> getBones2DUnder(Scene* scene, const std::vector<Entity>& roots);
@@ -161,9 +191,11 @@ public:
     static LogicLanguage getLogicLanguage(const Project* project, const GraphDocument& graph);
     static LogicLanguage getLogicLanguage(const Project* project, const std::filesystem::path& graph);
     // a graph as the project writes it
-    static GraphResult compileLogicGraph(const Project* project, const GraphDocument& graph, const std::string& fileName);
+    static GraphResult compileLogicGraph(const Project* project, const GraphDocument& graph, const std::filesystem::path& path);
     // a graph's hidden script; empty outside the Lua directory
     static std::filesystem::path getLogicScriptPath(const Project* project, const std::filesystem::path& graph, LogicLanguage language = LogicLanguage::LUA);
+    // the graph a C++ script was written from, empty for any other file
+    static std::filesystem::path findLogicGraph(const Project* project, const std::filesystem::path& script);
     static bool writeLogicScript(const Project* project, const std::filesystem::path& graph, const std::string& graphText, const GraphResult& compiled,
                                  LogicLanguage language, std::string& error);
     // the script of a deleted or moved graph, or folder

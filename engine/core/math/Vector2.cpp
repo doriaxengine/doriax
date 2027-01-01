@@ -22,8 +22,6 @@ Vector2::Vector2() : x(0), y(0){ }
 
 Vector2::Vector2(const float fX, const float fY ): x( fX ), y( fY ){ }
 
-Vector2::Vector2( const Vector2& v ) noexcept: x( v.x ), y( v.y ){ }
-
 Vector2::Vector2( const float scaler ): x( scaler), y( scaler ){ }
 
 Vector2::Vector2( const float afCoordinate[2] ): x( afCoordinate[0] ),y( afCoordinate[1] ){ }
@@ -59,13 +57,6 @@ float& Vector2::operator [] ( const size_t i ){
     assert( i < 2 );
     
     return *(&x+i);
-}
-
-Vector2& Vector2::operator = ( const Vector2& rkVector ) noexcept{
-    x = rkVector.x;
-    y = rkVector.y;
-    
-    return *this;
 }
 
 Vector2& Vector2::operator = ( const float fScalar){

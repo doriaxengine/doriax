@@ -56,6 +56,7 @@
 #include "Body3D.h"
 #include "Character3D.h"
 #include "Ragdoll3D.h"
+#include "Vehicle3D.h"
 #include "SoftBody3D.h"
 #include "Joint3D.h"
 #include "Contact3D.h"
@@ -350,6 +351,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("removeSoftBody3D", &Object::removeSoftBody3D)
         .addFunction("getRagdoll3D", &Object::getRagdoll3D)
         .addFunction("removeRagdoll3D", &Object::removeRagdoll3D)
+        .addFunction("getVehicle3D", &Object::getVehicle3D)
+        .addFunction("removeVehicle3D", &Object::removeVehicle3D)
 #endif
         .addFunction("getRay", &Object::getRay)
         .addFunction("getTransform", &Object::getComponent<Transform>)
@@ -408,6 +411,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("snapVerticesToPixel", &Camera::isSnapVerticesToPixel, &Camera::setSnapVerticesToPixel)
         .addProperty("depthTest", &Camera::isDepthTest, &Camera::setDepthTest)
         .addFunction("screenToRay", &Camera::screenToRay)
+        .addFunction("worldToScreen", &Camera::worldToScreen)
         .addFunction("getDistanceFromTarget", &Camera::getDistanceFromTarget)
         .addFunction("setShaderParameter",
             luabridge::overload<const std::string&, const std::string&, const Vector4&>(&Camera::setShaderParameter),
@@ -581,6 +585,8 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("roughness", &Water::getRoughness, &Water::setRoughness)
         .addProperty("foamColor", &Water::getFoamColor, (void(Water::*)(Vector3))&Water::setFoamColor)
         .addFunction("setFoamColor", (void(Water::*)(const float, const float, const float))&Water::setFoamColor)
+        .addFunction("setFoamTexture", &Water::setFoamTexture)
+        .addProperty("foamScale", &Water::getFoamScale, &Water::setFoamScale)
         .addProperty("shoreFoam", &Water::getShoreFoam, &Water::setShoreFoam)
         .addProperty("crestFoam", &Water::getCrestFoam, &Water::setCrestFoam)
         .addProperty("receiveShadows", &Water::isReceiveShadows, &Water::setReceiveShadows)
@@ -852,6 +858,11 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("baseBlendHeight", &Terrain::getBaseBlendHeight, &Terrain::setBaseBlendHeight)
         .addProperty("rootGridSize", &Terrain::getRootGridSize, &Terrain::setRootGridSize)
         .addProperty("levels", &Terrain::getLevels, &Terrain::setLevels)
+        .addFunction("getHeight", &Terrain::getHeight)
+        .addFunction("getNormal", &Terrain::getNormal)
+        .addFunction("findFoliage",
+            luabridge::overload<const Vector3&>(&Terrain::findFoliage),
+            luabridge::overload<const Vector3&, float, int>(&Terrain::findFoliage))
         .addFunction("getTerrainComponent", &Terrain::getComponent<TerrainComponent>)
         .endClass();
 
@@ -973,6 +984,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("loadModel", &Model::loadModel)
         .addFunction("getAnimation", &Model::getAnimation)
         .addFunction("findAnimation", &Model::findAnimation)
+        .addFunction("hasAnimation", &Model::hasAnimation)
         .addFunction("playAnimation",
             luabridge::overload<int>(&Model::playAnimation),
             luabridge::overload<int, float>(&Model::playAnimation),
@@ -1157,6 +1169,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("setPivot", (void(UILayout::*)(float, float))&UILayout::setPivot)
         .addProperty("anchorPreset", &UILayout::getAnchorPreset, &UILayout::setAnchorPreset)
         .addProperty("usingAnchors", &UILayout::isUsingAnchors, &UILayout::setUsingAnchors)
+        .addProperty("safeArea", &UILayout::isSafeArea, &UILayout::setSafeArea)
         .addProperty("ignoreScissor", &UILayout::isIgnoreScissor, &UILayout::setIgnoreScissor)
         .addProperty("expand", &UILayout::isExpand, &UILayout::setExpand)
         .addProperty("stretch", &UILayout::getStretch, &UILayout::setStretch)
@@ -1315,11 +1328,29 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("patchMarginLeft", &Image::getPatchMarginLeft, &Image::setPatchMarginLeft)
         .addProperty("patchMarginRight", &Image::getPatchMarginRight, &Image::setPatchMarginRight)
         .addProperty("patchMarginTop", &Image::getPatchMarginTop, &Image::setPatchMarginTop)
+        .addProperty("patchScale", &Image::getPatchScale, &Image::setPatchScale)
         .addFunction("setTexture", 
             luabridge::overload<const std::string&>(&Image::setTexture),
             luabridge::overload<const std::string&,TextureData>(&Image::setTexture),
             luabridge::overload<Framebuffer*>(&Image::setTexture))
         .addProperty("textureScaleFactor", &Image::getTextureScaleFactor, &Image::setTextureScaleFactor)
+        .addProperty("textureRect", &Image::getTextureRect, (void(Image::*)(Rect))&Image::setTextureRect)
+        .addFunction("setTextureRect", (void(Image::*)(float, float, float, float))&Image::setTextureRect)
+        .addFunction("addFrame",
+            luabridge::overload<const std::string&, Rect>(&Image::addFrame),
+            luabridge::overload<const std::string&, Rect, Rect>(&Image::addFrame),
+            luabridge::overload<const std::string&, float, float, float, float>(&Image::addFrame))
+        .addFunction("removeFrame", &Image::removeFrame)
+        .addFunction("setFrame", 
+            luabridge::overload<int>(&Image::setFrame),
+            luabridge::overload<const std::string&>(&Image::setFrame))
+        .addFunction("startAnimation", 
+            luabridge::overload<std::vector<int>, std::vector<int>, bool>(&Image::startAnimation),
+            luabridge::overload<int, int, int, bool>(&Image::startAnimation),
+            luabridge::overload<const std::string&, int, bool>(&Image::startAnimation))
+        .addFunction("pauseAnimation", &Image::pauseAnimation)
+        .addFunction("resumeAnimation", &Image::resumeAnimation)
+        .addFunction("stopAnimation", &Image::stopAnimation)
         .addProperty("fillAmount", &Image::getFillAmount, &Image::setFillAmount)
         .addProperty("fillDirection", &Image::getFillDirection, &Image::setFillDirection)
         .addProperty("color", &Image::getColor, (void(Image::*)(Vector4))&Image::setColor)
@@ -1357,6 +1388,9 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("setTextureHovered", (void(Button::*)(const std::string&))&Button::setTextureHovered)
         .addFunction("setTexturePressed", (void(Button::*)(const std::string&))&Button::setTexturePressed)
         .addFunction("setTextureDisabled", (void(Button::*)(const std::string&))&Button::setTextureDisabled)
+        .addFunction("setFrameHovered", &Button::setFrameHovered)
+        .addFunction("setFramePressed", &Button::setFramePressed)
+        .addFunction("setFrameDisabled", &Button::setFrameDisabled)
         .addProperty("colorNormal", &Button::getColorNormal, (void(Button::*)(Vector4))&Button::setColorNormal)
         .addFunction("setColorNormal", 
             luabridge::overload<const float, const float, const float>(&Button::setColorNormal),
@@ -1891,6 +1925,7 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("setAllowedDOFs", &Body3D::setAllowedDOFs)
         .addProperty("mass", &Body3D::getMass, &Body3D::setMass)
         .addFunction("setOverrideMassAndInertia", &Body3D::setOverrideMassAndInertia)
+        .addProperty("centerOfMass", &Body3D::getCenterOfMass, &Body3D::setCenterOfMass)
         .addProperty("gravityFactor", &Body3D::getGravityFactor, &Body3D::setGravityFactor)
         .addProperty("buoyancy", &Body3D::getBuoyancy, &Body3D::setBuoyancy)
         .addProperty("waterDrag", &Body3D::getWaterDrag, &Body3D::setWaterDrag)
@@ -1908,6 +1943,10 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("setLinearVelocityClamped", &Body3D::setLinearVelocityClamped)
         .addProperty("angularVelocity", &Body3D::getAngularVelocity, &Body3D::setAngularVelocity)
         .addFunction("setAngularVelocityClamped", &Body3D::setAngularVelocityClamped)
+        .addProperty("linearDamping", &Body3D::getLinearDamping, &Body3D::setLinearDamping)
+        .addProperty("angularDamping", &Body3D::getAngularDamping, &Body3D::setAngularDamping)
+        .addProperty("maxLinearVelocity", &Body3D::getMaxLinearVelocity, &Body3D::setMaxLinearVelocity)
+        .addProperty("maxAngularVelocity", &Body3D::getMaxAngularVelocity, &Body3D::setMaxAngularVelocity)
         .addFunction("getPointVelocityCOM", &Body3D::getPointVelocityCOM)
         .addFunction("getPointVelocity", &Body3D::getPointVelocity)
         .addFunction("getAccumulatedForce", &Body3D::getAccumulatedForce)
@@ -1991,6 +2030,9 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("friction", &SoftBody3D::getFriction, &SoftBody3D::setFriction)
         .addProperty("restitution", &SoftBody3D::getRestitution, &SoftBody3D::setRestitution)
         .addProperty("gravityFactor", &SoftBody3D::getGravityFactor, &SoftBody3D::setGravityFactor)
+        .addProperty("windFactor", &SoftBody3D::getWindFactor, &SoftBody3D::setWindFactor)
+        .addProperty("windVelocity", &SoftBody3D::getWindVelocity, &SoftBody3D::setWindVelocity)
+        .addProperty("windTurbulence", &SoftBody3D::getWindTurbulence, &SoftBody3D::setWindTurbulence)
         .addFunction("setBitsFilter", &SoftBody3D::setBitsFilter)
         .addProperty("categoryBitsFilter", &SoftBody3D::getCategoryBitsFilter, &SoftBody3D::setCategoryBitsFilter)
         .addProperty("maskBitsFilter", &SoftBody3D::getMaskBitsFilter, &SoftBody3D::setMaskBitsFilter)
@@ -2036,6 +2078,49 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addProperty("motorDamping", &Ragdoll3D::getMotorDamping, &Ragdoll3D::setMotorDamping)
         .addProperty("motorMaxTorque", &Ragdoll3D::getMotorMaxTorque, &Ragdoll3D::setMotorMaxTorque)
         .addFunction("getRagdoll3DComponent", [] (Ragdoll3D* self) -> Ragdoll3DComponent& { return self->getComponent<Ragdoll3DComponent>(); })
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .deriveClass<Vehicle3D, EntityHandle>("Vehicle3D")
+        .addConstructor <void (Scene*, Entity)> ()
+        .addFunction("findWheels", &Vehicle3D::findWheels)
+        .addFunction("addAxle", &Vehicle3D::addAxle)
+        .addFunction("removeAxle", &Vehicle3D::removeAxle)
+        .addFunction("getNumAxles", &Vehicle3D::getNumAxles)
+        .addFunction("setSteerAngle", &Vehicle3D::setSteerAngle)
+        .addFunction("getSteerAngle", &Vehicle3D::getSteerAngle)
+        .addFunction("setDriven", &Vehicle3D::setDriven)
+        .addFunction("isDriven", &Vehicle3D::isDriven)
+        .addFunction("setHandbraked", &Vehicle3D::setHandbraked)
+        .addFunction("isHandbraked", &Vehicle3D::isHandbraked)
+        .addFunction("setAxleGrip", &Vehicle3D::setAxleGrip)
+        .addFunction("getAxleGrip", &Vehicle3D::getAxleGrip)
+        .addFunction("setWheelSize", &Vehicle3D::setWheelSize)
+        .addFunction("setSuspension", &Vehicle3D::setSuspension)
+        .addProperty("throttle", &Vehicle3D::getThrottle, &Vehicle3D::setThrottle)
+        .addProperty("steering", &Vehicle3D::getSteering, &Vehicle3D::setSteering)
+        .addProperty("brake", &Vehicle3D::getBrake, &Vehicle3D::setBrake)
+        .addProperty("handbrake", &Vehicle3D::getHandbrake, &Vehicle3D::setHandbrake)
+        .addProperty("topSpeed", &Vehicle3D::getTopSpeed, &Vehicle3D::setTopSpeed)
+        .addProperty("acceleration", &Vehicle3D::getAcceleration, &Vehicle3D::setAcceleration)
+        .addProperty("braking", &Vehicle3D::getBraking, &Vehicle3D::setBraking)
+        .addProperty("gears", &Vehicle3D::getGears, &Vehicle3D::setGears)
+        .addProperty("grip", &Vehicle3D::getGrip, &Vehicle3D::setGrip)
+        .addProperty("steerTime", &Vehicle3D::getSteerTime, &Vehicle3D::setSteerTime)
+        .addProperty("bodyRoll", &Vehicle3D::getBodyRoll, &Vehicle3D::setBodyRoll)
+        .addProperty("assist", &Vehicle3D::getAssist, &Vehicle3D::setAssist)
+        .addFunction("getSpeed", &Vehicle3D::getSpeed)
+        .addFunction("getGear", &Vehicle3D::getGear)
+        .addFunction("getRPM", &Vehicle3D::getRPM)
+        .addFunction("isOnGround", &Vehicle3D::isOnGround)
+        .addFunction("getNumWheels", &Vehicle3D::getNumWheels)
+        .addFunction("getWheelEntity", &Vehicle3D::getWheelEntity)
+        .addFunction("isWheelOnGround", &Vehicle3D::isWheelOnGround)
+        .addFunction("getWheelSlip", &Vehicle3D::getWheelSlip)
+        .addFunction("getWheelGroundEntity", &Vehicle3D::getWheelGroundEntity)
+        .addFunction("getWheelContactPosition", &Vehicle3D::getWheelContactPosition)
+        .addFunction("getWheelContactNormal", &Vehicle3D::getWheelContactNormal)
+        .addFunction("getVehicle3DComponent", [] (Vehicle3D* self) -> Vehicle3DComponent& { return self->getComponent<Vehicle3DComponent>(); })
         .endClass();
 
     luabridge::getGlobalNamespace(L)

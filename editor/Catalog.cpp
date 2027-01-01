@@ -82,6 +82,17 @@ namespace {
         return &(static_cast<TextComponent*>(comp)->rich.edit().*MemberPtr);
     }
 
+    // the frame an image or a state of a button shows
+    template<typename Component, SpriteFrameData Component::*FramePtr, typename Member, Member SpriteFrameData::*MemberPtr>
+    void* getFrameDef() {
+        return &(getDefaultComponent<Component>().*FramePtr.*MemberPtr);
+    }
+
+    template<typename Component, SpriteFrameData Component::*FramePtr, typename Member, Member SpriteFrameData::*MemberPtr>
+    void* getFrameRef(void* comp) {
+        return &(static_cast<Component*>(comp)->*FramePtr.*MemberPtr);
+    }
+
     constexpr FastPropertyDescriptor makeCustomProperty(const char* name, PropertyType type, uint64_t updateFlags, FastDefGetter getDef, FastRefGetter getRef) {
         return {name, type, updateFlags, getDef, getRef};
     }
@@ -258,6 +269,7 @@ namespace {
         makeFastProperty<UILayoutComponent, Vector2, &UILayoutComponent::pivot>("pivot", PropertyType::Vector2, UpdateFlags_Transform),
         makeFastProperty<UILayoutComponent, AnchorPreset, &UILayoutComponent::anchorPreset>("anchorPreset", PropertyType::Enum, UpdateFlags_None),
         makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::usingAnchors>("usingAnchors", PropertyType::Bool, UpdateFlags_None),
+        makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::safeArea>("safeArea", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::ignoreScissor>("ignoreScissor", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::ignoreEvents>("ignoreEvents", PropertyType::Bool, UpdateFlags_None),
         makeFastProperty<UILayoutComponent, bool, &UILayoutComponent::expand>("expand", PropertyType::Bool, UpdateFlags_Layout_Sizes),
@@ -269,7 +281,12 @@ namespace {
         makeFastProperty<ImageComponent, unsigned int, &ImageComponent::patchMarginRight>("patchMarginRight", PropertyType::UInt, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, unsigned int, &ImageComponent::patchMarginTop>("patchMarginTop", PropertyType::UInt, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, unsigned int, &ImageComponent::patchMarginBottom>("patchMarginBottom", PropertyType::UInt, UpdateFlags_Image_Patches),
+        makeFastProperty<ImageComponent, float, &ImageComponent::patchScale>("patchScale", PropertyType::Float, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, float, &ImageComponent::textureScaleFactor>("textureScaleFactor", PropertyType::Float, UpdateFlags_Image_Patches),
+        makeCustomProperty("frame.name", PropertyType::String, UpdateFlags_Image_Patches, &getFrameDef<ImageComponent, &ImageComponent::frame, std::string, &SpriteFrameData::name>, &getFrameRef<ImageComponent, &ImageComponent::frame, std::string, &SpriteFrameData::name>),
+        makeCustomProperty("frame.rect", PropertyType::Vector4, UpdateFlags_Image_Patches, &getFrameDef<ImageComponent, &ImageComponent::frame, Rect, &SpriteFrameData::rect>, &getFrameRef<ImageComponent, &ImageComponent::frame, Rect, &SpriteFrameData::rect>),
+        makeCustomProperty("frame.region", PropertyType::Vector4, UpdateFlags_Image_Patches, &getFrameDef<ImageComponent, &ImageComponent::frame, Rect, &SpriteFrameData::region>, &getFrameRef<ImageComponent, &ImageComponent::frame, Rect, &SpriteFrameData::region>),
+        makeFastProperty<ImageComponent, std::vector<SpriteFrameData>, &ImageComponent::frames>("frames", PropertyType::Custom, UpdateFlags_None),
         makeFastProperty<ImageComponent, float, &ImageComponent::fillAmount>("fillAmount", PropertyType::Float, UpdateFlags_Image_Patches),
         makeFastProperty<ImageComponent, ImageFillDirection, &ImageComponent::fillDirection>("fillDirection", PropertyType::Enum, UpdateFlags_Image_Patches),
     };
@@ -280,6 +297,15 @@ namespace {
         makeFastProperty<ButtonComponent, Texture, &ButtonComponent::textureHovered>("textureHovered", PropertyType::Texture, UpdateFlags_Button),
         makeFastProperty<ButtonComponent, Texture, &ButtonComponent::texturePressed>("texturePressed", PropertyType::Texture, UpdateFlags_Button),
         makeFastProperty<ButtonComponent, Texture, &ButtonComponent::textureDisabled>("textureDisabled", PropertyType::Texture, UpdateFlags_Button),
+        makeCustomProperty("frameHovered.name", PropertyType::String, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameHovered, std::string, &SpriteFrameData::name>, &getFrameRef<ButtonComponent, &ButtonComponent::frameHovered, std::string, &SpriteFrameData::name>),
+        makeCustomProperty("frameHovered.rect", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameHovered, Rect, &SpriteFrameData::rect>, &getFrameRef<ButtonComponent, &ButtonComponent::frameHovered, Rect, &SpriteFrameData::rect>),
+        makeCustomProperty("frameHovered.region", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameHovered, Rect, &SpriteFrameData::region>, &getFrameRef<ButtonComponent, &ButtonComponent::frameHovered, Rect, &SpriteFrameData::region>),
+        makeCustomProperty("framePressed.name", PropertyType::String, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::framePressed, std::string, &SpriteFrameData::name>, &getFrameRef<ButtonComponent, &ButtonComponent::framePressed, std::string, &SpriteFrameData::name>),
+        makeCustomProperty("framePressed.rect", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::framePressed, Rect, &SpriteFrameData::rect>, &getFrameRef<ButtonComponent, &ButtonComponent::framePressed, Rect, &SpriteFrameData::rect>),
+        makeCustomProperty("framePressed.region", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::framePressed, Rect, &SpriteFrameData::region>, &getFrameRef<ButtonComponent, &ButtonComponent::framePressed, Rect, &SpriteFrameData::region>),
+        makeCustomProperty("frameDisabled.name", PropertyType::String, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameDisabled, std::string, &SpriteFrameData::name>, &getFrameRef<ButtonComponent, &ButtonComponent::frameDisabled, std::string, &SpriteFrameData::name>),
+        makeCustomProperty("frameDisabled.rect", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameDisabled, Rect, &SpriteFrameData::rect>, &getFrameRef<ButtonComponent, &ButtonComponent::frameDisabled, Rect, &SpriteFrameData::rect>),
+        makeCustomProperty("frameDisabled.region", PropertyType::Vector4, UpdateFlags_Button, &getFrameDef<ButtonComponent, &ButtonComponent::frameDisabled, Rect, &SpriteFrameData::region>, &getFrameRef<ButtonComponent, &ButtonComponent::frameDisabled, Rect, &SpriteFrameData::region>),
         makeFastProperty<ButtonComponent, Vector4, &ButtonComponent::colorNormal>("colorNormal", PropertyType::Vector4, UpdateFlags_Button),
         makeFastProperty<ButtonComponent, Vector4, &ButtonComponent::colorHovered>("colorHovered", PropertyType::Vector4, UpdateFlags_Button),
         makeFastProperty<ButtonComponent, Vector4, &ButtonComponent::colorPressed>("colorPressed", PropertyType::Vector4, UpdateFlags_Button),
@@ -650,6 +676,8 @@ namespace {
         makeFastProperty<WaterComponent, float, &WaterComponent::specularIntensity>("specularIntensity", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::roughness>("roughness", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, Vector3, &WaterComponent::foamColor>("foamColor", PropertyType::Vector3, UpdateFlags_None),
+        makeFastProperty<WaterComponent, Texture, &WaterComponent::foamTexture>("foamTexture", PropertyType::Texture, UpdateFlags_Water_Texture),
+        makeFastProperty<WaterComponent, float, &WaterComponent::foamScale>("foamScale", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::shoreFoam>("shoreFoam", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, float, &WaterComponent::crestFoam>("crestFoam", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<WaterComponent, bool, &WaterComponent::receiveShadows>("receiveShadows", PropertyType::Bool, UpdateFlags_None),
@@ -810,6 +838,9 @@ namespace {
         makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::friction>("friction", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::restitution>("restitution", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::gravityFactor>("gravityFactor", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::windFactor>("windFactor", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<SoftBody3DComponent, Vector3, &SoftBody3DComponent::windVelocity>("windVelocity", PropertyType::Vector3, UpdateFlags_None),
+        makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::windTurbulence>("windTurbulence", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<SoftBody3DComponent, float, &SoftBody3DComponent::vertexRadius>("vertexRadius", PropertyType::Float, UpdateFlags_None),
         makeFastProperty<SoftBody3DComponent, unsigned int, &SoftBody3DComponent::iterations>("iterations", PropertyType::UInt, UpdateFlags_SoftBody3D),
         makeFastProperty<SoftBody3DComponent, bool, &SoftBody3DComponent::tethers>("tethers", PropertyType::Bool, UpdateFlags_SoftBody3D),
@@ -835,6 +866,18 @@ namespace {
         makeFastProperty<Ragdoll3DComponent, uint16_t, &Ragdoll3DComponent::categoryBits>("categoryBits", PropertyType::UInt16, UpdateFlags_None),
         makeFastProperty<Ragdoll3DComponent, uint16_t, &Ragdoll3DComponent::maskBits>("maskBits", PropertyType::UInt16, UpdateFlags_None),
         makeFastProperty<Ragdoll3DComponent, std::vector<Ragdoll3DPart>, &Ragdoll3DComponent::parts>("parts", PropertyType::Custom, UpdateFlags_Ragdoll3D),
+    };
+
+    static const FastPropertyDescriptor kVehicle3DProperties[] = {
+        makeFastProperty<Vehicle3DComponent, std::vector<Vehicle3DAxle>, &Vehicle3DComponent::axles>("axles", PropertyType::Custom, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::topSpeed>("topSpeed", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::acceleration>("acceleration", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::braking>("braking", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, int, &Vehicle3DComponent::gears>("gears", PropertyType::Int, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::grip>("grip", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::steerTime>("steerTime", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::bodyRoll>("bodyRoll", PropertyType::Float, UpdateFlags_None),
+        makeFastProperty<Vehicle3DComponent, float, &Vehicle3DComponent::assist>("assist", PropertyType::Float, UpdateFlags_None)
     };
 
     static const FastPropertyDescriptor kBone2DProperties[] = {
@@ -1349,6 +1392,18 @@ namespace {
         if (propertyName == "restitution") {
             return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.restitution, (void*)&comp->restitution};
         }
+        if (propertyName == "linearDamping") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.linearDamping, (void*)&comp->linearDamping};
+        }
+        if (propertyName == "angularDamping") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.angularDamping, (void*)&comp->angularDamping};
+        }
+        if (propertyName == "maxLinearVelocity") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.maxLinearVelocity, (void*)&comp->maxLinearVelocity};
+        }
+        if (propertyName == "maxAngularVelocity") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.maxAngularVelocity, (void*)&comp->maxAngularVelocity};
+        }
         if (propertyName == "buoyancy") {
             return {PropertyType::Float, UpdateFlags_None, (void*)&defaultBody3D.buoyancy, (void*)&comp->buoyancy};
         }
@@ -1378,6 +1433,12 @@ namespace {
         }
         if (propertyName == "solidBoxDensity") {
             return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.solidBoxDensity, (void*)&comp->solidBoxDensity};
+        }
+        if (propertyName == "overrideCenterOfMass") {
+            return {PropertyType::Bool, UpdateFlags_Body3D, (void*)&defaultBody3D.overrideCenterOfMass, (void*)&comp->overrideCenterOfMass};
+        }
+        if (propertyName == "centerOfMass") {
+            return {PropertyType::Vector3, UpdateFlags_Body3D, (void*)&defaultBody3D.centerOfMass, (void*)&comp->centerOfMass};
         }
 
         constexpr const char* shapePrefix = "shapes[";
@@ -1744,7 +1805,11 @@ namespace {
         if (fieldName == ".seed") return {PropertyType::UInt, UpdateFlags_Terrain_Foliage, &def.seed, &layer.seed};
         if (fieldName == ".castShadows") return {PropertyType::Bool, UpdateFlags_Terrain_Foliage, &def.castShadows, &layer.castShadows};
         if (fieldName == ".windSway") return {PropertyType::Float, UpdateFlags_Terrain_Foliage, &def.windSway, &layer.windSway};
+        if (fieldName == ".collisionRadius") return {PropertyType::Float, UpdateFlags_Terrain_Foliage, &def.collisionRadius, &layer.collisionRadius};
+        if (fieldName == ".collisionHeight") return {PropertyType::Float, UpdateFlags_Terrain_Foliage, &def.collisionHeight, &layer.collisionHeight};
+        if (fieldName == ".lodBias") return {PropertyType::Float, UpdateFlags_Terrain_Foliage, &def.lodBias, &layer.lodBias};
         if (fieldName == ".shader") return {PropertyType::String, UpdateFlags_Terrain_Foliage, &def.shader, &layer.shader};
+        if (fieldName == ".shaderUniforms") return {PropertyType::Custom, UpdateFlags_Terrain_Foliage, &def.shaderUniforms, &layer.shaderUniforms};
 
         return PropertyData();
     }
@@ -2484,6 +2549,48 @@ namespace {
         return resolveRagdoll3DPartProperty(comp->parts[partIndex], propertyName.substr(pos + 1));
     }
 
+    // a field of one axle, as "axles[0].grip"
+    PropertyData resolveVehicle3DAxleProperty(Vehicle3DAxle& axle, const std::string& field) {
+        static Vehicle3DAxle def;
+        if (field == "leftWheel") return {PropertyType::Entity, UpdateFlags_None, (void*)&def.leftWheel, (void*)&axle.leftWheel};
+        if (field == "rightWheel") return {PropertyType::Entity, UpdateFlags_None, (void*)&def.rightWheel, (void*)&axle.rightWheel};
+        if (field == "wheelRadius") return {PropertyType::Float, UpdateFlags_None, (void*)&def.wheelRadius, (void*)&axle.wheelRadius};
+        if (field == "wheelWidth") return {PropertyType::Float, UpdateFlags_None, (void*)&def.wheelWidth, (void*)&axle.wheelWidth};
+        if (field == "steerAngle") return {PropertyType::Float, UpdateFlags_None, (void*)&def.steerAngle, (void*)&axle.steerAngle};
+        if (field == "driven") return {PropertyType::Bool, UpdateFlags_None, (void*)&def.driven, (void*)&axle.driven};
+        if (field == "handbrake") return {PropertyType::Bool, UpdateFlags_None, (void*)&def.handbrake, (void*)&axle.handbrake};
+        if (field == "grip") return {PropertyType::Float, UpdateFlags_None, (void*)&def.grip, (void*)&axle.grip};
+        if (field == "suspensionTravel") return {PropertyType::Float, UpdateFlags_None, (void*)&def.suspensionTravel, (void*)&axle.suspensionTravel};
+        if (field == "suspensionFrequency") return {PropertyType::Float, UpdateFlags_None, (void*)&def.suspensionFrequency, (void*)&axle.suspensionFrequency};
+        if (field == "suspensionDamping") return {PropertyType::Float, UpdateFlags_None, (void*)&def.suspensionDamping, (void*)&axle.suspensionDamping};
+        return PropertyData();
+    }
+
+    PropertyData resolveVehicle3DPropertyFast(void* compRef, const std::string& propertyName) {
+        Vehicle3DComponent* comp = static_cast<Vehicle3DComponent*>(compRef);
+        if (!comp) {
+            return PropertyData();
+        }
+
+        constexpr const char* axlePrefix = "axles[";
+        if (propertyName.compare(0, 6, axlePrefix) != 0) {
+            return resolveDirectProperties(comp, propertyName, kVehicle3DProperties);
+        }
+
+        size_t pos = 6;
+        size_t axleIndex = 0;
+        if (!parseIndex(propertyName, pos, axleIndex) || pos >= propertyName.size() || propertyName[pos] != ']' || axleIndex >= comp->axles.size()) {
+            return PropertyData();
+        }
+
+        pos++;
+        if (pos >= propertyName.size() || propertyName[pos] != '.') {
+            return PropertyData();
+        }
+
+        return resolveVehicle3DAxleProperty(comp->axles[axleIndex], propertyName.substr(pos + 1));
+    }
+
     PropertyData resolveKeyframeTracksPropertyFast(void* comp, const std::string& propertyName) {
         KeyframeTracksComponent* trackComp = static_cast<KeyframeTracksComponent*>(comp);
         if (!trackComp) return PropertyData();
@@ -3057,7 +3164,11 @@ namespace {
             field(".seed", PropertyType::UInt, (void*)&defLayer.seed, layer ? (void*)&layer->seed : nullptr);
             field(".castShadows", PropertyType::Bool, (void*)&defLayer.castShadows, layer ? (void*)&layer->castShadows : nullptr);
             field(".windSway", PropertyType::Float, (void*)&defLayer.windSway, layer ? (void*)&layer->windSway : nullptr);
+            field(".collisionRadius", PropertyType::Float, (void*)&defLayer.collisionRadius, layer ? (void*)&layer->collisionRadius : nullptr);
+            field(".collisionHeight", PropertyType::Float, (void*)&defLayer.collisionHeight, layer ? (void*)&layer->collisionHeight : nullptr);
+            field(".lodBias", PropertyType::Float, (void*)&defLayer.lodBias, layer ? (void*)&layer->lodBias : nullptr);
             field(".shader", PropertyType::String, (void*)&defLayer.shader, layer ? (void*)&layer->shader : nullptr);
+            field(".shaderUniforms", PropertyType::Custom, (void*)&defLayer.shaderUniforms, layer ? (void*)&layer->shaderUniforms : nullptr);
         }
     }
 
@@ -3201,6 +3312,26 @@ namespace {
         }
     }
 
+    void enumerateVehicle3DProperties(void* compRef, std::map<std::string, PropertyData>& ps) {
+        enumerateFromDescriptors(compRef, ps, kVehicle3DProperties);
+
+        Vehicle3DComponent* comp = static_cast<Vehicle3DComponent*>(compRef);
+        static Vehicle3DAxle def;
+        const char* fields[] = {"leftWheel", "rightWheel", "wheelRadius", "wheelWidth", "steerAngle", "driven", "handbrake",
+            "grip", "suspensionTravel", "suspensionFrequency", "suspensionDamping"};
+        for (size_t a = 0; a < (comp ? comp->axles.size() : 1); a++) {
+            const std::string prefix = "axles[" + (comp ? std::to_string(a) : std::string()) + "]";
+            Vehicle3DAxle& axle = comp ? comp->axles[a] : def;
+            for (const char* field : fields) {
+                PropertyData data = resolveVehicle3DAxleProperty(axle, field);
+                if (!comp) {
+                    data.ref = nullptr;
+                }
+                ps[prefix + "." + field] = data;
+            }
+        }
+    }
+
     void enumerateJoint3DProperties(void* compRef, std::map<std::string, PropertyData>& ps) {
         Joint3DComponent* comp = static_cast<Joint3DComponent*>(compRef);
         Joint3DComponent& def = getDefaultComponent<Joint3DComponent>();
@@ -3275,6 +3406,10 @@ namespace {
         ps["gravityFactor"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.gravityFactor, compRef ? (void*)&comp->gravityFactor : nullptr};
         ps["friction"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.friction, compRef ? (void*)&comp->friction : nullptr};
         ps["restitution"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.restitution, compRef ? (void*)&comp->restitution : nullptr};
+        ps["linearDamping"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.linearDamping, compRef ? (void*)&comp->linearDamping : nullptr};
+        ps["angularDamping"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.angularDamping, compRef ? (void*)&comp->angularDamping : nullptr};
+        ps["maxLinearVelocity"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.maxLinearVelocity, compRef ? (void*)&comp->maxLinearVelocity : nullptr};
+        ps["maxAngularVelocity"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.maxAngularVelocity, compRef ? (void*)&comp->maxAngularVelocity : nullptr};
         ps["buoyancy"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.buoyancy, compRef ? (void*)&comp->buoyancy : nullptr};
         ps["waterDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.waterDrag, compRef ? (void*)&comp->waterDrag : nullptr};
         ps["waterAngularDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.waterAngularDrag, compRef ? (void*)&comp->waterAngularDrag : nullptr};
@@ -3285,6 +3420,8 @@ namespace {
         ps["overrideMassProperties"] = {PropertyType::Bool, UpdateFlags_Body3D, (void*)&def.overrideMassProperties, compRef ? (void*)&comp->overrideMassProperties : nullptr};
         ps["solidBoxSize"] = {PropertyType::Vector3, UpdateFlags_Body3D, (void*)&def.solidBoxSize, compRef ? (void*)&comp->solidBoxSize : nullptr};
         ps["solidBoxDensity"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.solidBoxDensity, compRef ? (void*)&comp->solidBoxDensity : nullptr};
+        ps["overrideCenterOfMass"] = {PropertyType::Bool, UpdateFlags_Body3D, (void*)&def.overrideCenterOfMass, compRef ? (void*)&comp->overrideCenterOfMass : nullptr};
+        ps["centerOfMass"] = {PropertyType::Vector3, UpdateFlags_Body3D, (void*)&def.centerOfMass, compRef ? (void*)&comp->centerOfMass : nullptr};
 
         if (compRef) reachSlots(comp->shapes, comp->numShapes);
         for (int s = 0; s < (compRef ? (int)comp->numShapes : 1); s++) {
@@ -3897,6 +4034,7 @@ namespace {
         {ComponentType::Character2DComponent, &findComponentPtr<Character2DComponent>, &resolveCharacter2DPropertyFast, &enumerateCharacter2DProperties},
         {ComponentType::SoftBody3DComponent, &findComponentPtr<SoftBody3DComponent>, &resolveSoftBody3DPropertyFast, &enumerateSoftBody3DProperties},
         {ComponentType::Ragdoll3DComponent, &findComponentPtr<Ragdoll3DComponent>, &resolveRagdoll3DPropertyFast, &enumerateRagdoll3DProperties},
+        {ComponentType::Vehicle3DComponent, &findComponentPtr<Vehicle3DComponent>, &resolveVehicle3DPropertyFast, &enumerateVehicle3DProperties},
         {ComponentType::Bone2DComponent, &findComponentPtr<Bone2DComponent>, &resolveBone2DPropertyFast, &enumerateBone2DProperties},
         {ComponentType::IK2DComponent, &findComponentPtr<IK2DComponent>, &resolveIK2DPropertyFast, &enumerateIK2DProperties},
         {ComponentType::Ragdoll2DComponent, &findComponentPtr<Ragdoll2DComponent>, &resolveRagdoll2DPropertyFast, &enumerateRagdoll2DProperties},
@@ -4048,6 +4186,8 @@ std::string editor::Catalog::getComponentName(ComponentType component, bool remo
         name = "SoftBody3DComponent";
     }else if(component == ComponentType::Ragdoll3DComponent){
         name = "Ragdoll3DComponent";
+    }else if(component == ComponentType::Vehicle3DComponent){
+        name = "Vehicle3DComponent";
     }else if(component == ComponentType::Bone2DComponent){
         name = "Bone2DComponent";
     }else if(component == ComponentType::IK2DComponent){
@@ -4203,6 +4343,8 @@ ComponentId editor::Catalog::getComponentId(const EntityRegistry* registry, Comp
             return registry->getComponentId<SoftBody3DComponent>();
         case ComponentType::Ragdoll3DComponent:
             return registry->getComponentId<Ragdoll3DComponent>();
+        case ComponentType::Vehicle3DComponent:
+            return registry->getComponentId<Vehicle3DComponent>();
         case ComponentType::Bone2DComponent:
             return registry->getComponentId<Bone2DComponent>();
         case ComponentType::IK2DComponent:
@@ -4335,6 +4477,8 @@ editor::ComponentType editor::Catalog::getComponentType(const std::string& compo
         return ComponentType::SoftBody3DComponent;
     }else if(normalizedName == "ragdoll3d"){
         return ComponentType::Ragdoll3DComponent;
+    }else if(normalizedName == "vehicle3d"){
+        return ComponentType::Vehicle3DComponent;
     }else if(normalizedName == "bone2d"){
         return ComponentType::Bone2DComponent;
     }else if(normalizedName == "ik2d"){
@@ -4544,6 +4688,9 @@ std::vector<editor::ComponentType> editor::Catalog::findComponents(EntityRegistr
     }
     if (registry->findComponent<Ragdoll3DComponent>(entity)){
         ret.push_back(ComponentType::Ragdoll3DComponent);
+    }
+    if (registry->findComponent<Vehicle3DComponent>(entity)){
+        ret.push_back(ComponentType::Vehicle3DComponent);
     }
     if (registry->findComponent<Bone2DComponent>(entity)){
         ret.push_back(ComponentType::Bone2DComponent);
@@ -5006,6 +5153,13 @@ void editor::Catalog::updateEntity(EntityRegistry* registry, Entity entity, uint
     if (updateFlags & UpdateFlags_Image_Patches){
         if (ImageComponent* image = registry->findComponent<ImageComponent>(entity)){
             image->needUpdatePatches = true;
+        }
+        // both stand inside the margins
+        if (PanelComponent* panel = registry->findComponent<PanelComponent>(entity)){
+            panel->needUpdatePanel = true;
+        }
+        if (TextEditComponent* textedit = registry->findComponent<TextEditComponent>(entity)){
+            textedit->needUpdateTextEdit = true;
         }
     }
     if (updateFlags & UpdateFlags_Button){
@@ -5481,6 +5635,11 @@ void editor::Catalog::copyComponent(EntityRegistry* sourceRegistry, Entity sourc
                 Stream::encodeRagdoll3DComponent(sourceRegistry->getComponent<Ragdoll3DComponent>(sourceEntity)));
             break;
 
+        case ComponentType::Vehicle3DComponent:
+            decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeVehicle3DComponent,
+                Stream::encodeVehicle3DComponent(sourceRegistry->getComponent<Vehicle3DComponent>(sourceEntity)));
+            break;
+
         case ComponentType::Bone2DComponent:
             decodeOverTarget(targetRegistry, targetEntity, compType, &Stream::decodeBone2DComponent,
                 Stream::encodeBone2DComponent(sourceRegistry->getComponent<Bone2DComponent>(sourceEntity)));
@@ -5805,6 +5964,10 @@ bool editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                 auto* source = Catalog::getPropertyRef<std::vector<Vector2>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<Vector2>>(targetRegistry, targetEntity, compType, property);
                 if (source && target) *target = *source;
+            } else if (compType == ComponentType::ImageComponent && property == "frames") {
+                auto* source = Catalog::getPropertyRef<std::vector<SpriteFrameData>>(sourceRegistry, sourceEntity, compType, property);
+                auto* target = Catalog::getPropertyRef<std::vector<SpriteFrameData>>(targetRegistry, targetEntity, compType, property);
+                if (source && target) *target = *source;
             } else if (compType == ComponentType::PointsComponent && property == "points") {
                 auto* source = Catalog::getPropertyRef<std::vector<PointData>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<PointData>>(targetRegistry, targetEntity, compType, property);
@@ -5822,6 +5985,10 @@ bool editor::Catalog::copyPropertyValue(EntityRegistry* sourceRegistry, Entity s
                     *target = *source;
                     for (IK3DChain& chain : *target) chain.entity = NULL_ENTITY;
                 }
+            } else if (compType == ComponentType::Vehicle3DComponent && property == "axles") {
+                auto* source = Catalog::getPropertyRef<std::vector<Vehicle3DAxle>>(sourceRegistry, sourceEntity, compType, property);
+                auto* target = Catalog::getPropertyRef<std::vector<Vehicle3DAxle>>(targetRegistry, targetEntity, compType, property);
+                if (source && target) *target = *source;
             } else if (compType == ComponentType::Ragdoll2DComponent && property == "parts") {
                 auto* source = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(sourceRegistry, sourceEntity, compType, property);
                 auto* target = Catalog::getPropertyRef<std::vector<Ragdoll2DPart>>(targetRegistry, targetEntity, compType, property);

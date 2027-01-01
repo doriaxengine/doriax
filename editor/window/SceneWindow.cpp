@@ -89,7 +89,7 @@ bool editor::SceneWindow::isFocused() const {
 }
 
 void editor::SceneWindow::resetProjectState() {
-    releasePlayKeys(0);
+    releasePlayKeys();
     releasePlayMouseButtons(0);
     for (const auto& entry : lookActive) {
         // Only one look can be active, and endLook only rewrites keys that exist
@@ -121,7 +121,7 @@ void editor::SceneWindow::resetProjectState() {
 
 void editor::SceneWindow::clearSceneState(uint32_t sceneId) {
     if (sceneId == playKeysSceneId) {
-        releasePlayKeys(0);
+        releasePlayKeys();
     }
     if (sceneId == playMouseSceneId) {
         releasePlayMouseButtons(0);
@@ -833,11 +833,12 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
                                         ui->needUpdateTexture = true;
                                     }
                                     if (payload->IsDelivery()) {
-                                        std::string propName = "texture";
                                         selUI->texture = originalTex;
 
                                         if (insideAssets) {
-                                            PropertyCmd<Texture>* cmd = new PropertyCmd<Texture>(project, sceneProject->id, selEntity, ComponentType::UIComponent, propName, newTex);
+                                            const auto [component, propName] = ProjectUtils::getShownTexture(sceneProject->scene, selEntity);
+                                            MultiPropertyCmd* cmd = new MultiPropertyCmd();
+                                            ProjectUtils::addTextureCmds(project, sceneProject->id, selEntity, component, propName, newTex, cmd);
                                             CommandHandle::get(project->getSelectedSceneId())->addCommandNoMerge(cmd);
                                         } else {
                                             selUI->needUpdateTexture = true;
@@ -952,8 +953,19 @@ void editor::SceneWindow::handleResourceFileDragDrop(SceneProject* sceneProject)
 
                                     cmd->addProperty<Vector3>(ComponentType::Transform, "position", rreturn.point);
                                     cmd->addProperty<Texture>(ComponentType::UIComponent, "texture", ProjectUtils::edgeClampedTexture(droppedAssetPath));
-                                    cmd->addProperty<unsigned int>(ComponentType::UILayoutComponent, "width", tempImage->getWidth());
-                                    cmd->addProperty<unsigned int>(ComponentType::UILayoutComponent, "height", tempImage->getHeight());
+                                    unsigned int width = tempImage->getWidth();
+                                    unsigned int height = tempImage->getHeight();
+                                    const PackedSheet* packed = isSheet ? project->getPackedSheet(droppedSheetPath) : nullptr;
+                                    if (packed && !packed->frames.empty()) {
+                                        const SheetFrame& first = packed->frames[0];
+                                        cmd->addProperty<std::string>(ComponentType::ImageComponent, "frame.name", first.name);
+                                        cmd->addProperty<Vector4>(ComponentType::ImageComponent, "frame.rect", first.rect.getVector());
+                                        cmd->addProperty<Vector4>(ComponentType::ImageComponent, "frame.region", first.region.getVector());
+                                        width = first.width;
+                                        height = first.height;
+                                    }
+                                    cmd->addProperty<unsigned int>(ComponentType::UILayoutComponent, "width", width);
+                                    cmd->addProperty<unsigned int>(ComponentType::UILayoutComponent, "height", height);
                                 }
 
                                 if (cmd) {
@@ -1107,20 +1119,17 @@ void editor::SceneWindow::forwardPlayKeyboardInput(ImGuiIO& io, int mods){
                 Engine::systemCharInput(charInput);
             }
             Engine::systemKeyDown(engineKey, false, mods);
-            playPressedKeys.insert(engineKey);
         }else if (allowRepeat && ImGui::IsKeyPressed(imguiKey, true)){
             if (charInput != 0){
                 Engine::systemCharInput(charInput);
             }
             Engine::systemKeyDown(engineKey, true, mods);
-            playPressedKeys.insert(engineKey);
         }
     };
 
     auto forwardKeyRelease = [&](ImGuiKey imguiKey, int engineKey){
         if (ImGui::IsKeyReleased(imguiKey)){
             Engine::systemKeyUp(engineKey, false, mods);
-            playPressedKeys.erase(engineKey);
         }
     };
 
@@ -1196,11 +1205,8 @@ void editor::SceneWindow::forwardPlayKeyboardInput(ImGuiIO& io, int mods){
     forwardKey(ImGuiKey_KeypadEqual, D_KEY_KP_EQUAL);
 }
 
-void editor::SceneWindow::releasePlayKeys(int mods){
-    for (int key : playPressedKeys){
-        Engine::systemKeyUp(key, false, mods);
-    }
-    playPressedKeys.clear();
+void editor::SceneWindow::releasePlayKeys(){
+    Engine::systemFocusLost();
     playKeysSceneId = NULL_PROJECT_SCENE;
 }
 
@@ -1215,19 +1221,11 @@ void editor::SceneWindow::endLook(uint32_t sceneId){
 }
 
 void editor::SceneWindow::releasePlayMouseButtons(int mods){
-    float x = playMousePos.x;
-    float y = playMousePos.y;
-    // The engine drops events outside the view rect, so keep the synthetic release inside it
-    if (Engine::getMouseMode() != MouseMode::CAPTURED && !Engine::isAllowEventsOutCanvas()) {
-        const Rect view = Engine::getViewRect();
-        x = std::clamp(x, view.getX(), view.getX() + std::max(0.0f, view.getWidth()));
-        y = std::clamp(y, view.getY(), view.getY() + std::max(0.0f, view.getHeight()));
-    }
     for (int button : playPressedMouseButtons){
         if (project->isSimulateTouch()) {
             Engine::systemTouchCancel(0);
         } else {
-            Engine::systemMouseUp(button, x, y, mods);
+            Engine::systemMouseUp(button, playMousePos.x, playMousePos.y, mods);
         }
     }
     playPressedMouseButtons.clear();
@@ -1250,6 +1248,9 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
     bool isMouseInWindow = ImGui::IsWindowHovered() && (mousePos.x >= windowPos.x && mousePos.x <= windowPos.x + windowSize.x &&
                             mousePos.y >= windowPos.y && mousePos.y <= windowPos.y + windowSize.y);
 
+    // Shortcuts wait while typing, not for the keyboard cursor arrow keys leave in a panel
+    const bool sceneKeys = !ImGui::IsAnyItemActive() && !io.WantTextInput && Backend::getApp().hasSceneKeys();
+
     // Keep the viewport redrawing while it is used (hover highlight, camera drag/fly,
     // gizmo drag, shortcuts), not just hovered. draggingMouse tracks a drag so it survives
     // the cursor leaving the window; edits flag the scene through the command system.
@@ -1263,6 +1264,8 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             bool mouseMoved = mouseDelta.x != 0.0f || mouseDelta.y != 0.0f;
             hoverInput = anyMouseDown || mouseWheel != 0.0f || io.MouseWheelH != 0.0f ||
                          (mouseMoved && sceneProject->sceneRender->hasHoverFeedback());
+        }
+        if (isMouseInWindow || (sceneKeys && project->getSelectedSceneId() == sceneProject->id)) {
             for (int key = ImGuiKey_Keyboard_BEGIN; !hoverInput && key < ImGuiKey_Keyboard_END; key++) {
                 hoverInput = ImGui::IsKeyPressed(static_cast<ImGuiKey>(key));
             }
@@ -1352,8 +1355,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             toEngineCanvas(sceneProject->id, x, y);
 
             // Engine::transformCoordPos maps the view rect onto the canvas and drops what
-            // falls outside, so a button released out there is still down and needs the
-            // synthetic up below. LETTERBOX insets the rect, so test it and not the widget.
+            // falls outside. LETTERBOX insets the rect, so test it and not the widget.
             const Rect view = Engine::getViewRect();
             const bool accepted = capturedMouse || Engine::isAllowEventsOutCanvas() ||
                 (x >= view.getX() && x <= view.getX() + view.getWidth() &&
@@ -1399,7 +1401,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                     // only releases of presses the game got, not a recapture click
                     if (ImGui::IsMouseReleased(i) && playPressedMouseButtons.count(i)) {
                         Engine::systemMouseUp(i, x, y, mods);
-                        if (accepted) playPressedMouseButtons.erase(i);
+                        playPressedMouseButtons.erase(i);
                     }
                 }
             }
@@ -1422,7 +1424,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
             }
             forwardPlayKeyboardInput(io, mods);
         } else if (playKeysSceneId == sceneProject->id) {
-            releasePlayKeys(mods);
+            releasePlayKeys();
         }
 
         // Keeps the editor camera off while the game owns the mouse
@@ -1431,7 +1433,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         }
     } else {
         // Play stopped, paused or detached with input still held
-        if (playKeysSceneId == sceneProject->id) releasePlayKeys(mods);
+        if (playKeysSceneId == sceneProject->id) releasePlayKeys();
         if (playMouseSceneId == sceneProject->id) releasePlayMouseButtons(mods);
         if (playMouseInsideId == sceneProject->id) {
             playMouseInsideId = NULL_PROJECT_SCENE;
@@ -2189,8 +2191,7 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
         }
     }
 
-    // Shortcuts wait while typing, not for the keyboard cursor arrow keys leave in a panel
-    if (!ImGui::IsAnyItemActive() && !ImGui::GetIO().WantTextInput){
+    if (sceneKeys){
         if (project->getSelectedSceneId() == sceneId){
             if (!walkingMode){
 
@@ -2256,38 +2257,43 @@ void editor::SceneWindow::sceneEventHandler(SceneProject* sceneProject) {
                 // Numpad preset views (3D only)
                 if (sceneProject->sceneType == SceneType::SCENE_3D) {
                     Camera* cam = sceneProject->sceneRender->getCamera();
+                    // the number row goes alone or with Ctrl
+                    const bool numberRow = AppSettings::getEmulateNumpad() && (io.KeyMods & ~ImGuiMod_Ctrl) == 0;
+                    auto viewKeyPressed = [numberRow](ImGuiKey numpadKey, ImGuiKey numberKey) {
+                        return ImGui::IsKeyPressed(numpadKey, false) || (numberRow && ImGui::IsKeyPressed(numberKey, false));
+                    };
                     if (!ImGui::IsKeyDown(ImGuiMod_Ctrl)) {
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad1)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad1, ImGuiKey_1)) {
                             // Numpad 1: Front view (-Z looking toward +Z)
                             snapCameraToDirection(cam, Vector3(0, 0, 1));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad3)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad3, ImGuiKey_3)) {
                             // Numpad 3: Right view (+X looking toward -X)
                             snapCameraToDirection(cam, Vector3(-1, 0, 0));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad7)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad7, ImGuiKey_7)) {
                             // Numpad 7: Top view (+Y looking down)
                             snapCameraToDirection(cam, Vector3(0, -1, 0));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad9)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad9, ImGuiKey_9)) {
                             // Numpad 9: Bottom view (-Y looking up)
                             snapCameraToDirection(cam, Vector3(0, 1, 0));
                         }
                     } else {
                         // Ctrl+Numpad for opposite directions
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad1)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad1, ImGuiKey_1)) {
                             // Ctrl+Numpad 1: Back view (+Z looking toward -Z)
                             snapCameraToDirection(cam, Vector3(0, 0, -1));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad3)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad3, ImGuiKey_3)) {
                             // Ctrl+Numpad 3: Left view (-X looking toward +X)
                             snapCameraToDirection(cam, Vector3(1, 0, 0));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad7)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad7, ImGuiKey_7)) {
                             // Ctrl+Numpad 7: Bottom view (-Y looking up)
                             snapCameraToDirection(cam, Vector3(0, 1, 0));
                         }
-                        if (ImGui::IsKeyPressed(ImGuiKey_Keypad9)) {
+                        if (viewKeyPressed(ImGuiKey_Keypad9, ImGuiKey_9)) {
                             // Ctrl+Numpad 9: Top view (+Y looking down)
                             snapCameraToDirection(cam, Vector3(0, -1, 0));
                         }
@@ -3386,7 +3392,7 @@ void editor::SceneWindow::show() {
 
     // a hidden tab or a stopping scene no longer gets its input
     if (!playKeysClaimed && playKeysSceneId != NULL_PROJECT_SCENE) {
-        releasePlayKeys(0);
+        releasePlayKeys();
     }
     if (!playMouseClaimed && !playPressedMouseButtons.empty()) {
         releasePlayMouseButtons(0);

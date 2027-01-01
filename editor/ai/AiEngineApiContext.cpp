@@ -173,7 +173,7 @@ const std::vector<doriax::editor::EngineAPISymbol>& getScriptMacroSymbols() {
          "REGISTER_ENGINE_EVENT(onUpdate); in the constructor subscribes to a global Engine event; the class "
          "must declare a method named exactly like the event, e.g. void onUpdate(). Engine events: onUpdate, "
          "onFixedUpdate, onPostUpdate, onDraw, onMouseDown, onMouseUp, onMouseMove, onKeyDown, onKeyUp, onTouchStart, onTouchMove, "
-         "onTouchEnd, onGamepadConnect, onGamepadDisconnect, onGamepadButtonDown, onGamepadButtonUp, onGamepadAxisMove. "
+         "onTouchEnd, onGamepadConnect, onGamepadDisconnect, onGamepadButtonDown, onGamepadButtonUp, onGamepadAxisMove, onActionDown, onActionUp. "
          "onUpdate is variable-frame (UI, animation); onPostUpdate runs after the animations and before drawing, "
          "for a camera that follows something; onFixedUpdate runs on the physics step, so continuous "
          "forces and torques belong there, undivided by delta time. Available via \"Engine.h\".",
@@ -230,7 +230,7 @@ const std::vector<doriax::editor::EngineAPISymbol>& getLuaGlobalSymbols() {
          "Lua global script helper. In :init() call RegisterEngineEvent(self, \"onUpdate\") to subscribe to a "
          "global Engine event, and define a matching function Name:onUpdate(...) end. Engine events: onUpdate, "
          "onFixedUpdate, onPostUpdate, onDraw, onMouseDown, onMouseUp, onMouseMove, onKeyDown, onKeyUp, onTouchStart, onTouchMove, "
-         "onTouchEnd, onGamepadConnect, onGamepadDisconnect, onGamepadButtonDown, onGamepadButtonUp, onGamepadAxisMove. "
+         "onTouchEnd, onGamepadConnect, onGamepadDisconnect, onGamepadButtonDown, onGamepadButtonUp, onGamepadAxisMove, onActionDown, onActionUp. "
          "onUpdate is variable-frame (UI, animation); onPostUpdate runs after the animations and before drawing, "
          "for a camera that follows something; onFixedUpdate runs on the physics step, so continuous "
          "forces and torques belong there, unscaled by Engine.deltatime. "

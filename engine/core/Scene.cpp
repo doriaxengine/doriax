@@ -711,6 +711,14 @@ bool Scene::isFixedResolutionSmoothScroll() const{
     return settings.fixedResolutionSmoothScroll;
 }
 
+void Scene::setFixedResolutionScale(float scale){
+    settings.fixedResolutionScale = std::clamp(scale, 0.0f, 1.0f);
+}
+
+float Scene::getFixedResolutionScale() const{
+    return settings.fixedResolutionScale;
+}
+
 void Scene::setLightState(LightState state){
     if (settings.lightState != state){
         settings.lightState = state;

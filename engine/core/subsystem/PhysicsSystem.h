@@ -28,6 +28,7 @@
 #include "component/Character3DComponent.h"
 #include "component/Ragdoll3DComponent.h"
 #include "component/SoftBody3DComponent.h"
+#include "component/Vehicle3DComponent.h"
 #include "Jolt/Jolt.h"
 #include "Jolt/Core/JobSystemThreadPool.h"
 #include "Jolt/Physics/Body/MotionQuality.h"
@@ -107,6 +108,7 @@ namespace doriax{
 		std::vector<JPH::Ref<JPH::TwoBodyConstraint>> pendingJointDestroy3D;
 		std::vector<JPH::CharacterVirtual*> pendingCharacterDestroy3D;
 		std::vector<JPH::Ragdoll*> pendingRagdollDestroy3D;
+		std::vector<JPH::Ref<JPH::VehicleConstraint>> pendingVehicleDestroy3D;
 		// around filter changes, woken before the next step
 		std::vector<JPH::AABox> pendingWake3D;
 		std::vector<JPH::Ragdoll*> ragdolls3D;
@@ -151,7 +153,7 @@ namespace doriax{
 		bool isShapeSourceLoading(Entity entity, const Shape3D& shapeData) const;
 		bool createShape3DForIndex(Entity entity, Body3DComponent& body, size_t index, std::string& error);
 
-		bool createGenericJoltBody(Entity entity, Body3DComponent& body, const JPH::ShapeRefC shape);
+		bool createGenericJoltBody(Entity entity, Body3DComponent& body, JPH::ShapeRefC shape);
 
 		JPH::ShapeRefC createCharacterShape3D(Entity entity, float height, float radius, float size);
 		// contacts under it hold the character up, a ramp it walks always does
@@ -162,8 +164,14 @@ namespace doriax{
 		// not built yet, asked again, or failed at another scale
 		bool needsCharacterLoad3D(Entity entity, const Character3DComponent& character);
 
+		void updateVehicle3D(Vehicle3DComponent& vehicle, const Body3DComponent& body, float stepTime);
+		void readVehicle3D(Vehicle3DComponent& vehicle, float stepTime);
+		void updateVehicle3DWheels(Vehicle3DComponent& vehicle, float alpha);
+		void setVehicle3DWheels(Entity entity, Vehicle3DComponent& vehicle, const std::vector<Vehicle3DWheel>& wheels);
+
 		bool needsSoftBodyLoad3D(Entity entity, const SoftBody3DComponent& softBody);
 		void updateSoftBody3D(Entity entity, SoftBody3DComponent& softBody, float stepTime);
+		void applyWind3D(Entity entity, SoftBody3DComponent& softBody, float stepTime);
 		void readSoftBody3D(SoftBody3DComponent& softBody);
 		void updateSoftBody3DMesh(Entity entity, SoftBody3DComponent& softBody, float alpha);
 
@@ -275,6 +283,8 @@ namespace doriax{
 		void removeCharacter3D(Entity entity);
 		void createSoftBody3D(Entity entity);
 		void removeSoftBody3D(Entity entity);
+		void createVehicle3D(Entity entity);
+		void removeVehicle3D(Entity entity);
 		void createRagdoll3D(Entity entity);
 		void removeRagdoll3D(Entity entity);
 #endif
@@ -316,6 +326,7 @@ namespace doriax{
 		JPH::PhysicsSystem* getWorld3D();
 		bool loadBody3D(Entity entity);
 		void loadAndPlaceBody3D(Entity entity);
+		void wakeRestingOn3D(JPH::BodyID id);
 		void destroyBody3D(Body3DComponent& body);
 
 		bool loadCharacter3D(Entity entity);
@@ -326,6 +337,14 @@ namespace doriax{
 		bool setCharacter3DShape(Entity entity, Character3DComponent& character, float height, float radius, bool checkFit);
 		// applies maxSlopeAngle and supportAngle to a built character
 		void updateCharacter3DSupport(Character3DComponent& character);
+
+		// after its Body3D is loaded
+		bool loadVehicle3D(Entity entity);
+		void destroyVehicle3D(Vehicle3DComponent& vehicle);
+		// the entities under it named as wheels, sized by their meshes; the front ones steer
+		static std::vector<Vehicle3DAxle> findVehicle3DAxles(Scene* scene, Entity entity);
+		// a box around it over its axles, as heavy as a car of its size
+		static Shape3D fitVehicle3DBody(Scene* scene, Entity entity, const std::vector<Vehicle3DAxle>& axles);
 
 		bool loadSoftBody3D(Entity entity);
 		// gives the mesh its rest shape back

@@ -13,6 +13,8 @@
 #include "Theme.h"
 #include "external/IconsFontAwesome6.h"
 
+#include "imgui_internal.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cctype>
@@ -46,6 +48,9 @@ static const char* cxxStandardNames[] = { "C++17", "C++20", "C++23" };
 static const char* logicLanguageNames[] = { "Lua", "C++" };
 static const int cxxStandardCount = sizeof(cxxStandardNames) / sizeof(cxxStandardNames[0]);
 static_assert(std::size(cxxStandardNames) == std::size(cxxStandards));
+
+// in the order of IOSOrientation
+static const char* iosOrientationNames[] = { "Any", "Portrait", "Landscape" };
 
 static const char* androidOrientationNames[] = { "Unspecified", "Portrait", "Landscape", "Sensor Portrait", "Sensor Landscape", "Full Sensor" };
 static const AndroidOrientation androidOrientationValues[] = {
@@ -868,6 +873,7 @@ void ProjectSettingsWindow::open(Project* project) {
     m_anisotropyIndex = findAnisotropyIndex(project->getMaxAnisotropy());
     m_vulkanUploadBudgetMiB = project->getVulkanUploadBudgetMiB();
     m_textStyles.assign(project->getTextStyles().begin(), project->getTextStyles().end());
+    m_inputActions.assign(project->getInputActions().begin(), project->getInputActions().end());
     m_vsyncEnabled = project->isVSyncEnabled();
     m_windowModeIndex = findWindowModeIndex(project->getWindowMode());
     m_windowWidth = (int)project->getWindowWidth();
@@ -928,6 +934,7 @@ void ProjectSettingsWindow::open(Project* project) {
     snprintf(m_iosVersionNameBuffer, sizeof(m_iosVersionNameBuffer), "%s", ios.versionName.c_str());
     snprintf(m_iosBuildNumberBuffer, sizeof(m_iosBuildNumberBuffer), "%s", ios.buildNumber.c_str());
     m_iosIcon = ios.icon;
+    m_iosOrientationIndex = static_cast<int>(ios.orientation);
     m_iosHideStatusBar = ios.hideStatusBar;
     m_iosHideHomeIndicator = ios.hideHomeIndicator;
     m_iosSupportsHighRefreshRate = ios.supportsHighRefreshRate;
@@ -990,6 +997,8 @@ void ProjectSettingsWindow::open(Project* project) {
     m_loadingSettings = project->getLoadingSettings();
 
     m_packNativeResources = project->shouldPackNativeResources();
+    m_compressImages = project->shouldCompressImages();
+    m_imageQuality = project->getImageQuality();
     m_versionControlMetadata = project->hasVersionControlMetadata();
 }
 
@@ -1054,6 +1063,11 @@ void ProjectSettingsWindow::drawSettings() {
 
         if (ImGui::BeginTabItem("Text Styles")) {
             drawTextStylesSettings();
+            ImGui::EndTabItem();
+        }
+
+        if (ImGui::BeginTabItem("Input")) {
+            drawInputSettings();
             ImGui::EndTabItem();
         }
 
@@ -1449,6 +1463,114 @@ void ProjectSettingsWindow::drawTextStylesSettings() {
     endSettingsPanel();
 }
 
+// an input by its constant's name, from a list with a search
+static bool drawInputCombo(const char* preview, std::string& input) {
+    static const std::vector<std::string> names = Input::getInputNames();
+    static char search[64] = {0};
+
+    bool chosen = false;
+    ImGui::SetNextItemWidth(-FLT_MIN);
+    if (ImGui::BeginCombo("##Input", preview, ImGuiComboFlags_HeightLargest)) {
+        const bool opened = ImGui::IsWindowAppearing();
+        if (opened) search[0] = '\0';
+        UIUtils::searchInput("##Search", "Search inputs...", search, sizeof(search), opened);
+
+        ImGui::BeginChild("##Inputs", ImVec2(0, Theme::dpi(220.0f)));
+        for (const std::string& name : names) {
+            if (!ImStristr(name.c_str(), nullptr, search, nullptr)) continue;
+            if (ImGui::Selectable(name.c_str(), name == input)) {
+                input = name;
+                chosen = true;
+            }
+        }
+        ImGui::EndChild();
+        if (chosen) ImGui::CloseCurrentPopup();
+        ImGui::EndCombo();
+    }
+    return chosen;
+}
+
+void ProjectSettingsWindow::drawInputSettings() {
+    if (!beginSettingsPanel("##InputSettingsPanel")) {
+        endSettingsPanel();
+        return;
+    }
+
+    drawSectionNote("Names that scripts and logic graphs ask for, as Input.isActionPressed(\"Jump\"), whatever the device. "
+        "The value of an action is the sum of its inputs, from -1 to 1. Opposite counts an input the other way, as the key that goes left.");
+
+    const float removeWidth = ImGui::CalcTextSize(ICON_FA_TRASH_CAN).x + ImGui::GetStyle().FramePadding.x * 2.0f;
+    if (ImGui::BeginTable("##InputActions", 4)) {
+        ImGui::TableSetupColumn("Action", ImGuiTableColumnFlags_WidthStretch, 0.4f);
+        ImGui::TableSetupColumn("Inputs", ImGuiTableColumnFlags_WidthStretch, 0.6f);
+        ImGui::TableSetupColumn("Opposite", ImGuiTableColumnFlags_WidthFixed);
+        ImGui::TableSetupColumn("##Remove", ImGuiTableColumnFlags_WidthFixed, removeWidth);
+        ImGui::TableHeadersRow();
+
+        size_t removed = m_inputActions.size();
+        for (size_t i = 0; i < m_inputActions.size(); i++) {
+            auto& [name, inputs] = m_inputActions[i];
+            ImGui::PushID(static_cast<int>(i));
+
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
+            char buffer[128];
+            snprintf(buffer, sizeof(buffer), "%s", name.c_str());
+            ImGui::SetNextItemWidth(-(removeWidth + ImGui::GetStyle().ItemInnerSpacing.x));
+            if (ImGui::InputTextWithHint("##Name", "Jump", buffer, sizeof(buffer))) {
+                name = buffer;
+            }
+            ImGui::SameLine(0.0f, ImGui::GetStyle().ItemInnerSpacing.x);
+            if (ImGui::Button(ICON_FA_TRASH_CAN, ImVec2(removeWidth, 0))) {
+                removed = i;
+            }
+            ImGui::SetItemTooltip("Remove this action");
+
+            size_t removedInput = inputs.size();
+            for (size_t j = 0; j < inputs.size(); j++) {
+                ImGui::PushID(static_cast<int>(j));
+                ImGui::TableSetColumnIndex(1);
+                bool opposite = inputs[j][0] == '-';
+                std::string input = inputs[j].substr(opposite ? 1 : 0);
+                bool changed = drawInputCombo(input.c_str(), input);
+                ImGui::TableNextColumn();
+                changed = ImGui::Checkbox("##Opposite", &opposite) || changed;
+                if (changed) {
+                    inputs[j] = (opposite ? "-" : "") + input;
+                }
+                ImGui::TableNextColumn();
+                if (ImGui::Button(ICON_FA_XMARK, ImVec2(removeWidth, 0))) {
+                    removedInput = j;
+                }
+                ImGui::SetItemTooltip("Remove this input");
+                ImGui::TableNextRow();
+                ImGui::PopID();
+            }
+            if (removedInput < inputs.size()) {
+                inputs.erase(inputs.begin() + removedInput);
+            }
+
+            ImGui::TableSetColumnIndex(1);
+            std::string added;
+            if (drawInputCombo("Add Input", added)) {
+                inputs.push_back(added);
+            }
+            ImGui::PopID();
+        }
+        if (removed < m_inputActions.size()) {
+            m_inputActions.erase(m_inputActions.begin() + removed);
+        }
+
+        ImGui::EndTable();
+    }
+
+    if (ImGui::Button("Add Action")) {
+        m_inputActions.emplace_back();
+    }
+
+    endSettingsPanel();
+}
+
 void ProjectSettingsWindow::drawDirectoriesSettings() {
     drawSettingsPanel("##DirectoriesSettingsPanel", [this]() {
         if (beginSettingsRow("Native Resource Pack", m_packNativeResources != Project::defaultPackNativeResources)) {
@@ -1457,6 +1579,19 @@ void ProjectSettingsWindow::drawDirectoriesSettings() {
         ImGui::Checkbox("##PackNativeResources", &m_packNativeResources);
         endSettingsRow("Experimental. Packs exported assets and Lua files into resources.pak for Desktop and Android source exports. "
             "Packed resources are read through Data; direct File handles cannot open them.");
+
+        if (beginSettingsRow("Compress Images", m_compressImages != Project::defaultCompressImages)) {
+            m_compressImages = Project::defaultCompressImages;
+        }
+        ImGui::Checkbox("##CompressImages", &m_compressImages);
+        endSettingsRow("Exports the PNG, BMP, TGA and PSD images as WebP, under the names they have, for a smaller download. The project keeps its files.");
+
+        ImGui::BeginDisabled(!m_compressImages);
+        drawIntSetting("Image Quality", "##ImageQuality", m_imageQuality, Project::defaultImageQuality, 1,
+            "100 keeps every pixel. Lower is much smaller and changes the colors a little; 85 is a good start. "
+            "The maps of materials and terrains that are no color, as normal and metallic ones, and the textures of shader parameters always keep every pixel.");
+        m_imageQuality = std::min(m_imageQuality, 100);
+        ImGui::EndDisabled();
 
         drawDirectorySetting(
             m_project, "Assets Directory", nullptr, "##AssetsPath", "Browse##assets",
@@ -1511,22 +1646,12 @@ void ProjectSettingsWindow::drawBuildSettings() {
 
         if (ImGui::CollapsingHeader("Capacities")) {
             drawSectionNote("Exports size these from what the scenes and bundles hold. Raise one when a script "
-                "makes more at runtime, like a body with six shapes. Play has no such limits.");
+                "makes more at runtime, like a body with six shapes. Play has no such limits and tells in the Output what passes them.");
             if (beginSettingsTable("##CapacitiesSettingsTable")) {
-                SceneMaxValues& c = m_capacities;
-                drawCapacitySetting("Submeshes per Mesh", "##MaxSubmeshes", c.maxSubmeshes, MAX_SUBMESHES, "MAX_SUBMESHES");
-                drawCapacitySetting("Tilemap Rects", "##MaxTilemapTilesRect", c.maxTilemapTilesRect, MAX_TILEMAP_TILESRECT, "MAX_TILEMAP_TILESRECT");
-                drawCapacitySetting("Tiles per Tilemap", "##MaxTilemapTiles", c.maxTilemapTiles, MAX_TILEMAP_TILES, "MAX_TILEMAP_TILES");
-                drawCapacitySetting("Tilemap Frames", "##MaxTilemapFrames", c.maxTilemapFrames, MAX_TILEMAP_FRAMES, "MAX_TILEMAP_FRAMES");
-                drawCapacitySetting("Sprite Frames", "##MaxSpriteFrames", c.maxSpriteFrames, MAX_SPRITE_FRAMES, "MAX_SPRITE_FRAMES");
-                drawCapacitySetting("Container Boxes", "##MaxContainerBoxes", c.maxContainerBoxes, MAX_CONTAINER_BOXES, "MAX_CONTAINER_BOXES");
-                drawCapacitySetting("External Buffers", "##MaxExternalBuffers", c.maxExternalBuffers, MAX_EXTERNAL_BUFFERS, "MAX_EXTERNAL_BUFFERS");
-                drawCapacitySetting("Bones per Skin", "##MaxBones", c.maxBones, MAX_BONES, "MAX_BONES");
-                drawCapacitySetting("Shapes per 2D Body", "##MaxShapes2D", c.maxShapes2D, MAX_SHAPES_2D, "MAX_SHAPES_2D");
-                drawCapacitySetting("Points per 2D Shape", "##MaxShapePoints2D", c.maxShapePoints2D, MAX_SHAPE_POINTS_2D, "MAX_SHAPE_POINTS_2D");
-                drawCapacitySetting("Shapes per 3D Body", "##MaxShapes3D", c.maxShapes3D, MAX_SHAPES_3D, "MAX_SHAPES_3D");
-                drawCapacitySetting("Vertices per 3D Shape", "##MaxShapeVertices3D", c.maxShapeVertices3D, MAX_SHAPE_VERTICES_3D, "MAX_SHAPE_VERTICES_3D");
-                drawCapacitySetting("Indices per 3D Shape", "##MaxShapeIndices3D", c.maxShapeIndices3D, MAX_SHAPE_INDICES_3D, "MAX_SHAPE_INDICES_3D");
+                for (const Capacity& row : capacityRows) {
+                    const std::string id = std::string("##") + row.macro;
+                    drawCapacitySetting(row.label, id.c_str(), m_capacities.*row.value, row.engineDefault, row.macro);
+                }
                 ImGui::EndTable();
             }
         }
@@ -2099,6 +2224,9 @@ void ProjectSettingsWindow::drawIOSSettings() {
     drawProjectFilePathSetting(m_project, "Icon", "iOS application icon source image. Export support depends on the generated Xcode project.", "##IOSIconPath",
         "Browse##iosicon", "Clear##iosicon", m_iosIcon);
 
+    drawComboSetting("Orientation", "##IOSOrientation", iosOrientationNames, static_cast<int>(std::size(iosOrientationNames)),
+        m_iosOrientationIndex, 0, "Ways the device can be held. An iPad can still show the app in a window of another shape.");
+
     if (beginSettingsRow("Hide Status Bar", !m_iosHideStatusBar)) {
         m_iosHideStatusBar = true;
     }
@@ -2298,6 +2426,16 @@ bool ProjectSettingsWindow::applySettings() {
     if (textStyles != m_project->getTextStyles()) {
         m_project->setTextStyles(textStyles);
     }
+
+    std::map<std::string, std::vector<std::string>> inputActions;
+    for (const auto& [name, inputs] : m_inputActions) {
+        if (name.empty()) continue;
+        std::vector<std::string>& action = inputActions[name];
+        action.insert(action.end(), inputs.begin(), inputs.end());
+    }
+    if (inputActions != m_project->getInputActions()) {
+        m_project->setInputActions(inputActions);
+    }
     m_project->setVSyncEnabled(m_vsyncEnabled);
     m_project->setWindowMode(windowModeValues[m_windowModeIndex]);
     m_project->setWindowSize(m_windowWidth, m_windowHeight);
@@ -2389,6 +2527,7 @@ bool ProjectSettingsWindow::applySettings() {
     applyAppleVersion(ios.versionName, m_iosVersionNameBuffer, inheritedVersion, isAppleVersionValid);
     applyAppleVersion(ios.buildNumber, m_iosBuildNumberBuffer, inheritedBuild, isAppleBuildValid);
     ios.icon = m_iosIcon;
+    ios.orientation = static_cast<IOSOrientation>(m_iosOrientationIndex);
     ios.hideStatusBar = m_iosHideStatusBar;
     ios.hideHomeIndicator = m_iosHideHomeIndicator;
     ios.supportsHighRefreshRate = m_iosSupportsHighRefreshRate;
@@ -2463,6 +2602,8 @@ bool ProjectSettingsWindow::applySettings() {
     }
 
     m_project->setPackNativeResources(m_packNativeResources);
+    m_project->setCompressImages(m_compressImages);
+    m_project->setImageQuality(m_imageQuality);
     m_project->setVersionControlMetadata(m_versionControlMetadata);
 
     // the standalone build's main.cpp bakes these settings in

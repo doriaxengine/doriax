@@ -2094,6 +2094,10 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     for (const auto& [name, tags] : project->getTextStyles()) {
         root["textStyles"][name] = tags;
     }
+    for (const auto& [name, inputs] : project->getInputActions()) {
+        root["inputActions"][name] = inputs;
+        root["inputActions"][name].SetStyle(YAML::EmitterStyle::Flow);
+    }
     root["vsync"] = project->isVSyncEnabled();
 
     root["windowMode"] = windowModeToString(project->getWindowMode());
@@ -2169,6 +2173,12 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     }
     if (project->shouldPackNativeResources() != Project::defaultPackNativeResources) {
         root["packNativeResources"] = project->shouldPackNativeResources();
+    }
+    if (project->shouldCompressImages() != Project::defaultCompressImages) {
+        root["compressImages"] = project->shouldCompressImages();
+    }
+    if (project->getImageQuality() != Project::defaultImageQuality) {
+        root["imageQuality"] = project->getImageQuality();
     }
     if (project->hasVersionControlMetadata() != Project::defaultVersionControlMetadata) {
         root["versionControlMetadata"] = project->hasVersionControlMetadata();
@@ -2271,6 +2281,7 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
         if (!ios.versionName.empty()) iosNode["versionName"] = ios.versionName;
         if (!ios.buildNumber.empty()) iosNode["buildNumber"] = ios.buildNumber;
         if (!ios.icon.empty()) iosNode["icon"] = ios.icon.generic_string();
+        if (ios.orientation != defaultIOS.orientation) iosNode["orientation"] = ios.orientation == IOSOrientation::Portrait ? "portrait" : "landscape";
         if (ios.hideStatusBar != defaultIOS.hideStatusBar) iosNode["hideStatusBar"] = ios.hideStatusBar;
         if (ios.hideHomeIndicator != defaultIOS.hideHomeIndicator) iosNode["hideHomeIndicator"] = ios.hideHomeIndicator;
         if (ios.supportsHighRefreshRate != defaultIOS.supportsHighRefreshRate) iosNode["supportsHighRefreshRate"] = ios.supportsHighRefreshRate;
@@ -2446,6 +2457,10 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         project->setTextStyles(node["textStyles"].as<std::map<std::string, std::string>>());
     }
 
+    if (node["inputActions"]) {
+        project->setInputActions(node["inputActions"].as<std::map<std::string, std::vector<std::string>>>());
+    }
+
     if (node["vsync"].IsDefined()) {
         project->setVSyncEnabled(node["vsync"].as<bool>());
     }
@@ -2574,6 +2589,12 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
     if (node["packNativeResources"].IsDefined()) {
         project->setPackNativeResources(node["packNativeResources"].as<bool>());
     }
+    if (node["compressImages"].IsDefined()) {
+        project->setCompressImages(node["compressImages"].as<bool>());
+    }
+    if (node["imageQuality"].IsDefined()) {
+        project->setImageQuality(node["imageQuality"].as<int>());
+    }
 
     if (node["versionControlMetadata"].IsDefined()) {
         project->setVersionControlMetadata(node["versionControlMetadata"].as<bool>());
@@ -2670,6 +2691,11 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
         if (iosNode["versionName"]) ios.versionName = iosNode["versionName"].as<std::string>();
         if (iosNode["buildNumber"]) ios.buildNumber = iosNode["buildNumber"].as<std::string>();
         if (iosNode["icon"]) ios.icon = iosNode["icon"].as<std::string>();
+        if (iosNode["orientation"]) {
+            const std::string orientation = iosNode["orientation"].as<std::string>();
+            ios.orientation = orientation == "portrait" ? IOSOrientation::Portrait
+                : orientation == "landscape" ? IOSOrientation::Landscape : IOSOrientation::Any;
+        }
         if (iosNode["hideStatusBar"].IsDefined()) ios.hideStatusBar = iosNode["hideStatusBar"].as<bool>();
         if (iosNode["hideHomeIndicator"].IsDefined()) ios.hideHomeIndicator = iosNode["hideHomeIndicator"].as<bool>();
         if (iosNode["supportsHighRefreshRate"].IsDefined()) ios.supportsHighRefreshRate = iosNode["supportsHighRefreshRate"].as<bool>();
@@ -3008,6 +3034,7 @@ YAML::Node editor::Stream::encodeSceneProject(const Project* project, const Scen
     maxValuesNode["maxTilemapFrames"] = sceneProject->maxValues.maxTilemapFrames;
     maxValuesNode["maxExternalBuffers"] = sceneProject->maxValues.maxExternalBuffers;
     maxValuesNode["maxSpriteFrames"] = sceneProject->maxValues.maxSpriteFrames;
+    maxValuesNode["maxSpriteAnimationFrames"] = sceneProject->maxValues.maxSpriteAnimationFrames;
     maxValuesNode["maxContainerBoxes"] = sceneProject->maxValues.maxContainerBoxes;
     maxValuesNode["maxBones"] = sceneProject->maxValues.maxBones;
     maxValuesNode["maxShapes2D"] = sceneProject->maxValues.maxShapes2D;
@@ -3175,6 +3202,7 @@ void editor::Stream::decodeSceneProject(SceneProject* sceneProject, const YAML::
         if (maxValuesNode["maxTilemapFrames"]) sceneProject->maxValues.maxTilemapFrames = maxValuesNode["maxTilemapFrames"].as<unsigned int>();
         if (maxValuesNode["maxExternalBuffers"]) sceneProject->maxValues.maxExternalBuffers = maxValuesNode["maxExternalBuffers"].as<unsigned int>();
         if (maxValuesNode["maxSpriteFrames"]) sceneProject->maxValues.maxSpriteFrames = maxValuesNode["maxSpriteFrames"].as<unsigned int>();
+        if (maxValuesNode["maxSpriteAnimationFrames"]) sceneProject->maxValues.maxSpriteAnimationFrames = maxValuesNode["maxSpriteAnimationFrames"].as<unsigned int>();
         if (maxValuesNode["maxContainerBoxes"]) sceneProject->maxValues.maxContainerBoxes = maxValuesNode["maxContainerBoxes"].as<unsigned int>();
         if (maxValuesNode["maxBones"]) sceneProject->maxValues.maxBones = maxValuesNode["maxBones"].as<unsigned int>();
         if (maxValuesNode["maxShapes2D"]) sceneProject->maxValues.maxShapes2D = maxValuesNode["maxShapes2D"].as<unsigned int>();
@@ -3467,6 +3495,8 @@ YAML::Node editor::Stream::encodeScene(Scene* scene) {
         sceneNode["fixedResolutionIntegerScale"] = true;
     if (scene->isFixedResolutionSmoothScroll())
         sceneNode["fixedResolutionSmoothScroll"] = true;
+    if (scene->getFixedResolutionScale() > 0)
+        sceneNode["fixedResolutionScale"] = scene->getFixedResolutionScale();
     sceneNode["enableUIEvents"] = uiEventStateToString(scene->getEnableUIEvents());
 
     if (!scene->getDefaultMeshShader().empty())
@@ -3651,6 +3681,7 @@ Scene* editor::Stream::decodeScene(Scene* scene, const YAML::Node& node) {
     }
     scene->setFixedResolutionIntegerScale(node["fixedResolutionIntegerScale"] && node["fixedResolutionIntegerScale"].as<bool>());
     scene->setFixedResolutionSmoothScroll(node["fixedResolutionSmoothScroll"] && node["fixedResolutionSmoothScroll"].as<bool>());
+    scene->setFixedResolutionScale(decodeFinite(node["fixedResolutionScale"], 0.0f));
 
     if (node["enableUIEvents"]) {
         scene->setEnableUIEvents(stringToUIEventState(node["enableUIEvents"].as<std::string>()));
@@ -4924,6 +4955,10 @@ YAML::Node editor::Stream::encodeComponents(const Entity entity, const EntityReg
         compNode[Catalog::getComponentName(ComponentType::Ragdoll3DComponent, true)] = encodeRagdoll3DComponent(registry->getComponent<Ragdoll3DComponent>(entity));
     }
 
+    if (signature.test(registry->getComponentId<Vehicle3DComponent>())) {
+        compNode[Catalog::getComponentName(ComponentType::Vehicle3DComponent, true)] = encodeVehicle3DComponent(registry->getComponent<Vehicle3DComponent>(entity));
+    }
+
     if (signature.test(registry->getComponentId<Bone2DComponent>())) {
         compNode[Catalog::getComponentName(ComponentType::Bone2DComponent, true)] = encodeBone2DComponent(registry->getComponent<Bone2DComponent>(entity));
     }
@@ -5594,6 +5629,17 @@ void editor::Stream::decodeComponents(Entity entity, Entity parent, EntityRegist
         }
     }
 
+    compName = Catalog::getComponentName(ComponentType::Vehicle3DComponent, true);
+    if (compNode[compName]) {
+        Vehicle3DComponent* existing = registry->findComponent<Vehicle3DComponent>(entity);
+        Vehicle3DComponent vehicle = decodeVehicle3DComponent(compNode[compName], existing);
+        if (!signature.test(registry->getComponentId<Vehicle3DComponent>())){
+            registry->addComponent<Vehicle3DComponent>(entity, vehicle);
+        }else{
+            registry->getComponent<Vehicle3DComponent>(entity) = vehicle;
+        }
+    }
+
     compName = Catalog::getComponentName(ComponentType::Bone2DComponent, true);
     if (compNode[compName]) {
         Bone2DComponent* existing = registry->findComponent<Bone2DComponent>(entity);
@@ -6256,6 +6302,9 @@ YAML::Node editor::Stream::encodeButtonComponent(const ButtonComponent& button) 
     node["textureHovered"] = encodeTexture(button.textureHovered);
     node["texturePressed"] = encodeTexture(button.texturePressed);
     node["textureDisabled"] = encodeTexture(button.textureDisabled);
+    if (button.frameHovered != SpriteFrameData::none()) node["frameHovered"] = encodeSpriteFrameData(button.frameHovered);
+    if (button.framePressed != SpriteFrameData::none()) node["framePressed"] = encodeSpriteFrameData(button.framePressed);
+    if (button.frameDisabled != SpriteFrameData::none()) node["frameDisabled"] = encodeSpriteFrameData(button.frameDisabled);
     node["colorNormal"] = encodeVector4(button.colorNormal);
     node["colorHovered"] = encodeVector4(button.colorHovered);
     node["colorPressed"] = encodeVector4(button.colorPressed);
@@ -6284,6 +6333,10 @@ ButtonComponent editor::Stream::decodeButtonComponent(const YAML::Node& node, co
     if (node["textureHovered"]) button.textureHovered = decodeTexture(node["textureHovered"]);
     if (node["texturePressed"]) button.texturePressed = decodeTexture(node["texturePressed"]);
     if (node["textureDisabled"]) button.textureDisabled = decodeTexture(node["textureDisabled"]);
+    // written only when they are set
+    button.frameHovered = node["frameHovered"] ? decodeSpriteFrameData(node["frameHovered"]) : SpriteFrameData::none();
+    button.framePressed = node["framePressed"] ? decodeSpriteFrameData(node["framePressed"]) : SpriteFrameData::none();
+    button.frameDisabled = node["frameDisabled"] ? decodeSpriteFrameData(node["frameDisabled"]) : SpriteFrameData::none();
     if (node["colorNormal"]) button.colorNormal = decodeVector4(node["colorNormal"]);
     if (node["colorHovered"]) button.colorHovered = decodeVector4(node["colorHovered"]);
     if (node["colorPressed"]) button.colorPressed = decodeVector4(node["colorPressed"]);
@@ -6513,6 +6566,7 @@ YAML::Node editor::Stream::encodeUILayoutComponent(const UILayoutComponent& layo
     node["pivot"] = encodeVector2(layout.pivot);
     node["anchorPreset"] = anchorPresetToString(layout.anchorPreset);
     node["usingAnchors"] = layout.usingAnchors;
+    if (layout.safeArea) node["safeArea"] = true;
     node["panel"] = layout.panel;
     node["containerBoxIndex"] = layout.containerBoxIndex;
     node["expand"] = layout.expand;
@@ -6548,6 +6602,7 @@ UILayoutComponent editor::Stream::decodeUILayoutComponent(const YAML::Node& node
     if (node["pivot"]) layout.pivot = decodeVector2(node["pivot"]);
     if (node["anchorPreset"]) layout.anchorPreset = stringToAnchorPreset(node["anchorPreset"].as<std::string>());
     if (node["usingAnchors"]) layout.usingAnchors = node["usingAnchors"].as<bool>();
+    layout.safeArea = node["safeArea"].as<bool>(false);
     if (node["panel"]) layout.panel = node["panel"].as<Entity>();
     if (node["containerBoxIndex"]) layout.containerBoxIndex = node["containerBoxIndex"].as<int>();
     if (node["expand"]) layout.expand = node["expand"].as<bool>();
@@ -6712,7 +6767,12 @@ YAML::Node editor::Stream::encodeImageComponent(const ImageComponent& image) {
     node["patchMarginRight"] = image.patchMarginRight;
     node["patchMarginTop"] = image.patchMarginTop;
     node["patchMarginBottom"] = image.patchMarginBottom;
+    if (image.patchScale != 1.0f) node["patchScale"] = image.patchScale;
     node["textureScaleFactor"] = image.textureScaleFactor;
+    if (image.frame != ImageComponent().frame) node["frame"] = encodeSpriteFrameData(image.frame);
+    for (const SpriteFrameData& frame : image.frames) {
+        node["frames"].push_back(encodeSpriteFrameData(frame));
+    }
     if (image.fillAmount != 1.0f || image.fillDirection != ImageFillDirection::LEFT_TO_RIGHT){
         node["fillAmount"] = image.fillAmount;
         node["fillDirection"] = imageFillDirectionToString(image.fillDirection);
@@ -6736,6 +6796,12 @@ ImageComponent editor::Stream::decodeImageComponent(const YAML::Node& node, cons
     if (node["patchMarginBottom"]) image.patchMarginBottom = decodePixelOffset(node["patchMarginBottom"]);
     if (node["textureScaleFactor"]) image.textureScaleFactor = node["textureScaleFactor"].as<float>();
     // written only when they differ from the defaults
+    image.patchScale = node["patchScale"] ? node["patchScale"].as<float>() : 1.0f;
+    image.frame = node["frame"] ? decodeSpriteFrameData(node["frame"]) : ImageComponent().frame;
+    image.frames.clear();
+    for (const YAML::Node& frame : node["frames"]) {
+        image.frames.push_back(decodeSpriteFrameData(frame));
+    }
     image.fillAmount = node["fillAmount"] ? node["fillAmount"].as<float>() : 1.0f;
     image.fillDirection = node["fillDirection"] ? stringToImageFillDirection(node["fillDirection"].as<std::string>()) : ImageFillDirection::LEFT_TO_RIGHT;
     //image.needUpdatePatches = node["needUpdatePatches"].as<bool>();
@@ -6978,7 +7044,11 @@ YAML::Node editor::Stream::encodeTerrainFoliageLayer(const TerrainFoliageLayer& 
     node["seed"] = layer.seed;
     node["castShadows"] = layer.castShadows;
     node["windSway"] = layer.windSway;
+    node["collisionRadius"] = layer.collisionRadius;
+    node["collisionHeight"] = layer.collisionHeight;
+    node["lodBias"] = layer.lodBias;
     if (!layer.shader.empty()) node["shader"] = layer.shader;
+    if (!layer.shaderUniforms.empty()) node["shaderUniforms"] = encodeShaderUniforms(layer.shaderUniforms);
     return node;
 }
 
@@ -7000,7 +7070,11 @@ TerrainFoliageLayer editor::Stream::decodeTerrainFoliageLayer(const YAML::Node& 
     layer.drawDistance = decodeFinite(node["drawDistance"], layer.drawDistance);
     layer.minDrawDistance = decodeFinite(node["minDrawDistance"], layer.minDrawDistance);
     layer.windSway = decodeFinite(node["windSway"], layer.windSway);
+    layer.collisionRadius = decodeFinite(node["collisionRadius"], layer.collisionRadius);
+    layer.collisionHeight = decodeFinite(node["collisionHeight"], layer.collisionHeight);
+    layer.lodBias = decodeFinite(node["lodBias"], layer.lodBias);
     if (node["shader"]) layer.shader = node["shader"].as<std::string>();
+    layer.shaderUniforms = decodeShaderUniforms(node["shaderUniforms"]);
     return layer;
 }
 
@@ -7962,6 +8036,8 @@ YAML::Node editor::Stream::encodeWaterComponent(const WaterComponent& water) {
     node["specularIntensity"] = water.specularIntensity;
     node["roughness"] = water.roughness;
     node["foamColor"] = encodeVector3(water.foamColor);
+    node["foamTexture"] = encodeTexture(water.foamTexture);
+    node["foamScale"] = water.foamScale;
     node["shoreFoam"] = water.shoreFoam;
     node["crestFoam"] = water.crestFoam;
     node["receiveShadows"] = water.receiveShadows;
@@ -8022,6 +8098,8 @@ WaterComponent editor::Stream::decodeWaterComponent(const YAML::Node& node, cons
     if (node["specularIntensity"]) water.specularIntensity = node["specularIntensity"].as<float>();
     if (node["roughness"]) water.roughness = node["roughness"].as<float>();
     if (node["foamColor"]) water.foamColor = decodeVector3(node["foamColor"]);
+    if (node["foamTexture"]) water.foamTexture = decodeTexture(node["foamTexture"]);
+    if (node["foamScale"]) water.foamScale = node["foamScale"].as<float>();
     if (node["shoreFoam"]) water.shoreFoam = node["shoreFoam"].as<float>();
     if (node["crestFoam"]) water.crestFoam = node["crestFoam"].as<float>();
     if (node["receiveShadows"]) water.receiveShadows = node["receiveShadows"].as<bool>();
@@ -8413,6 +8491,10 @@ YAML::Node editor::Stream::encodeBody3DComponent(const Body3DComponent& body) {
     node["gravityFactor"] = body.gravityFactor;
     node["friction"] = body.friction;
     node["restitution"] = body.restitution;
+    node["linearDamping"] = body.linearDamping;
+    node["angularDamping"] = body.angularDamping;
+    node["maxLinearVelocity"] = body.maxLinearVelocity;
+    node["maxAngularVelocity"] = body.maxAngularVelocity;
     node["buoyancy"] = body.buoyancy;
     node["waterDrag"] = body.waterDrag;
     node["waterAngularDrag"] = body.waterAngularDrag;
@@ -8420,6 +8502,10 @@ YAML::Node editor::Stream::encodeBody3DComponent(const Body3DComponent& body) {
         node["overrideMassProperties"] = true;
         node["solidBoxSize"] = encodeVector3(body.solidBoxSize);
         node["solidBoxDensity"] = body.solidBoxDensity;
+    }
+    if (body.overrideCenterOfMass) {
+        node["overrideCenterOfMass"] = true;
+        node["centerOfMass"] = encodeVector3(body.centerOfMass);
     }
 
     // Six booleans instead of the bit mask, so the file stays readable.
@@ -8502,6 +8588,10 @@ Body3DComponent editor::Stream::decodeBody3DComponent(const YAML::Node& node, co
     if (node["gravityFactor"]) body.gravityFactor = node["gravityFactor"].as<float>();
     if (node["friction"]) body.friction = node["friction"].as<float>();
     if (node["restitution"]) body.restitution = node["restitution"].as<float>();
+    if (node["linearDamping"]) body.linearDamping = node["linearDamping"].as<float>();
+    if (node["angularDamping"]) body.angularDamping = node["angularDamping"].as<float>();
+    if (node["maxLinearVelocity"]) body.maxLinearVelocity = node["maxLinearVelocity"].as<float>();
+    if (node["maxAngularVelocity"]) body.maxAngularVelocity = node["maxAngularVelocity"].as<float>();
     if (node["buoyancy"]) body.buoyancy = node["buoyancy"].as<float>();
     if (node["waterDrag"]) body.waterDrag = node["waterDrag"].as<float>();
     if (node["waterAngularDrag"]) body.waterAngularDrag = node["waterAngularDrag"].as<float>();
@@ -8509,6 +8599,8 @@ Body3DComponent editor::Stream::decodeBody3DComponent(const YAML::Node& node, co
     body.overrideMassProperties = node["overrideMassProperties"] && node["overrideMassProperties"].as<bool>();
     if (node["solidBoxSize"]) body.solidBoxSize = decodeVector3(node["solidBoxSize"]);
     if (node["solidBoxDensity"]) body.solidBoxDensity = node["solidBoxDensity"].as<float>();
+    body.overrideCenterOfMass = node["overrideCenterOfMass"] && node["overrideCenterOfMass"].as<bool>();
+    if (node["centerOfMass"]) body.centerOfMass = decodeVector3(node["centerOfMass"]);
 
     if (node["allowedDOFs"]) {
         const YAML::Node& dofsNode = node["allowedDOFs"];
@@ -8907,6 +8999,9 @@ YAML::Node editor::Stream::encodeSoftBody3DComponent(const SoftBody3DComponent& 
     node["friction"] = softBody.friction;
     node["restitution"] = softBody.restitution;
     node["gravityFactor"] = softBody.gravityFactor;
+    node["windFactor"] = softBody.windFactor;
+    node["windVelocity"] = encodeVector3(softBody.windVelocity);
+    node["windTurbulence"] = softBody.windTurbulence;
     node["categoryBits"] = softBody.categoryBits;
     node["maskBits"] = softBody.maskBits;
     node["vertexRadius"] = softBody.vertexRadius;
@@ -8940,6 +9035,9 @@ SoftBody3DComponent editor::Stream::decodeSoftBody3DComponent(const YAML::Node& 
     if (node["friction"]) softBody.friction = node["friction"].as<float>();
     if (node["restitution"]) softBody.restitution = node["restitution"].as<float>();
     if (node["gravityFactor"]) softBody.gravityFactor = node["gravityFactor"].as<float>();
+    if (node["windFactor"]) softBody.windFactor = node["windFactor"].as<float>();
+    if (node["windVelocity"]) softBody.windVelocity = decodeVector3(node["windVelocity"]);
+    if (node["windTurbulence"]) softBody.windTurbulence = node["windTurbulence"].as<float>();
     if (node["categoryBits"]) softBody.categoryBits = node["categoryBits"].as<uint16_t>();
     if (node["maskBits"]) softBody.maskBits = node["maskBits"].as<uint16_t>();
     if (node["vertexRadius"]) softBody.vertexRadius = node["vertexRadius"].as<float>();
@@ -9088,6 +9186,85 @@ Ragdoll3DComponent editor::Stream::decodeRagdoll3DComponent(const YAML::Node& no
     }
 
     return ragdoll;
+}
+
+// ==============================
+// Vehicle3DComponent encode/decode
+// ==============================
+
+YAML::Node editor::Stream::encodeVehicle3DComponent(const Vehicle3DComponent& vehicle) {
+    YAML::Node node;
+
+    node["topSpeed"] = vehicle.topSpeed;
+    node["acceleration"] = vehicle.acceleration;
+    node["braking"] = vehicle.braking;
+    node["gears"] = vehicle.gears;
+    node["grip"] = vehicle.grip;
+    node["steerTime"] = vehicle.steerTime;
+    node["bodyRoll"] = vehicle.bodyRoll;
+    node["assist"] = vehicle.assist;
+
+    YAML::Node axlesNode = YAML::Node(YAML::NodeType::Sequence);
+    for (const Vehicle3DAxle& axle : vehicle.axles) {
+        YAML::Node axleNode;
+        axleNode["leftWheel"] = axle.leftWheel;
+        axleNode["rightWheel"] = axle.rightWheel;
+        axleNode["wheelRadius"] = axle.wheelRadius;
+        axleNode["wheelWidth"] = axle.wheelWidth;
+        axleNode["steerAngle"] = axle.steerAngle;
+        axleNode["driven"] = axle.driven;
+        axleNode["handbrake"] = axle.handbrake;
+        axleNode["grip"] = axle.grip;
+        axleNode["suspensionTravel"] = axle.suspensionTravel;
+        axleNode["suspensionFrequency"] = axle.suspensionFrequency;
+        axleNode["suspensionDamping"] = axle.suspensionDamping;
+        axlesNode.push_back(axleNode);
+    }
+    node["axles"] = axlesNode;
+
+    return node;
+}
+
+Vehicle3DComponent editor::Stream::decodeVehicle3DComponent(const YAML::Node& node, const Vehicle3DComponent* oldVehicle) {
+    Vehicle3DComponent vehicle;
+
+    if (oldVehicle) {
+        vehicle = *oldVehicle;
+        // a restored scene has its wheels back at their rest, and nobody driving
+        vehicle.wheels.clear();
+        vehicle.throttle = vehicle.steering = vehicle.brake = vehicle.handbrake = 0.0f;
+        vehicle.speed = vehicle.steer = vehicle.rpm = vehicle.shiftTime = 0.0f;
+        vehicle.gear = 0;
+    }
+
+    if (node["topSpeed"]) vehicle.topSpeed = node["topSpeed"].as<float>();
+    if (node["acceleration"]) vehicle.acceleration = node["acceleration"].as<float>();
+    if (node["braking"]) vehicle.braking = node["braking"].as<float>();
+    if (node["gears"]) vehicle.gears = node["gears"].as<int>();
+    if (node["grip"]) vehicle.grip = node["grip"].as<float>();
+    if (node["steerTime"]) vehicle.steerTime = node["steerTime"].as<float>();
+    if (node["bodyRoll"]) vehicle.bodyRoll = node["bodyRoll"].as<float>();
+    if (node["assist"]) vehicle.assist = node["assist"].as<float>();
+    if (node["axles"]) {
+        vehicle.axles.clear();
+        for (const auto& axleNode : node["axles"]) {
+            Vehicle3DAxle axle;
+            if (axleNode["leftWheel"]) axle.leftWheel = axleNode["leftWheel"].as<Entity>();
+            if (axleNode["rightWheel"]) axle.rightWheel = axleNode["rightWheel"].as<Entity>();
+            if (axleNode["wheelRadius"]) axle.wheelRadius = axleNode["wheelRadius"].as<float>();
+            if (axleNode["wheelWidth"]) axle.wheelWidth = axleNode["wheelWidth"].as<float>();
+            if (axleNode["steerAngle"]) axle.steerAngle = axleNode["steerAngle"].as<float>();
+            if (axleNode["driven"]) axle.driven = axleNode["driven"].as<bool>();
+            if (axleNode["handbrake"]) axle.handbrake = axleNode["handbrake"].as<bool>();
+            if (axleNode["grip"]) axle.grip = axleNode["grip"].as<float>();
+            if (axleNode["suspensionTravel"]) axle.suspensionTravel = axleNode["suspensionTravel"].as<float>();
+            if (axleNode["suspensionFrequency"]) axle.suspensionFrequency = axleNode["suspensionFrequency"].as<float>();
+            if (axleNode["suspensionDamping"]) axle.suspensionDamping = axleNode["suspensionDamping"].as<float>();
+            vehicle.axles.push_back(axle);
+        }
+    }
+
+    return vehicle;
 }
 
 // ==============================

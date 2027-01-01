@@ -125,13 +125,12 @@ std::shared_ptr<const CustomSourceSnapshot> resolveCustomSources(editor::Project
     // edits copied under the lock, files read without it
     std::unordered_map<std::string, std::string> edits;
     const uint32_t generation = customShaderGeneration;
-    // cached sources are the editor's, exports and runs may skip them
-    bool saved = false;
+    // cached sources are the editor's: exports read the files again, runs may
+    const bool saved = use == editor::ShaderSourceUse::SAVED;
     bool direct = false;
     bool live = false;
     {
         std::lock_guard<std::mutex> lock(customSourceCacheMutex);
-        saved = use == editor::ShaderSourceUse::SAVED && (!graphSources.empty() || !liveGraphs.empty());
         direct = saved || (use == editor::ShaderSourceUse::RUN && liveGraphs.count(shader) > 0);
         if (!direct) {
             if (auto it = customSourceCache.find(cacheKey); it != customSourceCache.end())
@@ -731,13 +730,14 @@ void setupShaderParameters(shadercompiler::args_t& args, const std::string& shad
     if (viewMatrix)
         args.defines.push_back({"HOOK_FRAGMENT_VIEW", "1"});
     // the object's matrix, which the vertex stage has
-    if (meshPass && useVertexHooks && (vertexUsage.context.count("objectPosition") || vertexUsage.context.count("objectScale")))
+    const std::set<std::string>& vertexReads = vertexUsage.context;
+    const bool objectMatrix = meshPass && useVertexHooks && (vertexReads.count("objectPosition") || vertexReads.count("objectScale") || vertexReads.count("objectToWorld"));
+    if (objectMatrix)
         args.defines.push_back({"HOOK_OBJECT", "1"});
     // what sprite batching changes for the hooks
     if (passType == ShaderType::MESH) {
-        const std::set<std::string>& vertexReads = vertexUsage.context;
         const bool normal = (useVertexHooks && vertexReads.count("normal")) || (useFragmentHooks && fragmentReads.count("normal"));
-        if (normal || (useVertexHooks && (vertexReads.count("localPosition") || vertexReads.count("objectPosition") || vertexReads.count("objectScale"))))
+        if (normal || objectMatrix || (useVertexHooks && vertexReads.count("localPosition")))
             declared.flags |= ShaderFlag_ObjectSpace;
         // a batch writes the texture region into uv1
         if ((useVertexHooks && vertexReads.count("uv1")) || (useFragmentHooks && fragmentReads.count("uv1")))
@@ -1228,6 +1228,7 @@ void editor::ShaderBuilder::addWaterPropertyDefinitions(std::vector<shadercompil
     if (prop & (1 << 4))  defs.push_back({"USE_REFRACTION", "1"});           // 'Rfr'
     if (prop & (1 << 5))  defs.push_back({"USE_OCEAN_WAVES", "1"});          // 'Oce'
     if (prop & (1 << 6))  defs.push_back({"USE_SURF", "1"});                 // 'Srf'
+    if (prop & (1 << 7))  defs.push_back({"USE_FOAM_TEXTURE", "1"});         // 'Foa'
 }
 
 ShaderBuildResult editor::ShaderBuilder::buildShader(ShaderKey shaderKey, Project* project) {

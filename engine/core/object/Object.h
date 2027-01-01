@@ -16,6 +16,7 @@
 #include "Character3D.h"
 #include "Ragdoll3D.h"
 #include "SoftBody3D.h"
+#include "Vehicle3D.h"
 #endif
 #include "math/Ray.h"
 
@@ -112,6 +113,9 @@ namespace doriax{
 
         SoftBody3D getSoftBody3D();
         void removeSoftBody3D();
+
+        Vehicle3D getVehicle3D();
+        void removeVehicle3D();
 
         Ragdoll3D getRagdoll3D();
         void removeRagdoll3D();

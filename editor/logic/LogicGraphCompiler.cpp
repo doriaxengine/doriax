@@ -14,6 +14,7 @@
 #include <cmath>
 #include <filesystem>
 #include <set>
+#include <sstream>
 
 using namespace doriax;
 
@@ -86,22 +87,6 @@ namespace {
         return text[0] == '-' ? "(" + text + ")" : text;
     }
 
-    // a line of C++ without its // comment
-    std::string uncommented(const std::string& line) {
-        char quote = 0;
-        for (size_t i = 0; i + 1 < line.size(); i++) {
-            if (quote && line[i] == '\\')
-                i++;
-            else if (quote)
-                quote = line[i] == quote ? 0 : quote;
-            else if (line[i] == '"' || line[i] == '\'')
-                quote = line[i];
-            else if (line[i] == '/' && line[i + 1] == '/')
-                return line.substr(0, i);
-        }
-        return line;
-    }
-
     std::string cppNumber(float value) {
         if (!std::isfinite(value))
             return value != value ? "NAN" : (value > 0.0f ? "INFINITY" : "-INFINITY");
@@ -162,6 +147,14 @@ namespace {
                 "template<typename T>",
                 "float toNumber(const T& value) {",
                 "    return (float)number(value);",
+                "}"}},
+            {"collisionBits", {}, {
+                "template<typename T>",
+                "uint16_t collisionBits(const T& value) {",
+                "    if constexpr (std::is_integral_v<T>)",
+                "        return (uint16_t)value;",
+                "    else",
+                "        return std::isfinite((double)value) ? (uint16_t)(int)std::fmod(std::floor((double)value), 65536.0) : 0;",
                 "}"}},
             {"length", {}, {
                 "template<typename T>",
@@ -225,6 +218,13 @@ namespace {
                 "}",
                 "inline std::nullptr_t address(std::nullptr_t) {",
                 "    return nullptr;",
+                "}"}},
+            {"missing", {}, {
+                "template<typename T>",
+                "bool missing(const T* script, const char* graph, int line, const char* method) {",
+                "    if (!script)",
+                "        Log::error(\"%s:%d: Call Method %s, on no script\", graph, line, method);",
+                "    return !script;",
                 "}"}},
             {"entityAs", {}, {
                 "template<typename T>",
@@ -311,31 +311,48 @@ namespace {
             Function start;
             start.name = "init";
             std::set<std::string> taken = {"init"};
+            std::set<std::pair<std::string, std::string>> actions;
             for (const GraphNode* node : events) {
                 const LogicNodeType& type = *LogicNodes::get().find(node->type);
                 Function function;
                 function.node = node->id;
-                if (type.event < 0) {
+                const std::string action = getAction(*node);
+                const bool method = node->type == "event/method";
+                if (method) {
+                    if (!checkMethod(*node, function.method))
+                        continue;
+                    function.name = function.method.name;
+                    for (const auto& param : function.method.params)
+                        function.params.push_back(param.second);
+                    if (function.method.result == "entity")
+                        function.fallback = "NULL_ENTITY";
+                    else if (!function.method.result.empty())
+                        function.fallback = cpp ? "{}" : literal(LogicNodes::getVariablePinType(function.method.result), GraphValue());
+                } else if (type.event < 0) {
                     function.name = "init";
                 } else {
                     const ScriptEvent& event = ScriptEvents::getEvents()[type.event];
                     function.name = methodName(event);
+                    // onActionDownJump, by the node when the action is not a name
+                    if (!action.empty())
+                        function.name += isIdentifier(action) ? action : std::to_string(node->id);
                     for (const ScriptEventParam& param : event.params)
                         function.params.push_back(param.name);
                     function.registration = cpp ? ScriptEvents::getCppRegistration(event, function.name) : ScriptEvents::getLuaRegistration(event, function.name);
                     function.event = type.event;
-                    function.returnsBool = event.returnsBool;
+                    if (event.returnsBool)
+                        function.fallback = "true";
                 }
-                if (type.event >= 0 && !taken.insert(function.name).second) {
-                    error(node->id, type.name + " is in the graph twice; a Sequence runs several things from one");
-                    continue;
-                }
-                if (type.event < 0 && start.node) {
-                    error(node->id, type.name + " is in the graph twice; a Sequence runs several things from one");
+                const bool starts = function.name == "init";
+                // an action that is not a name has a function for each node
+                const bool repeated = !action.empty() && !actions.insert({node->type, action}).second;
+                if (starts ? start.node != 0 : !taken.insert(function.name).second || repeated) {
+                    const std::string title = method ? "The method " + function.name : type.name + (action.empty() ? "" : " of " + action);
+                    error(node->id, title + " is in the graph twice; a Sequence runs several things from one");
                     continue;
                 }
                 writeBody(*node, function);
-                if (type.event < 0)
+                if (starts)
                     start = function;
                 else
                     functions.push_back(function);
@@ -343,7 +360,7 @@ namespace {
 
             for (const GraphParameter& variable : graph.parameters)
                 if (taken.count(variable.name))
-                    error(0, "The variable " + variable.name + " has the name of an event of the graph");
+                    error(0, "The variable " + variable.name + " has the name of an event or a method of the graph");
 
             if (!result.errors.empty())
                 return result;
@@ -386,7 +403,8 @@ namespace {
             std::vector<Line> body;
             std::vector<std::string> locals;
             int event = -1;
-            bool returnsBool = false;    // an engine query, true unless the script says otherwise
+            LogicMethod method;          // of an On Call
+            std::string fallback;        // what it gives with no Return: true to an engine query
         };
 
         const GraphDocument& graph;
@@ -422,7 +440,9 @@ namespace {
             if (!type)
                 return false;
             std::vector<NodePin> inputs, outputs;
-            LogicNodes::getPins(graph, *node, *type, inputs, outputs);
+            // a bad method is an error of its own
+            if (!LogicNodes::getPins(graph, *node, *type, inputs, outputs))
+                return true;
             const std::vector<NodePin>& pins = input ? inputs : outputs;
             return std::any_of(pins.begin(), pins.end(), [&](const NodePin& item) { return item.name == pin; });
         }
@@ -440,23 +460,27 @@ namespace {
 
         // a node only Lua has, in a graph written as C++
         bool luaOnly(const GraphNode& node, const LogicNodeType& type) {
-            if (!cpp || !type.cpp.empty() || type.flow != LogicFlow::NONE || node.type == "utility/expression" || node.type == "utility/statement")
+            if (!cpp || !type.cpp.empty() || type.code.empty())
                 return false;
             error(node.id, type.name + " has no C++ form; set the graph's output to Lua to use it");
             return true;
+        }
+
+        // one the bodies declare, as v12
+        static bool isLocal(const std::string& name) {
+            static const char* locals[] = {"v", "t", "index", "item", "last", "code", "expression", "script"};
+            return std::any_of(std::begin(locals), std::end(locals), [&](const char* local) {
+                const size_t length = std::char_traits<char>::length(local);
+                return name.size() > length && name.compare(0, length, local) == 0 && std::isdigit(static_cast<unsigned char>(name[length]));
+            });
         }
 
         // a member a parameter or a local of the function would hide
         std::string member(const std::string& name) const {
             if (!cpp)
                 return "self." + name;
-            static const char* locals[] = {"v", "t", "index", "item", "last", "code"};
-            bool hidden = function && std::find(function->params.begin(), function->params.end(), name) != function->params.end();
-            for (const char* local : locals) {
-                const size_t length = std::char_traits<char>::length(local);
-                hidden |= name.size() > length && name.compare(0, length, local) == 0 && std::isdigit(static_cast<unsigned char>(name[length]));
-            }
-            return hidden ? "this->" + name : name;
+            const bool param = function && std::find(function->params.begin(), function->params.end(), name) != function->params.end();
+            return param || isLocal(name) ? "this->" + name : name;
         }
 
         std::string number(float value) const {
@@ -473,21 +497,34 @@ namespace {
         }
 
         // what a link gives, as the pin it enters takes it
-        std::string converted(const std::string& read, const GraphLink& link, const std::string& to) {
-            std::string from;
+        std::string converted(const std::string& read, const GraphLink& link, const NodePin& pin) {
+            const std::string& to = pin.type;
+            std::string from = "any";
             if (link.fromPin.empty()) {
-                const GraphParameter* variable = graph.findParameter(link.fromNode);
-                from = variable ? LogicNodes::getVariablePinType(variable->type) : std::string();
+                if (const GraphParameter* variable = graph.findParameter(link.fromNode))
+                    from = LogicNodes::getVariablePinType(variable->type);
             } else if (const GraphNode* node = graph.findNode(link.fromNode)) {
                 if (const LogicNodeType* type = LogicNodes::get().find(node->type)) {
                     std::vector<NodePin> inputs, outputs;
                     LogicNodes::getPins(graph, *node, *type, inputs, outputs);
-                    for (const NodePin& pin : outputs)
-                        if (pin.name == link.fromPin)
-                            from = pin.type;
+                    for (const NodePin& item : outputs)
+                        if (item.name == link.fromPin)
+                            from = item.type;
                 }
             }
+            // the text of a method can change after its links
+            auto typed = [&](int id) {
+                const GraphNode* node = graph.findNode(id);
+                return node && (node->type == "event/method" || node->type == "utility/call" || (node->type == "flow/return" && isMethod(*function)));
+            };
+            if (!LogicNodes::canLink(from, to) && (typed(link.fromNode) || typed(link.toNode)))
+                error(link.toNode, pin.label + " takes " + to + ", not " + from);
             if (LogicNodes::isEntityCast(from, to)) {
+                // a variable with no entity is nil, in C++ a null pointer
+                if (const GraphParameter* variable = to == "Entity" ? linkedVariable(link) : nullptr) {
+                    const std::string held = member(variable->name);
+                    return "(" + held + (cpp ? " ? " + held + "->getEntity() : NULL_ENTITY)" : " and " + held + ".entity or NULL_ENTITY)");
+                }
                 if (to == "Entity")
                     return read + (cpp ? ".getEntity()" : ".entity");
                 if (from == "Entity")
@@ -536,18 +573,67 @@ namespace {
             return "on" + label + action;
         }
 
+        // a name the script's language takes
+        bool checkName(int node, const std::string& what, const std::string& name) {
+            if (!isIdentifier(name))
+                error(node, "The " + what + " name " + name + " is not one Lua takes: letters, digits and _, not starting with a digit");
+            else if (cpp && LogicNodes::isCppKeyword(name))
+                error(node, "The " + what + " name " + name + " is a word of C++");
+            else
+                return true;
+            return false;
+        }
+
+        // one the graph gives, which the script does not use
+        bool checkOwnName(int node, const std::string& what, const std::string& name, bool used = false) {
+            static const std::set<std::string> reserved = {"scene", "entity", "properties", "init", "NULL_ENTITY"};
+            if (!checkName(node, what, name))
+                return false;
+            used |= reserved.count(name) || name[0] == '_';
+            if (used)
+                error(node, "The " + what + " name " + name + " is one the script keeps for itself");
+            return !used;
+        }
+
+        // the method an On Call or a Call Method names
+        bool readMethod(const GraphNode& node, LogicMethod& method) {
+            if (!LogicNodes::getMethod(node, method)) {
+                std::string types;
+                for (const std::string& type : LogicNodes::getVariableTypes())
+                    types += (types.empty() ? "" : ", ") + type;
+                error(node.id, "Method reads like addScore, addScore(float points) or bool held(string what), with the types " + types);
+                return false;
+            }
+            bool valid = checkName(node.id, "method", method.name);
+            std::set<std::string> names = {"in", "out", "self"};
+            for (const auto& [type, param] : method.params) {
+                valid &= checkName(node.id, "input", param);
+                if (!names.insert(param).second) {
+                    error(node.id, "Another input is named " + param);
+                    valid = false;
+                }
+            }
+            return valid;
+        }
+
+        // that of an On Call, by names that hide nothing its body reads
+        bool checkMethod(const GraphNode& node, LogicMethod& method) {
+            if (!readMethod(node, method))
+                return false;
+            const std::string& name = method.name;
+            bool valid = checkOwnName(node.id, "method", name, name == module || name == "assert" || name == "Entity" || name == "getScene" || name == "getEntity" || LogicNodes::findHeader(name));
+            for (const auto& [type, param] : method.params)
+                valid &= checkOwnName(node.id, "input", param, isLocal(param) || tableName(param) != param);
+            return valid;
+        }
+
         void checkVariables() {
-            static const std::set<std::string> reserved = {"scene", "entity", "properties", "init"};
             std::set<std::string> names;
             for (const GraphParameter& variable : graph.parameters) {
-                if (!isIdentifier(variable.name))
-                    error(0, "The variable name " + variable.name + " is not one Lua takes: letters, digits and _, not starting with a digit");
-                else if (cpp && LogicNodes::isCppKeyword(variable.name))
-                    error(0, "The variable name " + variable.name + " is a word of C++");
-                else if (cpp && variable.runtime && variable.type == "entity")
+                if (!checkOwnName(0, "variable", variable.name))
+                    continue;
+                if (cpp && variable.runtime && variable.type == "entity")
                     error(0, "The entity variable " + variable.name + " is private, and C++ takes an entity only from Properties");
-                else if (reserved.count(variable.name) || variable.name[0] == '_')
-                    error(0, "The variable name " + variable.name + " is one the script keeps for itself");
                 else if (!names.insert(variable.name).second)
                     error(0, "Two variables are named " + variable.name);
                 const std::vector<std::string>& types = LogicNodes::getVariableTypes();
@@ -581,14 +667,10 @@ namespace {
                 return "Quaternion(" + number(value.number(0)) + ", " + number(value.number(1)) + ", " + number(value.number(2)) + ")";
             if (!LogicNodes::getEnumMembers(type).empty())
                 return enumLiteral(type, value);
-            if (type == "any") {
-                // a std::string, so it joins and compares as text
-                if (!value.text.empty())
-                    return cpp ? "std::string(" + quote(value.text) + ")" : quote(value.text);
-                if (!value.numbers.empty())
-                    return beside(value.number());
-            }
-            return none();
+            // a std::string, so it joins and compares as text
+            if (!value.text.empty())
+                return cpp ? "std::string(" + quote(value.text) + ")" : quote(value.text);
+            return value.numbers.empty() ? none() : beside(value.number());
         }
 
         // a number where it stands beside an operator: -1 as (-1)
@@ -640,12 +722,23 @@ namespace {
                 const GraphParameter* variable = cpp && node.type == "logic/isNil" ? linkedVariable(*link) : nullptr;
                 if (variable && variable->type == "entity")
                     return member(variable->name);
-                const std::string read = output(*link, node.id);
-                return converted(read, *link, pin.type);
+                const std::string read = converted(output(*link, node.id), *link, pin);
+                if (!pin.bits)
+                    return read;
+                // the engine takes 16 bits, and Lua no other number
+                if (!cpp && usedHelpers.insert("collisionBits").second)
+                    for (const char* text : {"function nodes.collisionBits(value)", "    if value ~= value or value == math.huge or value == -math.huge then return 0 end", "    return math.floor(value) % 65536", "end", ""})
+                        helpers.push_back({text, 0});
+                return (cpp ? "nodes::collisionBits(" : "nodes.collisionBits(") + unwrapped(read) + ")";
             }
             auto constant = node.inputs.find(pin.name);
             const GraphValue& value = constant != node.inputs.end() ? constant->second : pin.value;
             const LogicNodeType* type = LogicNodes::get().find(node.type);
+            if (pin.bits) {
+                if (!LogicNodes::isBits(value))
+                    error(node.id, pin.label + " takes a whole number from 0 to 65535");
+                return formatNumber(value.number());
+            }
             if (value.empty() && pin.type == "any" && type && type->textInputs)
                 return cpp ? "std::string()" : "\"\"";
             if (pin.name == "self" && value.empty()) {
@@ -654,7 +747,7 @@ namespace {
                     return selfObject(pin.type);
                 if (pin.type == "any")
                     return cpp ? "this" : "self";
-                if (pin.type == "Scene")
+                if (pin.type == "Scene" || pin.type == "EntityRegistry")
                     return cpp ? "scene" : "self.scene";
                 error(node.id, "Nothing is linked to " + pin.label + ", and the script's entity is not one");
                 return none();
@@ -663,6 +756,8 @@ namespace {
                 return cpp ? "scene" : "self.scene";
             if (pin.type == "Entity" && value.empty())
                 return cpp ? "entity" : "self.entity";
+            if (pin.type == "Entity" && !value.text.empty())
+                error(node.id, pin.label + " takes an entity by a link, not the text " + value.text);
             // an unset input of an engine call is default-made
             if (cpp && value.empty() && LogicNodes::isEngineType(node.type) && pin.type != "number" && pin.type != "bool" && pin.type != "string")
                 return "{}";
@@ -723,7 +818,9 @@ namespace {
                 error(reader, type->name + " has not run when its value is read; link the execution through it first");
                 return "nil";
             }
-            return "v" + std::to_string(node->id);
+            // several outputs are members of what it gave
+            const auto values = std::count_if(type->outputs.begin(), type->outputs.end(), [](const NodePin& pin) { return pin.kind == PinKind::DATA; });
+            return "v" + std::to_string(node->id) + (values > 1 ? "." + link.fromPin : std::string());
         }
 
         // the state of a Flip Flop, false until it runs
@@ -794,17 +891,26 @@ namespace {
             return from && (type->runs() || from->type == "variable/get" || heldByReference(*from, *type, depth + 1));
         }
 
-        // the variable a link reads, straight or through Get Variable
+        // the variable a link reads, straight or through its node
         const GraphParameter* linkedVariable(const GraphLink& link) const {
             if (link.fromPin.empty())
                 return graph.findParameter(link.fromNode);
             const GraphNode* node = graph.findNode(link.fromNode);
-            return node && node->type == "variable/get" ? namedVariable(*node) : nullptr;
+            return node && (node->type == "variable/get" || node->type == "variable/set") ? namedVariable(*node) : nullptr;
         }
 
         const GraphParameter* namedVariable(const GraphNode& node) const {
             auto setting = node.settings.find("variable");
             return setting != node.settings.end() ? graph.findParameter((int)setting->second.number()) : nullptr;
+        }
+
+        std::string chosen(const GraphNode& node, const LogicNodeType& type, const NodeSetting& setting) {
+            auto stored = node.settings.find(setting.name);
+            const GraphValue& value = stored != node.settings.end() ? stored->second : setting.value;
+            const std::string option = value.text.empty() ? formatNumber(value.number()) : value.text;
+            if (std::find(setting.options.begin(), setting.options.end(), option) == setting.options.end())
+                error(node.id, setting.label + " of " + type.name + " is not one of its choices");
+            return option;
         }
 
         // {name} replaced by the node's inputs and settings
@@ -821,6 +927,17 @@ namespace {
                 }
                 const std::string name = code.substr(i + 1, close - i - 1);
                 i = close;
+
+                // a class, which C++ knows as it compiles
+                if (cpp && !text.empty() && text.back() == '<') {
+                    auto constant = node.inputs.find(name);
+                    const std::string given = constant != node.inputs.end() ? constant->second.text : std::string();
+                    if (graph.findLinkInto(node.id, name) || !isIdentifier(given) || LogicNodes::isCppKeyword(given))
+                        error(node.id, type.name + " in C++ takes the name of a script written in it, not linked");
+                    // of the project, a method or an input can have its name
+                    text += "::" + given;
+                    continue;
+                }
 
                 // an argument, or all that follows an =, stands without parentheses
                 const bool opens = !text.empty() && (text.back() == '(' || (text.size() > 1 && text.compare(text.size() - 2, 2, ", ") == 0));
@@ -867,10 +984,7 @@ namespace {
                 } else if (setting->type == "number") {
                     text += beside(value.number());
                 } else if (setting->type == "choice") {
-                    const std::string chosen = value.text.empty() ? formatNumber(value.number()) : value.text;
-                    if (std::find(setting->options.begin(), setting->options.end(), chosen) == setting->options.end())
-                        error(node.id, setting->label + " of " + type.name + " is not one of its choices");
-                    text += chosen;
+                    text += chosen(node, type, *setting);
                 } else {
                     // a text names a class or a method
                     if (value.text.empty() && value.numbers.empty())
@@ -888,6 +1002,59 @@ namespace {
                 return symbol ? *symbol : none();
             }
             return text;
+        }
+
+        // a method of this graph takes what its On Call says
+        void checkOwnCall(const GraphNode& node, const LogicMethod& method, bool untyped) {
+            LogicMethod own;
+            const GraphNode* event = LogicNodes::findMethod(graph, method.name, own);
+            if (!event) {
+                // in Lua a Code node can have written it
+                if (cpp)
+                    error(node.id, "This graph has no On Call " + method.name + "; link Target to call another script");
+                return;
+            }
+            const bool takes = std::equal(method.params.begin(), method.params.end(), own.params.begin(), own.params.end(),
+                                          [](const auto& a, const auto& b) { return a.first == b.first; });
+            const bool gives = method.result.empty() ? !own.result.empty() || !valueRead.count(node.id) : method.result == own.result;
+            if (untyped || !takes || !gives)
+                error(node.id, "The On Call of this graph is " + settingText(event->settings.at("method")) + "; write it the same way here");
+        }
+
+        // target:addScore(10), which in C++ asks first whether the script is there
+        std::string methodCall(const GraphNode& node, const LogicNodeType& type, const std::vector<NodePin>& inputs) {
+            LogicMethod method;
+            if (!readMethod(node, method))
+                return none();
+            const bool linked = graph.findLinkInto(node.id, "self");
+            if (!linked && node.inputs.count("self")) {
+                error(node.id, "Target takes a link, as from Find Script");
+                return none();
+            }
+            // A and B go as far as the last one given
+            std::string arguments, unset;
+            for (const NodePin& pin : inputs) {
+                if (pin.kind != PinKind::DATA || pin.name == "self")
+                    continue;
+                unset += (arguments.empty() && unset.empty() ? "{" : ", {") + pin.name + "}";
+                if (!method.listed && !graph.findLinkInto(node.id, pin.name) && !node.inputs.count(pin.name))
+                    continue;
+                arguments += unset;
+                unset.clear();
+            }
+            if (!linked)
+                checkOwnCall(node, method, !method.listed && !arguments.empty());
+            const std::string call = method.name + "(" + arguments + ")";
+            if (!cpp)
+                return fill(node, type, "{self}:" + call);
+            if (!linked)
+                return fill(node, type, "this->" + call);
+            if (!readsPointer(node, "self"))
+                return fill(node, type, "nodes::address({self})->" + call);
+            const std::string script = "script" + std::to_string(node.id);
+            line(statementIndent, (declare(script) ? "auto* " : "") + script + fill(node, type, " = {self}") + ";", node.id);
+            line(statementIndent, "if (nodes::missing(" + script + ", " + quote(source) + ", __LINE__, " + quote(method.name) + ")) return" + (function->fallback.empty() ? "" : " " + function->fallback) + ";", node.id);
+            return fill(node, type, script + "->" + call);
         }
 
         // the function of a Code Expression or Code node, and its call
@@ -935,28 +1102,17 @@ namespace {
                 if (pin.kind == PinKind::DATA)
                     arguments += (arguments.empty() ? "" : ", ") + input(node, pin);
 
-            std::vector<std::string> lines;
-            for (size_t begin = 0; begin <= code.size();) {
-                size_t end = code.find('\n', begin);
-                if (end == std::string::npos)
-                    end = code.size();
-                lines.push_back(code.substr(begin, end - begin));
-                if (!lines.back().empty() && lines.back().back() == '\r')
-                    lines.back().pop_back();
-                begin = end + 1;
-            }
-            if (expression) {
-                // on one line, where a // comment would take the rest
-                std::string text;
-                for (const std::string& item : lines)
-                    text += (text.empty() ? "" : " ") + uncommented(item);
-                return "(" + head + " -> decltype(auto) { return (" + text + "); })(" + arguments + ")";
-            }
-            const std::string name = "code" + std::to_string(node.id);
+            const std::string name = (expression ? "expression" : "code") + std::to_string(node.id);
             if (declare(name)) {
-                line(statementIndent, "auto " + name + " = " + head + " {", node.id);
-                for (const std::string& item : lines)
+                line(statementIndent, "auto " + name + " = " + head + (expression ? " -> decltype(auto) {" : " {"), node.id);
+                // a // comment would take the rest of its line
+                const char* end = code.find("//") == std::string::npos ? ");" : "\n);";
+                std::istringstream lines(expression ? "return (" + code + end : code);
+                for (std::string item; std::getline(lines, item);) {
+                    if (!item.empty() && item.back() == '\r')
+                        item.pop_back();
                     line(item.empty() ? 0 : statementIndent + 1, item, node.id);
+                }
                 line(statementIndent, "};", node.id);
             }
             return name + "(" + arguments + ")";
@@ -1194,12 +1350,14 @@ namespace {
                     break;
                 }
                 case LogicFlow::RETURN: {
-                    if (cpp) {
-                        line(indent, function->returnsBool ? "return " + unwrapped(input(*node, pin("value"))) + ";" : "return;", id);
-                        break;
+                    std::string given;
+                    if (!function->fallback.empty()) {
+                        if (pin("value").type != (isMethod(*function) ? LogicNodes::getMethodPinType(function->method.result) : "bool"))
+                            error(id, "Return ends events that give different things; use one for each");
+                        given = " " + unwrapped(input(*node, pin("value")));
                     }
                     // Lua takes a return only at the end of a block
-                    line(indent, function->returnsBool ? "do return " + unwrapped(input(*node, pin("value"))) + " end" : "do return end", id);
+                    line(indent, cpp ? "return" + given + ";" : "do return" + given + " end", id);
                     break;
                 }
                 default: {
@@ -1209,6 +1367,8 @@ namespace {
                         statement.clear();
                     else if (node->type == "utility/statement")
                         statement = helperCall(*node, *type, false);
+                    else if (node->type == "utility/call")
+                        statement = methodCall(*node, *type, inputs);
                     else
                         statement = codes(*type).empty() ? std::string() : fill(*node, *type, codes(*type).front());
                     if (hasValue && node->type != "variable/set") {
@@ -1229,6 +1389,60 @@ namespace {
             running.pop_back();
         }
 
+        // the input action an event runs for, empty for all
+        static std::string getAction(const GraphNode& event) {
+            auto setting = event.settings.find("action");
+            return setting != event.settings.end() ? settingText(setting->second) : std::string();
+        }
+
+        // whose contacts the event runs for; of its own, the script's entity is A
+        void writeContact(const GraphNode& event) {
+            const LogicNodeType& type = *LogicNodes::get().find(event.type);
+            const NodeSetting* bodies = type.findSetting("bodies");
+            if (!bodies)
+                return;
+            const std::string of = chosen(event, type, *bodies);
+            auto own = [&](const std::string& body, bool is) {
+                return cpp ? body + ".getEntity() " + (is ? "==" : "!=") + " entity" : body + ".entity " + (is ? "==" : "~=") + " self.entity";
+            };
+
+            std::string others;
+            if (of == "This Sensor" || of == "This Visitor")
+                others = own(of == "This Sensor" ? "sensorBody" : "visitorBody", false);
+            else if (of != "Any")
+                others = own("bodyA", false) + (cpp ? " && " : " and ") + own("bodyB", false);
+            if (!others.empty())
+                line(1, cpp ? "if (" + others + ") return;" : "if " + others + " then return end", event.id);
+
+            auto read = [&](const char* pin) {
+                return std::any_of(graph.links.begin(), graph.links.end(), [&](const GraphLink& link) { return link.fromNode == event.id && link.fromPin == pin; });
+            };
+            auto local = [&](const std::string& name, const char* type, const std::string& value) {
+                line(1, (cpp ? type : "local") + (" " + name) + " = " + value + (cpp ? ";" : ""), event.id);
+                // hides a member of its name
+                if (cpp)
+                    function->params.push_back(name);
+            };
+            const bool normal = read("normal");
+            if (normal && type.findOutput("contact"))
+                local("normal", "Vector3", cpp ? "contact.getWorldSpaceNormal()" : "contact:getWorldSpaceNormal()");
+            if (read("swapped"))
+                local("swapped", "bool", others.empty() ? "false" : own("bodyB", true));
+
+            if (others.empty() || !type.findOutput("bodyA"))
+                return;
+            line(1, cpp ? "if (" + own("bodyB", true) + ") {" : "if " + own("bodyB", true) + " then", event.id);
+            for (const ScriptEventParam& param : ScriptEvents::getEvents()[type.event].params) {
+                const std::string a = param.name;
+                const std::string b = a.substr(0, a.size() - 1) + "B";
+                if (a.back() == 'A')
+                    line(2, cpp ? "std::swap(" + a + ", " + b + ");" : a + ", " + b + " = " + b + ", " + a, event.id);
+            }
+            if (normal)
+                line(2, cpp ? "normal = -normal;" : "normal = -normal", event.id);
+            line(1, cpp ? "}" : "end", event.id);
+        }
+
         void writeBody(const GraphNode& event, Function& target) {
             function = &target;
             ran.clear();
@@ -1241,6 +1455,9 @@ namespace {
             reading.clear();
             kept.clear();
             scopes.assign(1, {});
+            writeContact(event);
+            if (const std::string action = getAction(event); !action.empty())
+                line(1, cpp ? "if (action != " + quote(action) + ") return;" : "if action ~= " + quote(action) + " then return end", event.id);
             follow(event, "out", 1);
             function = nullptr;
         }
@@ -1284,8 +1501,12 @@ namespace {
             }
             for (const Line& body : item.body)
                 emit(body.text, body.node);
-            if (item.returnsBool)
-                emit(std::string(indentUnit) + "return true", item.node);
+            if (!item.fallback.empty())
+                emit(std::string(indentUnit) + "return " + item.fallback, item.node);
+        }
+
+        static bool isMethod(const Function& item) {
+            return item.event < 0;
         }
 
         void write(const Function& start, const std::vector<Function>& functions) {
@@ -1327,7 +1548,13 @@ namespace {
             }
             emit("");
 
+            const bool called = std::any_of(functions.begin(), functions.end(), isMethod);
             emit("function " + module + ":init()", start.node);
+            // a call may come before the engine's
+            if (called) {
+                emit(std::string(indentUnit) + "if self._started then return end");
+                emit(std::string(indentUnit) + "self._started = true");
+            }
             for (const GraphParameter& variable : graph.parameters)
                 if (variable.runtime)
                     emit(std::string(indentUnit) + "self." + variable.name + " = " + variableDefault(variable, false));
@@ -1336,7 +1563,8 @@ namespace {
             for (const std::string& field : state)
                 emit(std::string(indentUnit) + field);
             for (const Function& item : functions)
-                emit(std::string(indentUnit) + item.registration, item.node);
+                if (!isMethod(item))
+                    emit(std::string(indentUnit) + item.registration, item.node);
             emitBody(start);
             emit("end", start.node);
             emit("");
@@ -1346,6 +1574,8 @@ namespace {
                 for (const std::string& param : item.params)
                     params += (params.empty() ? "" : ", ") + param;
                 emit("function " + module + ":" + item.name + "(" + params + ")", item.node);
+                if (isMethod(item))
+                    emit(std::string(indentUnit) + "self:init()", item.node);
                 emitBody(item);
                 emit("end", item.node);
                 emit("");
@@ -1367,12 +1597,27 @@ namespace {
             return files;
         }
 
+        std::string signature(const Function& item, const std::string& name, bool qualify) const {
+            if (!isMethod(item))
+                return ScriptEvents::getCppSignature(ScriptEvents::getEvents()[item.event], name, qualify);
+            auto typeName = [](const std::string& type) { return type.empty() ? "void" : type == "entity" ? "doriax::Entity" : cppType(type); };
+            std::string params;
+            for (const auto& [type, param] : item.method.params)
+                params += (params.empty() ? "" : ", ") + typeName(type) + " " + param;
+            return typeName(item.method.result) + " " + name + "(" + params + ")";
+        }
+
         // the header, then the source of the C++ class
         void writeCpp(const Function& start, const std::vector<Function>& functions) {
             const std::string note = "// Written by the Doriax editor from " + source + ". Edit the graph: saving it writes this file again.";
             const std::string unit = indentUnit;
             std::string& header = result.header;
             auto head = [&](const std::string& text) { header += text + "\n"; };
+
+            // a call may come before On Start, and runs it first
+            const bool called = start.node && std::any_of(functions.begin(), functions.end(), isMethod);
+            if (called)
+                state.push_back("_started");
 
             std::set<std::string> classes(objects.begin(), objects.end());
             std::vector<const GraphParameter*> shown, hidden;
@@ -1402,7 +1647,7 @@ namespace {
             if (!functions.empty())
                 head("");
             for (const Function& item : functions)
-                head(unit + ScriptEvents::getCppSignature(ScriptEvents::getEvents()[item.event], item.name, true) + ";");
+                head(unit + signature(item, item.name, true) + ";");
             if (!hidden.empty() || !objects.empty() || !state.empty() || start.node) {
                 head("");
                 head("private:");
@@ -1460,10 +1705,14 @@ namespace {
             emit("#include \"Doriax.h\"");
             for (const std::string& file : headersOf(named))
                 emit("#include \"" + file + "\"");
+            if (all.find("findScript<") != std::string::npos)
+                emit("#include \".doriax/scene_scripts.h\"");
             if (all.find("std::") != std::string::npos || all.find("NAN") != std::string::npos || all.find("INFINITY") != std::string::npos || !used.empty()) {
                 emit("");
                 if (all.find("std::min<") != std::string::npos || all.find("std::max<") != std::string::npos)
                     emit("#include <algorithm>");
+                if (all.find("std::swap(") != std::string::npos)
+                    emit("#include <utility>");
                 emit("#include <cmath>");
                 if (!used.empty()) {
                     emit("#include <cstdio>");
@@ -1510,18 +1759,20 @@ namespace {
                 emit(unit + "REGISTER_EVENT(Engine::onUpdate, _start);", start.node);
             }
             for (const Function& item : functions)
-                if (!start.node || starting(item))
+                if (!isMethod(item) && (!start.node || starting(item)))
                     emit(unit + item.registration, item.node);
             emit("}", start.node);
             emit("");
 
             if (start.node) {
                 emit("void " + module + "::_start() {", start.node);
+                if (called)
+                    emit(unit + "_started = true;", start.node);
                 emit(unit + "UNREGISTER_EVENT(Engine::onFixedUpdate, _start);", start.node);
                 emit(unit + "UNREGISTER_EVENT(Engine::onUpdate, _start);", start.node);
                 // the other events wait for it; a Return can end its body
                 for (const Function& item : functions)
-                    if (!starting(item))
+                    if (!isMethod(item) && !starting(item))
                         emit(unit + item.registration, item.node);
                 for (const Line& body : start.body)
                     emit(body.text, body.node);
@@ -1531,11 +1782,13 @@ namespace {
 
             for (size_t i = 0; i < functions.size(); i++) {
                 const Function& item = functions[i];
-                emit(ScriptEvents::getCppSignature(ScriptEvents::getEvents()[item.event], module + "::" + item.name, false) + " {", item.node);
+                emit(signature(item, module + "::" + item.name, false) + " {", item.node);
+                if (isMethod(item) && called)
+                    emit(unit + "if (!_started) _start();", item.node);
                 for (const Line& body : item.body)
                     emit(body.text, body.node);
-                if (item.returnsBool)
-                    emit(unit + "return true;", item.node);
+                if (!item.fallback.empty())
+                    emit(unit + "return " + item.fallback + ";", item.node);
                 emit("}", item.node);
                 if (i + 1 < functions.size())
                     emit("");

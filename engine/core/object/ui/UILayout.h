@@ -60,6 +60,10 @@ namespace doriax{
         void setUsingAnchors(bool usingAnchors);
         bool isUsingAnchors() const;
 
+        // with no layout above it, its anchors keep clear of notches and system bars
+        void setSafeArea(bool safeArea);
+        bool isSafeArea() const;
+
         void setIgnoreScissor(bool ignoreScissor);
         bool isIgnoreScissor() const;
 
