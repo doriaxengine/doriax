@@ -1632,7 +1632,13 @@ namespace {
             head("");
             head("#include \"ScriptBase.h\"");
             head("#include \"ScriptProperty.h\"");
-            for (const std::string& file : headersOf(classes))
+            // the types of an event are in the header of its source
+            std::set<std::string> files = headersOf(classes);
+            for (const Function& item : functions)
+                for (const ScriptEventSourceInfo& info : ScriptEvents::getSources())
+                    if (!isMethod(item) && info.source == ScriptEvents::getEvents()[item.event].source)
+                        files.insert(info.include);
+            for (const std::string& file : files)
                 head("#include \"" + file + "\"");
             head("");
             head("class " + module + " : public doriax::ScriptBase {");
