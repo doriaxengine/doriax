@@ -2308,6 +2308,10 @@ bool editor::Properties::canAddComponent(SceneProject* sceneProject, Entity enti
         (cpType == ComponentType::Character2DComponent && has(ComponentType::Body2DComponent))) {
         return false;
     }
+    // its wheels are entities under it
+    if (cpType == ComponentType::Vehicle3DComponent && !has(ComponentType::Transform)) {
+        return false;
+    }
     return !has(cpType);
 }
 
