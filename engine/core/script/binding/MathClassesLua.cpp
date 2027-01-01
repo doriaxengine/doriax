@@ -193,8 +193,6 @@ static void addVectorFields(lua_State* L){
 }
 
 void LuaBinding::registerMathClasses(lua_State *L){
-#ifndef DISABLE_LUA_BINDINGS
-
     luabridge::getGlobalNamespace(L)
         .beginNamespace("RotationOrder")
         .addVariable("XYZ", RotationOrder::XYZ)
@@ -765,6 +763,4 @@ void LuaBinding::registerMathClasses(lua_State *L){
 #endif
         )
         .endClass();
-
-#endif //DISABLE_LUA_BINDINGS
 }

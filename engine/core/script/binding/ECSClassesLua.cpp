@@ -82,8 +82,6 @@
 using namespace doriax;
 
 void LuaBinding::registerECSClasses(lua_State *L){
-#ifndef DISABLE_LUA_BINDINGS
-
     luabridge::getGlobalNamespace(L)
         .beginNamespace("SoundState")
         .addVariable("Playing", SoundState::Playing)
@@ -1831,6 +1829,4 @@ void LuaBinding::registerECSClasses(lua_State *L){
         .addProperty("handbrake", &Vehicle3DComponent::handbrake, &Vehicle3DComponent::handbrake)
         .endClass();
 #endif
-
-#endif //DISABLE_LUA_BINDINGS
 }

@@ -15,8 +15,6 @@
 using namespace doriax;
 
 void LuaBinding::registerUtilClasses(lua_State *L){
-#ifndef DISABLE_LUA_BINDINGS
-
     luabridge::getGlobalNamespace(L)
         .beginClass<Angle>("Angle")
         .addStaticFunction("radToDefault", &Angle::radToDefault)
@@ -55,6 +53,4 @@ void LuaBinding::registerUtilClasses(lua_State *L){
             luabridge::overload<const float, const float, const float>(&Color::sRGBToLinear),
             luabridge::overload<const float, const float, const float, const float>(&Color::sRGBToLinear))
         .endClass();
-
-#endif //DISABLE_LUA_BINDINGS
 }

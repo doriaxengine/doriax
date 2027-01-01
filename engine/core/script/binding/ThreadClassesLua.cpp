@@ -13,8 +13,6 @@
 using namespace doriax;
 
 void LuaBinding::registerThreadClasses(lua_State *L){
-#ifndef DISABLE_LUA_BINDINGS
-
     luabridge::getGlobalNamespace(L)
         .beginNamespace("ResourceType")
         .addVariable("Shader", ResourceType::Shader)
@@ -65,6 +63,4 @@ void LuaBinding::registerThreadClasses(lua_State *L){
         .addStaticFunction("shutdown", &ThreadPoolManager::shutdown)
         .addFunction("getQueueSize", &ThreadPoolManager::getQueueSize)
         .endClass();
-
-#endif //DISABLE_LUA_BINDINGS
 }

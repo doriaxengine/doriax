@@ -562,7 +562,6 @@ static int luaPrint(lua_State* L){
 }
 
 void LuaBinding::registerClasses(lua_State *L){
-#ifndef DISABLE_LUA_BINDINGS
     // luaL_openlibs() open all libraries: base, string, io, os, package, table, debug
     luaL_openlibs(L);
 
@@ -577,8 +576,6 @@ void LuaBinding::registerClasses(lua_State *L){
     registerMathClasses(L); 
     registerUtilClasses(L);
     registerThreadClasses(L);
-
-#endif //DISABLE_LUA_BINDINGS
 }
 
 void LuaBinding::registerHelpersFunctions(lua_State *L){

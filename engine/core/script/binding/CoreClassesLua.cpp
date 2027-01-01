@@ -45,7 +45,6 @@
 
 using namespace doriax;
 
-#ifndef DISABLE_LUA_BINDINGS
 namespace {
     const int maxRpcValues = 64;
 
@@ -410,11 +409,8 @@ namespace {
         return 0;
     }
 }
-#endif
 
 void LuaBinding::registerCoreClasses(lua_State *L){
-#ifndef DISABLE_LUA_BINDINGS
-
     luabridge::getGlobalNamespace(L)
         .beginNamespace("Scaling")
         .addVariable("FITWIDTH", Scaling::FITWIDTH)
@@ -2017,6 +2013,4 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("onConnectionFailed", [] () { return &Network::onConnectionFailed; }, [] (lua_State* L) { Network::onConnectionFailed = L; })
         .addStaticProperty("onDisconnected", [] () { return &Network::onDisconnected; }, [] (lua_State* L) { Network::onDisconnected = L; })
         .endClass();
-
-#endif //DISABLE_LUA_BINDINGS
 }

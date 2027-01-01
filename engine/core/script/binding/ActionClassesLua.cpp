@@ -28,8 +28,6 @@
 using namespace doriax;
 
 void LuaBinding::registerActionClasses(lua_State *L){
-#ifndef DISABLE_LUA_BINDINGS
-
     luabridge::getGlobalNamespace(L)
         .beginNamespace("EaseType")
         .addVariable("LINEAR", EaseType::LINEAR)
@@ -374,6 +372,4 @@ void LuaBinding::registerActionClasses(lua_State *L){
         .addFunction("setValues", &TranslateTracks::setValues)
         .addFunction("getTranslateTracksComponent", &TranslateTracks::getComponent<TranslateTracksComponent>)
         .endClass();
-
-#endif //DISABLE_LUA_BINDINGS
 }

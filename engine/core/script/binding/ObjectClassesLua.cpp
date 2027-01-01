@@ -67,8 +67,6 @@ using namespace doriax;
 
 
 void LuaBinding::registerObjectClasses(lua_State *L){
-#ifndef DISABLE_LUA_BINDINGS
-
     luabridge::getGlobalNamespace(L)
         .beginNamespace("CameraType")
         .addVariable("CAMERA_UI", CameraType::CAMERA_UI)
@@ -2174,6 +2172,4 @@ void LuaBinding::registerObjectClasses(lua_State *L){
         .addFunction("getShapeIndex2", &CollideShapeResult3D::getShapeIndex2)
         .endClass();
 #endif
-
-#endif //DISABLE_LUA_BINDINGS
 }

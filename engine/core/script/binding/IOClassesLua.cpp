@@ -18,8 +18,6 @@
 using namespace doriax;
 
 void LuaBinding::registerIOClasses(lua_State *L){
-#ifndef DISABLE_LUA_BINDINGS
-
     luabridge::getGlobalNamespace(L)
         .beginNamespace("FileErrors")
         .addVariable("FILEDATA_OK", FileErrors::FILEDATA_OK)
@@ -100,6 +98,4 @@ void LuaBinding::registerIOClasses(lua_State *L){
         .addStaticFunction("setDataForKey", &UserSettings::setDataForKey)
         .addStaticFunction("removeKey", &UserSettings::removeKey)
         .endClass();
-
-#endif //DISABLE_LUA_BINDINGS
 }

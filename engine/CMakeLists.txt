@@ -40,7 +40,6 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
     endif()
     file(TO_CMAKE_PATH ${DORIAX_ROOT} DORIAX_ROOT)
 
-    #add_definitions(-DDISABLE_LUA_BINDINGS)
     #add_definitions(-DNO_LUA_INIT)
     #add_definitions(-DNO_CPP_INIT)
 
