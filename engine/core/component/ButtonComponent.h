@@ -4,6 +4,7 @@
 #ifndef BUTTON_COMPONENT_H
 #define BUTTON_COMPONENT_H
 
+#include "math/Vector3.h"
 #include "util/FunctionSubscribe.h"
 #include "util/SpriteFrameData.h"
 #include "texture/Texture.h"
