@@ -578,7 +578,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             if(EXISTS "${PROJECT_ROOT}/assets")
                 set(ASSETS_DEST_DIR ${CMAKE_BINARY_DIR}/assets)
             endif()
-            if(EXISTS "${PROJECT_ROOT}/lua")
+            if(DORIAX_LUA AND EXISTS "${PROJECT_ROOT}/lua")
                 set(LUA_DEST_DIR ${CMAKE_BINARY_DIR}/lua)
             endif()
 
