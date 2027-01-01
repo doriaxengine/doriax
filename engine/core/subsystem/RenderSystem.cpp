@@ -177,7 +177,8 @@ namespace {
         return instmesh.cullNearDistance;
     }
 
-    // shadow-map texels of error a caster may lose, well inside the PCF blur
+    // shadow-map texels of error a caster may lose for each pixel of the scene's threshold,
+    // well inside the PCF blur at the default
     const float SHADOW_LOD_TEXELS = 2.0f;
 
     // an instanced mesh with culling off keeps its whole batch, bounds or not
@@ -5267,7 +5268,7 @@ unsigned int RenderSystem::selectMeshLod(const MeshComponent& mesh, const LodVie
 RenderSystem::LodView RenderSystem::shadowLodView(const LightComponent& light, int cameraIndex, int slot) const{
     LodView view;
     view.enabled = scene->isMeshLodEnabled();
-    view.threshold = SHADOW_LOD_TEXELS;
+    view.threshold = SHADOW_LOD_TEXELS * scene->getMeshLodThreshold();
 
     const Matrix4& projection = light.cameras[cameraIndex].lightProjectionMatrix;
     float texel = 2.0f / (std::abs(projection[1][1]) * std::max(getShadowAtlasSlotRect(slot).getHeight(), 1.0f));
