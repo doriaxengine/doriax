@@ -3410,11 +3410,24 @@ bool PhysicsSystem::loadBody3D(Entity entity){
         if (body.followingRotation){
             angularVelocity = JPH::Vec3::sZero();
         }
+        // where physics has it, its Transform is drawn behind
+        const bool placed = !body.newBody;
+        const Vector3 previousPosition = body.previousPosition;
+        const Quaternion previousRotation = body.previousRotation;
+        JPH::RVec3 position;
+        JPH::Quat rotation;
+        getBodyInterface3D().GetPositionAndRotation(body.body, position, rotation);
 
         if (!syncBody3DShapes(entity, body)){
             return false;
         }
         getBodyInterface3D().SetLinearAndAngularVelocity(body.body, linearVelocity, angularVelocity);
+        if (placed){
+            getBodyInterface3D().SetPositionAndRotation(body.body, position, rotation, JPH::EActivation::DontActivate);
+            body.previousPosition = previousPosition;
+            body.previousRotation = previousRotation;
+            body.newBody = false;
+        }
     }
 
     return true;

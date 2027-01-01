@@ -1456,7 +1456,7 @@ void editor::SceneRender3D::createOrUpdateBodyLines(Entity entity, const Transfo
         }
     };
 
-    if (body.overrideCenterOfMass) {
+    if (body.overrideCenterOfMass && body.type != BodyType::STATIC) {
         const Vector3 center = bodyMatrix * (body.centerOfMass * entityScale);
         for (const Vector3& axis : {Vector3::UNIT_X, Vector3::UNIT_Y, Vector3::UNIT_Z}) {
             const Vector3 arm = transform.worldRotation * axis * 0.15f;

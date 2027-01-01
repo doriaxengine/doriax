@@ -102,7 +102,7 @@ Body3D& Body3D::operator=(const Body3D& rhs){
 }
 
 void Body3D::checkBody(const Body3DComponent& body) const{
-    if (!body.body.IsInvalid() && !body.needReloadBody){
+    if (!body.body.IsInvalid() && !body.needReloadBody && !body.needUpdateShapes){
         return;
     }
 
@@ -649,13 +649,8 @@ void Body3D::setOverrideMassAndInertia(Vector3 solidBoxSize, float solidBoxDensi
 }
 
 Vector3 Body3D::getCenterOfMass() const{
-    Body3DComponent& body = getComponent<Body3DComponent>();
-    if (body.overrideCenterOfMass){
-        return body.centerOfMass;
-    }
-
     JPH::Vec3 center = getJoltBody().GetShape()->GetCenterOfMass();
-    return Vector3(center.GetX(), center.GetY(), center.GetZ()) / body.loadedScale;
+    return Vector3(center.GetX(), center.GetY(), center.GetZ()) / getComponent<Body3DComponent>().loadedScale;
 }
 
 void Body3D::setCenterOfMass(Vector3 centerOfMass){
