@@ -42,6 +42,9 @@ namespace doriax{
         Quaternion restRotation;
         Quaternion parentRotation;
         Vector3 parentUp; // 1 m up
+        // as drawn last
+        Vector3 position;
+        Quaternion rotation;
         // in m up from the rest and in radians, before and after the last step
         float previousLift = 0.0f;
         float previousSteer = 0.0f;

@@ -167,6 +167,7 @@ namespace doriax{
 		void updateVehicle3D(Vehicle3DComponent& vehicle, const Body3DComponent& body, float stepTime);
 		void readVehicle3D(Vehicle3DComponent& vehicle, float stepTime);
 		void updateVehicle3DWheels(Vehicle3DComponent& vehicle, float alpha);
+		void setVehicle3DWheels(Entity entity, Vehicle3DComponent& vehicle, const std::vector<Vehicle3DWheel>& wheels);
 
 		bool needsSoftBodyLoad3D(Entity entity, const SoftBody3DComponent& softBody);
 		void updateSoftBody3D(Entity entity, SoftBody3DComponent& softBody, float stepTime);

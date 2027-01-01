@@ -3852,6 +3852,23 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
     }
 }
 
+// one let go stands as it was placed, unless a script moved it
+void PhysicsSystem::setVehicle3DWheels(Entity entity, Vehicle3DComponent& vehicle, const std::vector<Vehicle3DWheel>& wheels){
+    for (const Vehicle3DWheel& wheel : vehicle.wheels){
+        auto same = [&](const Vehicle3DWheel& kept){ return kept.entity == wheel.entity; };
+        if (!hasVehicleWheel(scene, entity, wheel.entity) || std::any_of(wheels.begin(), wheels.end(), same)){
+            continue;
+        }
+        Transform& transform = scene->getComponent<Transform>(wheel.entity);
+        if (transform.position == wheel.position && transform.rotation == wheel.rotation){
+            transform.position = wheel.restPosition;
+            transform.rotation = wheel.restRotation;
+            transform.needUpdate = true;
+        }
+    }
+    vehicle.wheels = wheels;
+}
+
 void PhysicsSystem::destroyVehicle3D(Vehicle3DComponent& vehicle){
     if (!vehicle.vehicle){
         return;
@@ -3916,7 +3933,7 @@ bool PhysicsSystem::loadVehicle3D(Entity entity){
             wheels.push_back(wheel);
         }
     }
-    vehicle.wheels = wheels;
+    setVehicle3DWheels(entity, vehicle, wheels);
     if (wheels.empty()){
         logRetry(vehicle.loggedWait, entity, "the 3D Vehicle has no wheels under it");
         return false;
@@ -4290,11 +4307,11 @@ void PhysicsSystem::updateVehicle3DWheels(Vehicle3DComponent& vehicle, float alp
 
         const Quaternion toParent = wheel.parentRotation.inverse();
         const Quaternion turned = Quaternion(Angle::radToDefault(steer), Vector3::UNIT_Y) * Quaternion(Angle::radToDefault(spin), Vector3::UNIT_X);
-        const Vector3 position = wheel.restPosition + wheel.parentUp * lift;
-        const Quaternion rotation = toParent * turned * wheel.parentRotation * wheel.restRotation;
-        if (transform->position != position || transform->rotation != rotation){
-            transform->position = position;
-            transform->rotation = rotation;
+        wheel.position = wheel.restPosition + wheel.parentUp * lift;
+        wheel.rotation = toParent * turned * wheel.parentRotation * wheel.restRotation;
+        if (transform->position != wheel.position || transform->rotation != wheel.rotation){
+            transform->position = wheel.position;
+            transform->rotation = wheel.rotation;
             transform->needUpdate = true;
         }
     }
@@ -8757,7 +8774,9 @@ void PhysicsSystem::onComponentRemoved(Entity entity, ComponentId componentId) {
 		Ragdoll3DComponent& ragdoll3d = scene->getComponent<Ragdoll3DComponent>(entity);
 		destroyRagdoll3D(ragdoll3d);
 	} else if (componentId == scene->getComponentId<Vehicle3DComponent>()) {
-		destroyVehicle3D(scene->getComponent<Vehicle3DComponent>(entity));
+		Vehicle3DComponent& vehicle3d = scene->getComponent<Vehicle3DComponent>(entity);
+		destroyVehicle3D(vehicle3d);
+		setVehicle3DWheels(entity, vehicle3d, {});
 	}
 #endif
 }
