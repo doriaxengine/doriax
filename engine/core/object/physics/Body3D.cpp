@@ -731,7 +731,6 @@ uint32_t Body3D::getCollisionGroupID() const{
 
 void Body3D::setCollisionGroupID(uint32_t group){
     JPH::Ref<JPH::GroupFilterTable> group_filter = new JPH::GroupFilterTable(2);
-    group_filter->DisableCollision(0, 0);
 
     getJoltBodyWrite().SetCollisionGroup(JPH::CollisionGroup(group_filter, group, 0));
 }
