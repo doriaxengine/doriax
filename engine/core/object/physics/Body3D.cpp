@@ -547,7 +547,7 @@ void Body3D::setIsSensor(bool sensor){
     Body3DComponent& body = getComponent<Body3DComponent>();
     body.sensor = sensor;
 
-    if (!body.body.IsInvalid()){
+    if (!body.body.IsInvalid() && getJoltBody().IsSensor() != sensor){
         scene->getSystem<PhysicsSystem>()->wakeRestingOn3D(body.body);
         getJoltBodyWrite().SetIsSensor(sensor);
     }
@@ -736,9 +736,14 @@ uint32_t Body3D::getCollisionGroupID() const{
 }
 
 void Body3D::setCollisionGroupID(uint32_t group){
+    if (getCollisionGroupID() == group){
+        return;
+    }
     JPH::Ref<JPH::GroupFilterTable> group_filter = new JPH::GroupFilterTable(2);
 
-    getJoltBodyWrite().SetCollisionGroup(JPH::CollisionGroup(group_filter, group, 0));
+    JPH::Body& jbody = getJoltBodyWrite();
+    scene->getSystem<PhysicsSystem>()->wakeRestingOn3D(jbody.GetID());
+    jbody.SetCollisionGroup(JPH::CollisionGroup(group_filter, group, 0));
 }
 
 bool Body3D::isAllowSleeping() const{
@@ -797,7 +802,9 @@ Vector3 Body3D::getPosition() const{
 void Body3D::setPosition(Vector3 position){
     Body3DComponent& body = getComponent<Body3DComponent>();
 
-    checkBody(body);
+    if (getPosition() != position){
+        scene->getSystem<PhysicsSystem>()->wakeRestingOn3D(body.body);
+    }
     getBodyInterface().SetPosition(body.body, JPH::Vec3(position.x, position.y, position.z), JPH::EActivation::Activate);
     // jumps, not interpolated
     body.previousPosition = getPosition();
@@ -818,7 +825,9 @@ void Body3D::setRotation(Quaternion rotation){
     Body3DComponent& body = getComponent<Body3DComponent>();
     std::shared_ptr<PhysicsSystem> physicsSystem = scene->getSystem<PhysicsSystem>();
 
-    checkBody(body);
+    if (getRotation() != rotation){
+        physicsSystem->wakeRestingOn3D(body.body);
+    }
     getBodyInterface().SetRotation(body.body, physicsSystem->toValidatedJoltRotation(rotation, entity, -1), JPH::EActivation::Activate);
     body.previousRotation = getRotation();
 

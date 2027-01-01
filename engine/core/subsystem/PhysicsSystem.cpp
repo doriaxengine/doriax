@@ -7980,8 +7980,11 @@ static bool usesJoint3D(Scene* scene, const Joint3DComponent& other, const Joint
 void PhysicsSystem::destroyJoint3D(Joint3DComponent& joint){
     if (joint.joint){
         // asleep they would go on hanging from it
-        pendingWake3D.push_back(joint.joint->GetBody1()->GetWorldSpaceBounds());
-        pendingWake3D.push_back(joint.joint->GetBody2()->GetWorldSpaceBounds());
+        for (const JPH::Body* body : {joint.joint->GetBody1(), joint.joint->GetBody2()}){
+            if (!body->IsStatic()){
+                pendingWake3D.push_back(body->GetWorldSpaceBounds());
+            }
+        }
         // Parked like a body, the Ref keeping the constraint alive until the flush.
         if (steppingWorld3D || insideCallback3D){
             pendingJointDestroy3D.push_back(joint.joint);
