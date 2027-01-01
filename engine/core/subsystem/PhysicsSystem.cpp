@@ -3402,9 +3402,9 @@ bool PhysicsSystem::loadBody3D(Entity entity){
 
     if (body.needUpdateShapes){
         // the new body goes on moving, but not as one that only followed its Transform
-        JPH::Vec3 linearVelocity;
-        JPH::Vec3 angularVelocity;
-        getBodyInterface3D().GetLinearAndAngularVelocity(body.body, linearVelocity, angularVelocity);
+        const JPH::BodyCreationSettings old = getBodyLockInterface3D().TryGetBody(body.body)->GetBodyCreationSettings();
+        JPH::Vec3 linearVelocity = old.mLinearVelocity;
+        JPH::Vec3 angularVelocity = old.mAngularVelocity;
         if (body.followingPosition || body.followingRotation){
             linearVelocity = JPH::Vec3(body.keptVelocity.x, body.keptVelocity.y, body.keptVelocity.z);
         }
@@ -3415,16 +3415,19 @@ bool PhysicsSystem::loadBody3D(Entity entity){
         const bool placed = !body.newBody;
         const Vector3 previousPosition = body.previousPosition;
         const Quaternion previousRotation = body.previousRotation;
-        JPH::RVec3 position;
-        JPH::Quat rotation;
-        getBodyInterface3D().GetPositionAndRotation(body.body, position, rotation);
 
         if (!syncBody3DShapes(entity, body)){
             return false;
         }
         getBodyInterface3D().SetLinearAndAngularVelocity(body.body, linearVelocity, angularVelocity);
+        JPH::Body* jbody = getBodyLockInterface3D().TryGetBody(body.body);
+        jbody->SetCollisionGroup(old.mCollisionGroup);
+        jbody->SetCollideKinematicVsNonDynamic(old.mCollideKinematicVsNonDynamic);
+        if (!jbody->IsStatic()){
+            jbody->SetAllowSleeping(old.mAllowSleeping);
+        }
         if (placed){
-            getBodyInterface3D().SetPositionAndRotation(body.body, position, rotation, JPH::EActivation::DontActivate);
+            getBodyInterface3D().SetPositionAndRotation(body.body, old.mPosition, old.mRotation, JPH::EActivation::DontActivate);
             body.previousPosition = previousPosition;
             body.previousRotation = previousRotation;
             body.newBody = false;

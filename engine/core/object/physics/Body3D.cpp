@@ -662,6 +662,9 @@ Vector3 Body3D::getCenterOfMass() const{
 
 void Body3D::setCenterOfMass(Vector3 centerOfMass){
     Body3DComponent& body = getComponent<Body3DComponent>();
+    if (body.overrideCenterOfMass && body.centerOfMass == centerOfMass){
+        return;
+    }
     body.centerOfMass = centerOfMass;
     body.overrideCenterOfMass = true;
     body.needUpdateShapes = true;
