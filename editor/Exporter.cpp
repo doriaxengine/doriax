@@ -2306,14 +2306,18 @@ bool editor::Exporter::loadAndSaveAllScenes() {
 
             if (ok) ok = report("Finalizing scene sources...", 0.19f);
 
-            // A disabled backend silently drops its components from the generated sources
-            auto warnDroppedPhysics = [&](const char* backend, auto usesBackend) {
+            auto listScenes = [&](auto uses) {
                 std::string names;
                 for (const auto& sceneProject : scenes) {
-                    if (sceneProject.scene && usesBackend(sceneProject.scene)) {
+                    if (sceneProject.scene && uses(sceneProject.scene)) {
                         names += (names.empty() ? "" : ", ") + sceneProject.name;
                     }
                 }
+                return names;
+            };
+            // A disabled backend silently drops its components from the generated sources
+            auto warnDroppedPhysics = [&](const char* backend, auto usesBackend) {
+                const std::string names = listScenes(usesBackend);
                 if (!names.empty()) {
                     Out::warning("%s Physics is off, so its bodies, joints and characters are left out of the export. Scenes using them: %s", backend, names.c_str());
                 }
@@ -2330,6 +2334,21 @@ bool editor::Exporter::loadAndSaveAllScenes() {
                         || scene->getComponentArray<Character3DComponent>()->size() > 0 || scene->getComponentArray<SoftBody3DComponent>()->size() > 0
                         || scene->getComponentArray<Ragdoll3DComponent>()->size() > 0 || scene->getComponentArray<Vehicle3DComponent>()->size() > 0;
                 });
+            }
+            if (!project->isLuaEnabled()) {
+                const std::string names = listScenes([&](Scene* scene) {
+                    auto scriptsArray = scene->getComponentArray<ScriptComponent>();
+                    for (size_t i = 0; i < scriptsArray->size(); i++) {
+                        for (const ScriptEntry& entry : scriptsArray->getComponentFromIndex(i).scripts) {
+                            if (entry.type != ScriptType::LUA || !entry.enabled || entry.path.empty()) continue;
+                            if (!Util::isLogicGraphFile(entry.path) || ProjectUtils::getLogicLanguage(project, fs::path(entry.path)) == LogicLanguage::LUA) return true;
+                        }
+                    }
+                    return false;
+                });
+                if (!names.empty()) {
+                    Out::warning("Lua is off, so its scripts and logic graphs are left out of the export. Scenes using them: %s", names.c_str());
+                }
             }
 
         } catch (const std::exception& e) {
@@ -2746,9 +2765,9 @@ bool editor::Exporter::copyAssets() try {
         // Graphs and plugins' C++ scripts are what the build is made from
         if (Util::isGraphFile(entry.path().string()) || PluginScripts::isCpp(entry.path().string())) continue;
 
-        // Skip Lua sources already shipped in the lua tree
+        // Skip Lua sources already shipped in the lua tree, or all of them without Lua
         if ((isLuaSourceFile(entry.path()) || PluginScripts::find(entry.path().string())) &&
-                luaCopiedSources.count(entry.path().lexically_normal())) continue;
+                (!project->isLuaEnabled() || luaCopiedSources.count(entry.path().lexically_normal()))) continue;
 
         // A different file at a path the lua tree already has: Android merges both trees
         // into one assets root and fails on the duplicate, so only one of them can ship.
@@ -2904,6 +2923,7 @@ bool editor::Exporter::copyLua() try {
     // Cleared before the early returns: with no lua tree, assets keeps the Lua files
     luaCopiedSources.clear();
     luaExportedPaths.clear();
+    if (!project->isLuaEnabled()) return true;
 
     const fs::path luaSrc = getLuaSourceDir();
     if (luaSrc.empty()) {
@@ -3041,6 +3061,8 @@ bool editor::Exporter::copyLua() try {
 }
 
 bool editor::Exporter::copyPluginLua() try {
+    if (!project->isLuaEnabled()) return true;
+
     const fs::path luaDst = getExportProjectRoot() / "lua";
     // calc/util.lua and Calc/util.lua are one file on Windows
     auto caseKey = [](const fs::path& path) {
@@ -3538,6 +3560,9 @@ bool editor::Exporter::copyEngine() {
         projectSettings += indent + "set(DORIAX_CXX_STANDARD " + std::to_string(project->getCxxStandard()) + ")";
         projectSettings += indent + std::string("set(DORIAX_PHYSICS_2D ") + (project->isPhysics2DEnabled() ? "ON" : "OFF") + ")";
         projectSettings += indent + std::string("set(DORIAX_PHYSICS_3D ") + (project->isPhysics3DEnabled() ? "ON" : "OFF") + ")";
+        if (!project->isLuaEnabled()) {
+            projectSettings += indent + "set(DORIAX_LUA OFF)";
+        }
         projectSettings += indent + std::string("set(DORIAX_ADMOB ") + (project->getIOSProjectSettings().admobEnabled ? "ON" : "OFF") + ")";
         projectSettings += indent + std::string("set(DORIAX_STOREKIT ") + (project->getIOSProjectSettings().storeKitEnabled ? "ON" : "OFF") + ")";
         projectSettings += indent + "set(DORIAX_WEB_PORTAL " + Stream::webPortalTypeToString(project->getWebProjectSettings().portal) + ")";
@@ -4686,7 +4711,7 @@ bool editor::Exporter::writeAppleProjectSettings() {
     if (!readText(projectFile, xcodeProject)) return false;
 
     // This workspace builds the engine from its own file list, not engine/CMakeLists.txt,
-    // so the physics switches have to be mirrored here too.
+    // so the physics and Lua switches have to be mirrored here too.
     auto removeProjectLinesContaining = [&](const std::string& needle) {
         size_t match = 0;
         while ((match = xcodeProject.find(needle, match)) != std::string::npos) {
@@ -4796,21 +4821,26 @@ bool editor::Exporter::writeAppleProjectSettings() {
         return true;
     };
 
-    std::vector<std::string> excludedPhysicsSources;
+    std::vector<std::string> excludedFiles;
     if (!project->isPhysics2DEnabled()) {
         removeProjectLinesContaining("DORIAX_PHYSICS_2D,");
-        excludedPhysicsSources.insert(excludedPhysicsSources.end(), {
+        excludedFiles.insert(excludedFiles.end(), {
             "Body2D.cpp", "Character2D.cpp", "Contact2D.cpp", "Joint2D.cpp", "Manifold2D.cpp", "Ragdoll2D.cpp"
         });
         if (!unlinkBackend("box2d")) return false;
     }
     if (!project->isPhysics3DEnabled()) {
         removeProjectLinesContaining("DORIAX_PHYSICS_3D,");
-        excludedPhysicsSources.insert(excludedPhysicsSources.end(), {
+        excludedFiles.insert(excludedFiles.end(), {
             "Body3D.cpp", "Character3D.cpp", "Collider3D.cpp", "CollideShapeResult3D.cpp", "Contact3D.cpp", "Joint3D.cpp", "Ragdoll3D.cpp", "SoftBody3D.cpp",
             "Vehicle3D.cpp"
         });
         if (!unlinkBackend("joltphysics")) return false;
+    }
+    if (!project->isLuaEnabled()) {
+        removeProjectLinesContaining("DORIAX_LUA,");
+        excludedFiles.insert(excludedFiles.end(), {"Lua*.cpp", "*ClassesLua.cpp"});
+        if (!unlinkBackend("lua")) return false;
     }
 
     // "<id> /* StoreKitAdapter.swift in Sources */ = {isa = PBXBuildFile; ...}" and its build phase entry
@@ -4840,7 +4870,7 @@ bool editor::Exporter::writeAppleProjectSettings() {
     }
 
     std::string excludedSources;
-    for (const std::string& source : excludedPhysicsSources) {
+    for (const std::string& source : excludedFiles) {
         if (!excludedSources.empty()) excludedSources += " ";
         excludedSources += source;
     }

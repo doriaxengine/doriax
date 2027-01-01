@@ -5577,6 +5577,14 @@ bool editor::Project::isPhysics3DEnabled() const{
     return physics3DEnabled;
 }
 
+void editor::Project::setLuaEnabled(bool enabled){
+    this->luaEnabled = enabled;
+}
+
+bool editor::Project::isLuaEnabled() const{
+    return luaEnabled;
+}
+
 void editor::Project::setCapacities(const SceneMaxValues& capacities){
     // only what is raised above the engine default is kept
     for (const Capacity& row : capacityRows) {
@@ -9271,6 +9279,7 @@ void editor::Project::resetConfigs() {
     logicLanguage = defaultLogicLanguage;
     physics2DEnabled = defaultPhysics2DEnabled;
     physics3DEnabled = defaultPhysics3DEnabled;
+    luaEnabled = defaultLuaEnabled;
     disabledPlugins.clear();
     libraryPlugins.clear();
     capacities = SceneMaxValues();

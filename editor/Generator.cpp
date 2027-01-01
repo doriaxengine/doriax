@@ -2103,9 +2103,10 @@ void editor::Generator::writeSourceFiles(const fs::path& projectPath, const fs::
     agentsContent += "- **Editor mode** (`DORIAX_EDITOR_PLUGIN=ON`): builds as a shared library; `main.cpp` and Factory-generated scene sources are excluded. Used by the editor to hot-reload the project.\n";
     agentsContent += "- **Standalone mode** (`DORIAX_EDITOR_PLUGIN=OFF`, default): builds as an executable; includes `main.cpp` and all Factory sources. This standalone build is for local testing only — production distribution uses the editor's separate export pipeline.\n";
 
-    agentsContent += "\nBoth modes link the editor's engine library, which always has Box2D and Jolt. "
+    agentsContent += "\nBoth modes link the editor's engine library, which always has Box2D, Jolt and Lua. "
                      "Project Settings > Build > 2D/3D Physics (`physics2D`/`physics3D` in `project.yaml`) only affects the export, which rebuilds the engine without a disabled backend; "
-                     "code that must build either way guards on `DORIAX_PHYSICS_2D`/`DORIAX_PHYSICS_3D`. `RayFilter::BOUNDS` ray casts against mesh bounds and needs neither.\n";
+                     "code that must build either way guards on `DORIAX_PHYSICS_2D`/`DORIAX_PHYSICS_3D`. `RayFilter::BOUNDS` ray casts against mesh bounds and needs neither. "
+                     "**Lua** (`lua`), in the same place, leaves out Lua and its scripts, with `DORIAX_LUA` as the guard.\n";
     agentsContent += "The editor grows component arrays (shapes per body, submeshes, sprite frames, bones) as needed; the export fixes them to what the scenes and bundles hold. "
                      "More made by script at runtime, like a body given six shapes, needs Project Settings > Build > Capacities (`capacities` in `project.yaml`).\n";
     agentsContent += "\n" + agentsEnd;

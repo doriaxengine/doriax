@@ -890,6 +890,7 @@ void ProjectSettingsWindow::open(Project* project) {
     m_logicLanguageIndex = project->getLogicLanguage() == LogicLanguage::CPP ? 1 : 0;
     m_physics2DEnabled = project->isPhysics2DEnabled();
     m_physics3DEnabled = project->isPhysics3DEnabled();
+    m_luaEnabled = project->isLuaEnabled();
     m_capacities = project->getCapacities();
 
     const ApplicationSettings& application = project->getApplicationSettings();
@@ -1630,6 +1631,12 @@ void ProjectSettingsWindow::drawBuildSettings() {
             }
             ImGui::Checkbox("##Physics3D", &m_physics3DEnabled);
             endSettingsRow("Jolt-based 3D physics. When off, Jolt is left out of exported builds, along with any 3D bodies and joints the scenes still use. Play always runs with both backends available.");
+
+            if (beginSettingsRow("Lua", m_luaEnabled != Project::defaultLuaEnabled)) {
+                m_luaEnabled = Project::defaultLuaEnabled;
+            }
+            ImGui::Checkbox("##Lua", &m_luaEnabled);
+            endSettingsRow("Lua scripts, and the logic graphs written as Lua. When off, Lua is left out of exported builds, along with any of them the scenes still use. Play always runs them.");
 
             drawComboSetting("C++ Standard", "##CxxStandard", cxxStandardNames, cxxStandardCount, m_cxxStandardIndex,
                 findCxxStandardIndex(Project::defaultCxxStandard),
@@ -2468,6 +2475,7 @@ bool ProjectSettingsWindow::applySettings() {
     m_project->setLogicLanguage(m_logicLanguageIndex == 1 ? LogicLanguage::CPP : LogicLanguage::LUA);
     m_project->setPhysics2DEnabled(m_physics2DEnabled);
     m_project->setPhysics3DEnabled(m_physics3DEnabled);
+    m_project->setLuaEnabled(m_luaEnabled);
     m_project->setCapacities(m_capacities);
 
     // The project already carries the values applied above

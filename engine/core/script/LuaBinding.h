@@ -4,6 +4,10 @@
 #ifndef luabinding_h
 #define luabinding_h
 
+#ifndef DORIAX_LUA
+#error "LuaBinding needs Lua, enabled in Project Settings > Build"
+#endif
+
 #include "Export.h"
 #include "ecs/Entity.h"
 #include <functional>

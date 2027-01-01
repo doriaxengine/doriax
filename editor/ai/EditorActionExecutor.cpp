@@ -763,7 +763,8 @@ Json projectSettingsJson(const Project* project) {
         {"splash", {{"enabled", splash.enabled}, {"background", vector3Json(splash.background)}, {"duration", splash.duration}}},
         {"orientation", {{"ios", iosOrientations[static_cast<size_t>(ios.orientation)]}, {"android", androidOrientations[static_cast<size_t>(android.orientation)]}}},
         {"images_export", {{"compress", project->shouldCompressImages()}, {"quality", project->getImageQuality()}}},
-        {"physics", {{"2d", project->isPhysics2DEnabled()}, {"3d", project->isPhysics3DEnabled()}}}};
+        {"physics", {{"2d", project->isPhysics2DEnabled()}, {"3d", project->isPhysics3DEnabled()}}},
+        {"lua", project->isLuaEnabled()}};
 }
 
 // Measured local bounds of an entity's mesh. Colliders are authored in these same local units;
@@ -8582,6 +8583,7 @@ ActionResult EditorActionExecutor::setProjectSettings(const Json& arguments) {
     if (arguments.contains("image_quality")) project->setImageQuality(arguments["image_quality"].get<int>());
     if (arguments.contains("physics_2d")) project->setPhysics2DEnabled(arguments["physics_2d"].get<bool>());
     if (arguments.contains("physics_3d")) project->setPhysics3DEnabled(arguments["physics_3d"].get<bool>());
+    if (arguments.contains("lua")) project->setLuaEnabled(arguments["lua"].get<bool>());
 
     splash.background = splashBackground;
     if (arguments.contains("splash_enabled")) splash.enabled = arguments["splash_enabled"].get<bool>();

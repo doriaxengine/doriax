@@ -450,6 +450,7 @@ namespace doriax::editor{
         std::set<std::string> disabledPlugins;  // plugin folders the builds leave out
         std::map<std::string, std::string> libraryPlugins;  // plugin library ones it uses, by version
         bool physics3DEnabled;  // Jolt in exported builds; Play always has it
+        bool luaEnabled;  // Lua in exported builds; Play always has it
         SceneMaxValues capacities;  // export floors, for what scripts make at runtime
         SceneMaxValues playCapacities; // what an export would hold of the scenes that play
         std::chrono::steady_clock::time_point playCapacitiesCheck;
@@ -862,6 +863,7 @@ namespace doriax::editor{
         static constexpr bool defaultVersionControlMetadata = true;
         static constexpr bool defaultPhysics2DEnabled = true;
         static constexpr bool defaultPhysics3DEnabled = true;
+        static constexpr bool defaultLuaEnabled = true;
         static constexpr int defaultCxxStandard = cxxStandards[0];
         static constexpr LogicLanguage defaultLogicLanguage = LogicLanguage::LUA;
 
@@ -965,6 +967,9 @@ namespace doriax::editor{
 
         void setPhysics3DEnabled(bool enabled);
         bool isPhysics3DEnabled() const;
+
+        void setLuaEnabled(bool enabled);
+        bool isLuaEnabled() const;
 
         void setCapacities(const SceneMaxValues& capacities);
         const SceneMaxValues& getCapacities() const;

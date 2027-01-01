@@ -2139,6 +2139,9 @@ YAML::Node editor::Stream::encodeProject(Project* project) {
     if (project->isPhysics3DEnabled() != Project::defaultPhysics3DEnabled) {
         root["physics3D"] = project->isPhysics3DEnabled();
     }
+    if (project->isLuaEnabled() != Project::defaultLuaEnabled) {
+        root["lua"] = project->isLuaEnabled();
+    }
     if (!project->getDisabledPlugins().empty()) {
         YAML::Node disabledNode(YAML::NodeType::Sequence);
         for (const std::string& plugin : project->getDisabledPlugins()) {
@@ -2547,6 +2550,9 @@ void editor::Stream::decodeProject(Project* project, const YAML::Node& node, con
     }
     if (node["physics3D"]) {
         project->setPhysics3DEnabled(node["physics3D"].as<bool>());
+    }
+    if (node["lua"]) {
+        project->setLuaEnabled(node["lua"].as<bool>());
     }
     if (node["capacities"] && node["capacities"].IsMap()) {
         const YAML::Node& capacitiesNode = node["capacities"];

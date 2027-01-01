@@ -1449,7 +1449,8 @@ std::vector<ToolDefinition> listTools() {
                 {"compress_images", boolSchema("Export the PNG, BMP, TGA and PSD images as WebP under the names they have, for a smaller download")},
                 {"image_quality", integerSchema("Quality of compress_images, from 1 to 100. 100, the default, keeps every pixel; 85 is much smaller. The maps of materials and terrains that are no color, as normal and metallic ones, and the textures of shader parameters always keep every pixel")},
                 {"physics_2d", boolSchema("Compile the 2D physics into builds of the project. On by default; off makes a smaller export of a project without 2D bodies")},
-                {"physics_3d", boolSchema("Compile the 3D physics into builds of the project, the same way")}
+                {"physics_3d", boolSchema("Compile the 3D physics into builds of the project, the same way")},
+                {"lua", boolSchema("Compile Lua into builds of the project. On by default; off makes a much smaller export of a project with C++ scripts only")}
             }),
             false
         },
@@ -2335,7 +2336,7 @@ ValidationResult EditorActionRegistry::validate(const std::string& name, const J
         if (arguments.contains("web_max_pixel_ratio") && (!arguments["web_max_pixel_ratio"].is_number() || arguments["web_max_pixel_ratio"].get<double>() < 1.0)) {
             return fail("set_project_settings web_max_pixel_ratio must be a number of at least 1.");
         }
-        for (const char* key : {"vsync", "async_loading", "web_resize_canvas", "web_hide_emscripten_ui", "physics_2d", "physics_3d", "splash_enabled", "compress_images"}) {
+        for (const char* key : {"vsync", "async_loading", "web_resize_canvas", "web_hide_emscripten_ui", "physics_2d", "physics_3d", "lua", "splash_enabled", "compress_images"}) {
             if (arguments.contains(key) && !arguments[key].is_boolean()) {
                 return fail(std::string("set_project_settings ") + key + " must be a boolean.");
             }
