@@ -3063,10 +3063,11 @@ void UISystem::update(double dt){
                 // float noise above a whole size is not one more pixel
                 unsigned int width = static_cast<unsigned int>(std::ceil(computedWidth - 0.01f));
                 unsigned int height = static_cast<unsigned int>(std::ceil(computedHeight - 0.01f));
-                // a text that sizes itself keeps its size, or it would be built again each frame
-                if (const TextComponent* text = scene->findComponent<TextComponent>(entity)){
-                    if (!text->fixedWidth) width = layout.width;
-                    if (!text->fixedHeight) height = layout.height;
+                // a text keeps the size it gives itself and its minimum, or it would be built again each frame
+                if (TextComponent* text = scene->findComponent<TextComponent>(entity)){
+                    const Vector2 minSize = getTextMinSize(*text);
+                    width = text->fixedWidth ? std::max(width, (unsigned int)minSize.x) : layout.width;
+                    height = text->fixedHeight ? std::max(height, (unsigned int)minSize.y) : layout.height;
                 }
 
                 if (width != layout.width || height != layout.height){
