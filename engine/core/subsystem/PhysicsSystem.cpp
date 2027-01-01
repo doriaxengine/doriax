@@ -4292,6 +4292,10 @@ void PhysicsSystem::readVehicle3D(Vehicle3DComponent& vehicle, float stepTime){
         wheel.lift = settings->mPosition.GetY() - static_cast<const JoltWheelSettings*>(settings)->rest.GetY() - std::max(jwheel->GetSuspensionLength(), settings->mSuspensionMinLength);
         wheel.steer = jwheel->GetSteerAngle();
         wheel.spin = wheel.previousSpin + turned;
+        // a ground put under it, Jolt only wakes it for a moving one
+        if (!vehicle.vehicle->GetVehicleBody()->IsActive() && std::fabs(wheel.lift - wheel.previousLift) > 0.001f){
+            getBodyInterface3D().ActivateBody(vehicle.vehicle->GetVehicleBody()->GetID());
+        }
 
         wheel.ground = NULL_ENTITY;
         wheel.slip = 0.0f;
