@@ -1448,7 +1448,11 @@ static void writeCMakePresets(const fs::path& projectPath, const std::string& in
 #ifdef _WIN32
         // Visual Studio sets up MSVC for a Ninja preset from it
         if (build.generator == "Ninja") {
+#ifdef _M_ARM64
+            configure["architecture"] = {{"value", "arm64"}, {"strategy", "external"}};
+#else
             configure["architecture"] = {{"value", "x64"}, {"strategy", "external"}};
+#endif
         }
 #endif
     }

@@ -29,6 +29,8 @@ jobs:
     name: Build for ${{ matrix.config.name }}
     runs-on: ${{ matrix.config.os }}
     timeout-minutes: 120
+    # A release goes out without the Arm64 zip if that build fails
+    continue-on-error: ${{ matrix.config.artifact == 'doriax_windows_arm64' }}
     # Must resolve to null and not "" on the other entries: an empty container
     # is still a container job, which Windows and macOS runners reject.
     container: ${{ matrix.config.container || fromJSON('null') }}
@@ -47,6 +49,14 @@ jobs:
             name: "Windows Latest MSVC",
             os: windows-latest,
             artifact: "doriax_windows",
+            cc: "cl",
+            cxx: "cl",
+            generators: "Visual Studio 18 2026"
+          }
+        - {
+            name: "Windows 11 Arm64 MSVC",
+            os: windows-11-arm,
+            artifact: "doriax_windows_arm64",
             cc: "cl",
             cxx: "cl",
             generators: "Visual Studio 18 2026"
@@ -194,6 +204,7 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"
 
       - name: Build
+        timeout-minutes: ${{ matrix.config.artifact == 'doriax_windows_arm64' && 90 || 120 }}
         env:
           CC: ${{ matrix.config.cc }}
           CXX: ${{ matrix.config.cxx }}
@@ -257,6 +268,14 @@ jobs:
         run: |
           cp signed/* instdir/bin/
           ls -la instdir/bin
+
+      # The x64 runtime does not serve an Arm64 program
+      - name: Add the Visual C++ runtime for Arm64
+        if: matrix.config.artifact == 'doriax_windows_arm64'
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath
+          Copy-Item "$vs\VC\Redist\MSVC\*\arm64\Microsoft.VC*.CRT\*.dll" instdir\bin -ErrorAction Stop
 
       - name: Package the Linux build
         if: startsWith(matrix.config.os, 'ubuntu')
@@ -457,6 +476,8 @@ jobs:
       - name: Set up the MSVC environment
         if: matrix.config.cc == 'cl' && github.event_name != 'release'
         uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
 
       # A new project has to configure and build with the preset the editor writes
       - name: Check the IDE preset
@@ -480,7 +501,8 @@ jobs:
   # while SIGN_WINDOWS is off neither of them is signed.
   release:
     name: Attach binaries to the release
-    if: github.event_name == 'release'
+    # Also after a cancelled build: if a package other than Arm64 is missing, the script stops before the upload
+    if: ${{ !cancelled() && github.event_name == 'release' && (needs.build.result == 'success' || needs.build.result == 'cancelled') }}
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -507,6 +529,9 @@ jobs:
 
           # A tree of binaries still needs an archive.
           (cd artifacts/doriax_windows && zip -qr "$GITHUB_WORKSPACE/release/Doriax-${VERSION}-windows-x64.zip" .)
+          if [ -d artifacts/doriax_windows_arm64 ]; then
+            (cd artifacts/doriax_windows_arm64 && zip -qr "$GITHUB_WORKSPACE/release/Doriax-${VERSION}-windows-arm64.zip" .)
+          fi
           (cd artifacts/doriax_linux && zip -qr "$GITHUB_WORKSPACE/release/Doriax-${VERSION}-linux-x86_64.zip" .)
           (cd artifacts/doriax_macos && zip -qr "$GITHUB_WORKSPACE/release/Doriax-${VERSION}-macos-universal.zip" .)
 

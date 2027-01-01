@@ -235,7 +235,11 @@ std::string editor::CommandRunner::msvcEnvPrefix(const std::string& generator) {
             // it prints "[ERROR:...]" diagnostics that are essential for
             // troubleshooting missing '*.lib' link failures. The banner is a
             // few harmless lines on success.
+#ifdef _M_ARM64
+            return "call \"" + vcvars + "\" arm64 && ";
+#else
             return "call \"" + vcvars + "\" x64 && ";
+#endif
         }
         Out::warning("Could not locate the Visual Studio environment (vcvarsall.bat). If linking fails with missing '*.lib' files, run the editor from a Developer Command Prompt or install the Windows SDK with Visual Studio.");
     }

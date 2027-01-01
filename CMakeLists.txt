@@ -97,6 +97,7 @@ if(WIN32)
  
     if(MSVC)
         set(PLATFORM_PROPERTIES_FLAGS LINK_FLAGS "/ENTRY:mainCRTStartup")
+        add_compile_options(/bigobj)
         # Sources are UTF-8 without a BOM
         add_compile_options(/utf-8)
         if(DORIAX_SHARED)
