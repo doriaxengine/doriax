@@ -2548,6 +2548,11 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
     settings.mFriction = std::max(body.friction, 0.0f);
     settings.mRestitution = body.restitution;
     settings.mAllowedDOFs = static_cast<JPH::EAllowedDOFs>(body.allowedDOFs);
+    if (body.keptSettings){
+        settings.mCollisionGroup = body.keptSettings->mCollisionGroup;
+        settings.mAllowSleeping = body.keptSettings->mAllowSleeping;
+        settings.mCollideKinematicVsNonDynamic = body.keptSettings->mCollideKinematicVsNonDynamic;
+    }
 
     JPH::BodyInterface &body_interface = getBodyInterface3D();
 
@@ -2582,6 +2587,7 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
     body.loadedMaskBits = body.maskBits;
     body.needReloadBody = false;
     body.needUpdateShapes = false;
+    body.keptSettings = nullptr;
     body.loggedWait = false;
     body.newBody = true;
     body.loadedScale = entityWorldScale(scene, entity);
@@ -3396,13 +3402,22 @@ bool PhysicsSystem::loadBody3D(Entity entity){
         body.needUpdateShapes = true;
     }
 
+    if (body.needReloadBody){
+        body.keptSettings = nullptr;
+    }
     if (body.needReloadBody || body.body.IsInvalid()){
         return syncBody3DShapes(entity, body);
     }
 
     if (body.needUpdateShapes){
         // the new body goes on moving, but not as one that only followed its Transform
-        const JPH::BodyCreationSettings old = getBodyLockInterface3D().TryGetBody(body.body)->GetBodyCreationSettings();
+        const JPH::Body* oldBody = getBodyLockInterface3D().TryGetBody(body.body);
+        const JPH::BodyCreationSettings old = oldBody->GetBodyCreationSettings();
+        // or the one made once its shapes have a volume again
+        body.keptSettings = std::make_shared<JPH::BodyCreationSettings>(old);
+        // applied for the next step
+        const JPH::Vec3 force = oldBody->IsDynamic() ? oldBody->GetAccumulatedForce() : JPH::Vec3::sZero();
+        const JPH::Vec3 torque = oldBody->IsDynamic() ? oldBody->GetAccumulatedTorque() : JPH::Vec3::sZero();
         JPH::Vec3 linearVelocity = old.mLinearVelocity;
         JPH::Vec3 angularVelocity = old.mAngularVelocity;
         if (body.followingPosition || body.followingRotation){
@@ -3421,10 +3436,9 @@ bool PhysicsSystem::loadBody3D(Entity entity){
         }
         getBodyInterface3D().SetLinearAndAngularVelocity(body.body, linearVelocity, angularVelocity);
         JPH::Body* jbody = getBodyLockInterface3D().TryGetBody(body.body);
-        jbody->SetCollisionGroup(old.mCollisionGroup);
-        jbody->SetCollideKinematicVsNonDynamic(old.mCollideKinematicVsNonDynamic);
-        if (!jbody->IsStatic()){
-            jbody->SetAllowSleeping(old.mAllowSleeping);
+        if (jbody->IsDynamic()){
+            jbody->AddForce(force);
+            jbody->AddTorque(torque);
         }
         if (placed){
             getBodyInterface3D().SetPositionAndRotation(body.body, old.mPosition, old.mRotation, JPH::EActivation::DontActivate);

@@ -103,6 +103,8 @@ namespace doriax{
     struct Body3DComponent{
 #ifdef DORIAX_PHYSICS_3D
         JPH::BodyID body;
+        // of the last body, until the new one is made
+        std::shared_ptr<JPH::BodyCreationSettings> keptSettings;
 #endif
 
         HybridArray<Shape3D, MAX_SHAPES_3D> shapes;
