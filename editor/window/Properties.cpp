@@ -12726,6 +12726,18 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
             }
         };
 
+        ImGui::SeparatorText("Velocity");
+        beginTable(cpType, getLabelSize("Angular Damping"), "body3d_velocity");
+        RowSettings maxLinearSettings;
+        maxLinearSettings.help = "Top speed, in meters per second.";
+        RowSettings maxAngularSettings;
+        maxAngularSettings.help = "Top rotation speed, in radians per second.";
+        propertyRow(RowPropertyType::FloatPositive, cpType, "linearDamping", "Linear Damping", sceneProject, entities, settingsSurface);
+        propertyRow(RowPropertyType::FloatPositive, cpType, "angularDamping", "Angular Damping", sceneProject, entities, settingsSurface);
+        propertyRow(RowPropertyType::FloatPositive, cpType, "maxLinearVelocity", "Max Linear", sceneProject, entities, maxLinearSettings);
+        propertyRow(RowPropertyType::FloatPositive, cpType, "maxAngularVelocity", "Max Angular", sceneProject, entities, maxAngularSettings);
+        endTable();
+
         ImGui::SeparatorText("Axis Lock");
         beginTable(cpType, getLabelSize("Rotation"), "axis_lock");
         axisLockRow("Position", Body3DAllowedDOF_TranslationX, "Locked axes are not moved by physics. Lock position Z and rotation X and Y to keep the body on the XY plane, for 2D gameplay.");

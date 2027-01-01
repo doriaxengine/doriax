@@ -2200,6 +2200,10 @@ std::string editor::Factory::createBody3DComponent(int indentSpaces, EntityRegis
     code << ind << "body3d.gravityFactor = " << formatFloat(body.gravityFactor) << ";\n";
     code << ind << "body3d.friction = " << formatFloat(body.friction) << ";\n";
     code << ind << "body3d.restitution = " << formatFloat(body.restitution) << ";\n";
+    code << ind << "body3d.linearDamping = " << formatFloat(body.linearDamping) << ";\n";
+    code << ind << "body3d.angularDamping = " << formatFloat(body.angularDamping) << ";\n";
+    code << ind << "body3d.maxLinearVelocity = " << formatFloat(body.maxLinearVelocity) << ";\n";
+    code << ind << "body3d.maxAngularVelocity = " << formatFloat(body.maxAngularVelocity) << ";\n";
     code << ind << "body3d.buoyancy = " << formatFloat(body.buoyancy) << ";\n";
     code << ind << "body3d.waterDrag = " << formatFloat(body.waterDrag) << ";\n";
     code << ind << "body3d.waterAngularDrag = " << formatFloat(body.waterAngularDrag) << ";\n";

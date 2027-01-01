@@ -8491,6 +8491,10 @@ YAML::Node editor::Stream::encodeBody3DComponent(const Body3DComponent& body) {
     node["gravityFactor"] = body.gravityFactor;
     node["friction"] = body.friction;
     node["restitution"] = body.restitution;
+    node["linearDamping"] = body.linearDamping;
+    node["angularDamping"] = body.angularDamping;
+    node["maxLinearVelocity"] = body.maxLinearVelocity;
+    node["maxAngularVelocity"] = body.maxAngularVelocity;
     node["buoyancy"] = body.buoyancy;
     node["waterDrag"] = body.waterDrag;
     node["waterAngularDrag"] = body.waterAngularDrag;
@@ -8584,6 +8588,10 @@ Body3DComponent editor::Stream::decodeBody3DComponent(const YAML::Node& node, co
     if (node["gravityFactor"]) body.gravityFactor = node["gravityFactor"].as<float>();
     if (node["friction"]) body.friction = node["friction"].as<float>();
     if (node["restitution"]) body.restitution = node["restitution"].as<float>();
+    if (node["linearDamping"]) body.linearDamping = node["linearDamping"].as<float>();
+    if (node["angularDamping"]) body.angularDamping = node["angularDamping"].as<float>();
+    if (node["maxLinearVelocity"]) body.maxLinearVelocity = node["maxLinearVelocity"].as<float>();
+    if (node["maxAngularVelocity"]) body.maxAngularVelocity = node["maxAngularVelocity"].as<float>();
     if (node["buoyancy"]) body.buoyancy = node["buoyancy"].as<float>();
     if (node["waterDrag"]) body.waterDrag = node["waterDrag"].as<float>();
     if (node["waterAngularDrag"]) body.waterAngularDrag = node["waterAngularDrag"].as<float>();

@@ -1392,6 +1392,18 @@ namespace {
         if (propertyName == "restitution") {
             return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.restitution, (void*)&comp->restitution};
         }
+        if (propertyName == "linearDamping") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.linearDamping, (void*)&comp->linearDamping};
+        }
+        if (propertyName == "angularDamping") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.angularDamping, (void*)&comp->angularDamping};
+        }
+        if (propertyName == "maxLinearVelocity") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.maxLinearVelocity, (void*)&comp->maxLinearVelocity};
+        }
+        if (propertyName == "maxAngularVelocity") {
+            return {PropertyType::Float, UpdateFlags_Body3D, (void*)&defaultBody3D.maxAngularVelocity, (void*)&comp->maxAngularVelocity};
+        }
         if (propertyName == "buoyancy") {
             return {PropertyType::Float, UpdateFlags_None, (void*)&defaultBody3D.buoyancy, (void*)&comp->buoyancy};
         }
@@ -3394,6 +3406,10 @@ namespace {
         ps["gravityFactor"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.gravityFactor, compRef ? (void*)&comp->gravityFactor : nullptr};
         ps["friction"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.friction, compRef ? (void*)&comp->friction : nullptr};
         ps["restitution"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.restitution, compRef ? (void*)&comp->restitution : nullptr};
+        ps["linearDamping"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.linearDamping, compRef ? (void*)&comp->linearDamping : nullptr};
+        ps["angularDamping"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.angularDamping, compRef ? (void*)&comp->angularDamping : nullptr};
+        ps["maxLinearVelocity"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.maxLinearVelocity, compRef ? (void*)&comp->maxLinearVelocity : nullptr};
+        ps["maxAngularVelocity"] = {PropertyType::Float, UpdateFlags_Body3D, (void*)&def.maxAngularVelocity, compRef ? (void*)&comp->maxAngularVelocity : nullptr};
         ps["buoyancy"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.buoyancy, compRef ? (void*)&comp->buoyancy : nullptr};
         ps["waterDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.waterDrag, compRef ? (void*)&comp->waterDrag : nullptr};
         ps["waterAngularDrag"] = {PropertyType::Float, UpdateFlags_None, (void*)&def.waterAngularDrag, compRef ? (void*)&comp->waterAngularDrag : nullptr};
