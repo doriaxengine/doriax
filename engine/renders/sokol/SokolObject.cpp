@@ -344,10 +344,12 @@ void SokolObject::addAttribute(int slot, BufferRender* buffer, unsigned int elem
         
         // shared immutable buffers can back attributes of different layouts
         const BufferInfo info{vbuf.id, bufferOffset, stride, perInstance};
-        if (bufferToBindSlot.count(info) == 0){
+        auto bindSlot = bufferToBindSlot.find(info);
+        // Sokol ignores the zero offsets of attributes that share a slot
+        if (bindSlot == bufferToBindSlot.end() || attrOffset == 0){
             bind.vertex_buffers[bindSlotIndex] = vbuf;
             bind.vertex_buffer_offsets[bindSlotIndex] = bufferOffset;
-            bufferToBindSlot[info] = bindSlotIndex;
+            bindSlot = bufferToBindSlot.emplace(info, bindSlotIndex);
 
             loadingDesc().layout.buffers[bindSlotIndex].stride = stride;
 
@@ -358,10 +360,8 @@ void SokolObject::addAttribute(int slot, BufferRender* buffer, unsigned int elem
             bindSlotIndex++;
         }
 
-        size_t indexBuf = bufferToBindSlot[info];
-
         sg_pipeline_desc& desc = loadingDesc();
-        desc.layout.attrs[slot].buffer_index = indexBuf;
+        desc.layout.attrs[slot].buffer_index = (int)bindSlot->second;
         desc.layout.attrs[slot].offset = attrOffset;
         desc.layout.attrs[slot].format = getVertexFormat(elements, dataType, normalized);
     }

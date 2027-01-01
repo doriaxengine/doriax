@@ -67,7 +67,7 @@ namespace doriax{
 
         size_t bindSlotIndex;
 
-        std::map< BufferInfo, size_t > bufferToBindSlot;
+        std::multimap< BufferInfo, size_t > bufferToBindSlot;
 
 
         sg_vertex_format getVertexFormat(unsigned int elements, AttributeDataType dataType, bool normalized);
