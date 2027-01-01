@@ -476,6 +476,12 @@ void Body3D::setType(BodyType type){
     body.type = type;
 
     if (!body.body.IsInvalid()){
+        // one made static has no mass in Jolt, it is made again
+        if (type != BodyType::STATIC && !getJoltBodyNoLock()->GetMotionPropertiesUnchecked()){
+            body.needUpdateShapes = true;
+            return;
+        }
+
         JPH::EActivation activation = JPH::EActivation::DontActivate;
 
         if (type != BodyType::STATIC){
