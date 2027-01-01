@@ -15,10 +15,6 @@ Matrix3::Matrix3() {
     identity();
 }
 
-Matrix3::Matrix3(const Matrix3 &matrix) noexcept {
-    (*this) = matrix;
-}
-
 Matrix3::Matrix3 (float fEntry00, float fEntry10, float fEntry20,
                   float fEntry01, float fEntry11, float fEntry21,
                   float fEntry02, float fEntry12, float fEntry22){
@@ -43,12 +39,6 @@ std::string Matrix3::toString() const{
         std::to_string(matrix[1][0]) + ", " + std::to_string(matrix[1][1]) + ", " + std::to_string(matrix[1][2]) + ", " +
         std::to_string(matrix[2][0]) + ", " + std::to_string(matrix[2][1]) + ", " + std::to_string(matrix[2][2]) +
         ")"; 
-}
-
-Matrix3& Matrix3::operator=(const Matrix3 &m) noexcept {
-    memcpy(this->matrix, m.matrix, sizeof(matrix));
-
-    return *this;
 }
 
 Matrix3 Matrix3::operator *(const Matrix3 &m) const {
