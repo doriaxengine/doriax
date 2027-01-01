@@ -2575,14 +2575,17 @@ void UISystem::draw(){
 void UISystem::createOrUpdateUiComponent(UILayoutComponent& layout, Entity entity, Signature signature){
     if (signature.test(scene->getComponentId<UIComponent>())){
         UIComponent& ui = scene->getComponent<UIComponent>(entity);
-        // replaced or deserialized without its geometry (not saved for images, texts or polygons)
-        const bool noGeometry = !ui.buffer.getAttribute(AttributeType::POSITION);
+        const CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getCamera());
+        // replaced or deserialized without its geometry (not saved for images, texts or polygons),
+        // or built for a camera with the other Y direction
+        const bool outdated = !ui.buffer.getAttribute(AttributeType::POSITION) ||
+                (camera && ui.automaticFlipY && ui.flipY != (camera->type != CameraType::CAMERA_UI));
 
         // Texts
         if (signature.test(scene->getComponentId<TextComponent>())){
             TextComponent& text = scene->getComponent<TextComponent>(entity);
 
-            if (noGeometry) text.needUpdateText = true;
+            if (outdated) text.needUpdateText = true;
             // the atlas is not saved either, so it is published again
             if (ui.texture.empty() && ui.texture.getId().empty()) text.atlasVersion = 0;
 
@@ -2600,7 +2603,7 @@ void UISystem::createOrUpdateUiComponent(UILayoutComponent& layout, Entity entit
         if (signature.test(scene->getComponentId<PolygonComponent>())){
             PolygonComponent& polygon = scene->getComponent<PolygonComponent>(entity);
 
-            if (noGeometry) polygon.needUpdatePolygon = true;
+            if (outdated) polygon.needUpdatePolygon = true;
 
             createOrUpdatePolygon(polygon, ui, layout);
         }
@@ -2610,7 +2613,7 @@ void UISystem::createOrUpdateUiComponent(UILayoutComponent& layout, Entity entit
             ImageComponent& img = scene->getComponent<ImageComponent>(entity);
 
             // the borders depend on the size of the texture
-            if (noGeometry || ui.needUpdateTexture) img.needUpdatePatches = true;
+            if (outdated || ui.needUpdateTexture) img.needUpdatePatches = true;
 
             if (!createOrUpdateImage(entity, img, ui, layout)){
                 pendingImages = true;

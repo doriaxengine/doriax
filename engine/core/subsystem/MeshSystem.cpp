@@ -7793,9 +7793,13 @@ void MeshSystem::update(double dt){
     }
 
     RenderSystem* render = scene->getSystem<RenderSystem>().get();
+    // what was built for a camera with the other Y direction is built again
+    const bool flipY = !hasUICamera(scene);
     auto sprites = scene->getComponentArray<SpriteComponent>();
     for (int i = 0; i < sprites->size(); i++){
         SpriteComponent& sprite = sprites->getComponentFromIndex(i);
+        if (sprite.automaticFlipY && sprite.flipY != flipY)
+            sprite.needUpdateSprite = true;
         if (!sprite.needUpdateSprite && !sprite.needUpdateFrameRect && !sprite.needUpdateBatch)
             continue;
 
@@ -7829,6 +7833,8 @@ void MeshSystem::update(double dt){
     auto tilemaps = scene->getComponentArray<TilemapComponent>();
     for (int i = 0; i < tilemaps->size(); i++){
         TilemapComponent& tilemap = tilemaps->getComponentFromIndex(i);
+        if (tilemap.automaticFlipY && tilemap.flipY != flipY)
+            tilemap.needUpdateTilemap = true;
 
         Entity entity = tilemaps->getEntity(i);
         Signature signature = scene->getSignature(entity);
@@ -7843,6 +7849,8 @@ void MeshSystem::update(double dt){
     auto polygons = scene->getComponentArray<MeshPolygonComponent>();
     for (int i = 0; i < polygons->size(); i++){
         MeshPolygonComponent& polygon = polygons->getComponentFromIndex(i);
+        if (polygon.automaticFlipY && polygon.flipY != flipY)
+            polygon.needUpdatePolygon = true;
 
         Entity entity = polygons->getEntity(i);
         Signature signature = scene->getSignature(entity);
