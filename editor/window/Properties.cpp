@@ -12691,6 +12691,27 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
     }
     endTable();
 
+    if (body.type != BodyType::STATIC) {
+        RowSettings settingsDamping;
+        settingsDamping.stepSize = 0.01f;
+        settingsDamping.help = "How fast the body slows down by itself. 0 keeps its speed.";
+        RowSettings settingsMaxLinear;
+        settingsMaxLinear.stepSize = 1.0f;
+        settingsMaxLinear.help = "Top speed, in meters per second.";
+        RowSettings settingsMaxAngular;
+        settingsMaxAngular.help = "Top rotation speed, in radians per second.";
+
+        ImGui::SeparatorText("Velocity");
+        beginTable(cpType, getLabelSize("Angular Damping"), "body3d_velocity");
+        if (body.type == BodyType::DYNAMIC) {
+            propertyRow(RowPropertyType::FloatPositive, cpType, "linearDamping", "Linear Damping", sceneProject, entities, settingsDamping);
+            propertyRow(RowPropertyType::FloatPositive, cpType, "angularDamping", "Angular Damping", sceneProject, entities, settingsDamping);
+        }
+        propertyRow(RowPropertyType::FloatPositive, cpType, "maxLinearVelocity", "Max Linear", sceneProject, entities, settingsMaxLinear);
+        propertyRow(RowPropertyType::FloatPositive, cpType, "maxAngularVelocity", "Max Angular", sceneProject, entities, settingsMaxAngular);
+        endTable();
+    }
+
     if (body.type == BodyType::DYNAMIC) {
         auto setAllowedDOFs = [&](uint8_t allow, uint8_t lock){
             MultiPropertyCmd* multiCmd = new MultiPropertyCmd();
@@ -12725,18 +12746,6 @@ void editor::Properties::drawBody3DComponent(ComponentType cpType, SceneProject*
                 ImGui::SameLine(); helpMarker(help);
             }
         };
-
-        ImGui::SeparatorText("Velocity");
-        beginTable(cpType, getLabelSize("Angular Damping"), "body3d_velocity");
-        RowSettings maxLinearSettings;
-        maxLinearSettings.help = "Top speed, in meters per second.";
-        RowSettings maxAngularSettings;
-        maxAngularSettings.help = "Top rotation speed, in radians per second.";
-        propertyRow(RowPropertyType::FloatPositive, cpType, "linearDamping", "Linear Damping", sceneProject, entities, settingsSurface);
-        propertyRow(RowPropertyType::FloatPositive, cpType, "angularDamping", "Angular Damping", sceneProject, entities, settingsSurface);
-        propertyRow(RowPropertyType::FloatPositive, cpType, "maxLinearVelocity", "Max Linear", sceneProject, entities, maxLinearSettings);
-        propertyRow(RowPropertyType::FloatPositive, cpType, "maxAngularVelocity", "Max Angular", sceneProject, entities, maxAngularSettings);
-        endTable();
 
         ImGui::SeparatorText("Axis Lock");
         beginTable(cpType, getLabelSize("Rotation"), "axis_lock");
