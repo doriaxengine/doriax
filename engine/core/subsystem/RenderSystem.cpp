@@ -1182,7 +1182,10 @@ void RenderSystem::checkLightsAndShadow(){
 unsigned int RenderSystem::getShadowCascades(const LightComponent& light) const{
     // an orthographic camera has one cascade
     const CameraComponent* camera = scene->findComponent<CameraComponent>(scene->getRenderCamera());
-    return (!camera || camera->type == CameraType::CAMERA_PERSPECTIVE) ? light.numShadowCascades : 1;
+    if (camera && camera->type != CameraType::CAMERA_PERSPECTIVE)
+        return 1;
+
+    return std::clamp(light.numShadowCascades, 1u, (unsigned int)MAX_SHADOWCASCADES);
 }
 
 bool RenderSystem::loadLights(int numLights){
@@ -13885,25 +13888,26 @@ void RenderSystem::updateLightFromScene(LightComponent& light, Transform& transf
                 float fov = atanf(1.f / projection[1][1]) * 2.f;
                 float ratio = projection[1][1] / projection[0][0];
 
-                splitFar.resize(light.numShadowCascades);
-                splitNear.resize(light.numShadowCascades);
+                const unsigned int cascades = getShadowCascades(light);
+                splitFar.resize(cascades);
+                splitNear.resize(cascades);
                 splitNear[0] = zNear;
-                splitFar[light.numShadowCascades - 1] = zFar;
+                splitFar[cascades - 1] = zFar;
 
                 float j = 1.f;
-                for (auto i = 0u; i < light.numShadowCascades - 1; ++i, j += 1.f) {
+                for (auto i = 0u; i < cascades - 1; ++i, j += 1.f) {
                     splitFar[i] = lerp(
-                        zNear + (j / (float)light.numShadowCascades) * (zFar - zNear),
-                        zNear * powf(zFar / zNear, j / (float)light.numShadowCascades),
+                        zNear + (j / (float)cascades) * (zFar - zNear),
+                        zNear * powf(zFar / zNear, j / (float)cascades),
                         shadowSplitLogFactor
                     );
                     splitNear[i + 1] = splitFar[i];
                 }
 
                 // Get slice bounding sphere and create light ortho
-                for (int ca = 0; ca < light.numShadowCascades; ca++) {
+                for (int ca = 0; ca < cascades; ca++) {
                     // the next cascade fades in over a band past the split
-                    float splitBlend = (light.shadowCascadeBlend && ca + 1 < (int)light.numShadowCascades)
+                    float splitBlend = (light.shadowCascadeBlend && ca + 1 < (int)cascades)
                         ? std::min(planeFarOffset, 0.2f * (splitFar[ca] - splitNear[ca])) : 0.0f;
 
                     projectionMatrix[ca] = getStableDirLightProjection(viewMatrix, camera.viewMatrix, fov, ratio, splitNear[ca], splitFar[ca] + splitBlend, shadowMaxDistance * 0.5f);
