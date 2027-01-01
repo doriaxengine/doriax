@@ -542,6 +542,7 @@ void Body3D::setIsSensor(bool sensor){
     body.sensor = sensor;
 
     if (!body.body.IsInvalid()){
+        scene->getSystem<PhysicsSystem>()->wakeRestingOn3D(body.body);
         getJoltBodyWrite().SetIsSensor(sensor);
     }
 }

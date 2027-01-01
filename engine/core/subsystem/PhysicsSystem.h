@@ -325,6 +325,7 @@ namespace doriax{
 		JPH::PhysicsSystem* getWorld3D();
 		bool loadBody3D(Entity entity);
 		void loadAndPlaceBody3D(Entity entity);
+		void wakeRestingOn3D(JPH::BodyID id);
 		void destroyBody3D(Body3DComponent& body);
 
 		bool loadCharacter3D(Entity entity);

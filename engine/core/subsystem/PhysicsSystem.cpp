@@ -1609,6 +1609,7 @@ void PhysicsSystem::updateBody3DPosition(Signature signature, Entity entity, Bod
                 }
             }else{
                 if (moved){
+                    wakeRestingOn3D(body.body);
                     body_interface.SetPositionAndRotation(body.body, jNewPosition, jNewQuat, JPH::EActivation::Activate);
                 }
                 if (body.followingPosition || body.followingRotation){
@@ -3451,6 +3452,7 @@ void PhysicsSystem::destroyBody3D(Body3DComponent& body){
     if (body.body.IsInvalid()){
         return;
     }
+    wakeRestingOn3D(body.body);
 
     // A constraint keeps raw pointers to its bodies. The update loop rebuilds these joints.
     auto joints = scene->getComponentArray<Joint3DComponent>();
@@ -4799,6 +4801,17 @@ void PhysicsSystem::setObjectLayer3D(JPH::BodyID id, JPH::ObjectLayer layer){
     if (std::find(pendingWake3D.begin(), pendingWake3D.end(), bounds) == pendingWake3D.end()){
         pendingWake3D.push_back(bounds);
     }
+}
+
+// Jolt leaves asleep what loses its ground, an active body keeps it awake
+void PhysicsSystem::wakeRestingOn3D(JPH::BodyID id){
+    const JPH::Body* body = getBodyLockInterface3D().TryGetBody(id);
+    if (!body || body->IsActive() || body->IsSensor()){
+        return;
+    }
+    JPH::AABox bounds = body->GetWorldSpaceBounds();
+    bounds.ExpandBy(JPH::Vec3::sReplicate(world3D.GetPhysicsSettings().mSpeculativeContactDistance));
+    pendingWake3D.push_back(bounds);
 }
 
 void PhysicsSystem::applyBody3DFilter(Body3DComponent& body){
@@ -7944,6 +7957,9 @@ static bool usesJoint3D(Scene* scene, const Joint3DComponent& other, const Joint
 
 void PhysicsSystem::destroyJoint3D(Joint3DComponent& joint){
     if (joint.joint){
+        // asleep they would go on hanging from it
+        pendingWake3D.push_back(joint.joint->GetBody1()->GetWorldSpaceBounds());
+        pendingWake3D.push_back(joint.joint->GetBody2()->GetWorldSpaceBounds());
         // Parked like a body, the Ref keeping the constraint alive until the flush.
         if (steppingWorld3D || insideCallback3D){
             pendingJointDestroy3D.push_back(joint.joint);
