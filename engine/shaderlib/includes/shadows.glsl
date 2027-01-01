@@ -149,7 +149,12 @@ float shadowCalculationPCF(int shadowMapIndex, float NdotL) {
 
 // Past a split the finer cascade still covers a band (its shadowParams.y) where the next one fades in.
 float shadowCascadedCalculationPCF(int shadowMapIndex, int numShadowCascades, vec3 splits, float viewDepth, float NdotL) {
-    int c = min(int(viewDepth > splits.x) + int(viewDepth > splits.y) + int(viewDepth > splits.z), numShadowCascades - 1);
+    int c = int(viewDepth > splits.x) + int(viewDepth > splits.y) + int(viewDepth > splits.z);
+    #if MAX_SHADOWCASCADES > 4
+        for (int i = 3; i < MAX_SHADOWCASCADES - 1; i++)
+            if (i < numShadowCascades && viewDepth > uShadows.bias_texSize_nearFar[shadowMapIndex + i].w) c++;
+    #endif
+    c = min(c, numShadowCascades - 1);
     int index = shadowMapIndex + c;
     vec2 nearFar = uShadows.bias_texSize_nearFar[index].zw;
     if (viewDepth < nearFar.x || viewDepth > nearFar.y)
