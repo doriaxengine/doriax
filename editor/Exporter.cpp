@@ -4854,6 +4854,14 @@ bool editor::Exporter::writeAppleProjectSettings() {
         return removeProjectEntriesWithId(leadingObjectId(xcodeProject.substr(lineStart, match - lineStart)));
     };
 
+    // Xcode fails on a resource folder that is not there
+    std::error_code ec;
+    if (!fs::exists(getExportProjectRoot() / "lua", ec)) {
+        while (xcodeProject.find("/* lua in Resources */") != std::string::npos) {
+            if (!removeBuildFile("lua in Resources")) return false;
+        }
+    }
+
     // Without AdMob the iOS app neither links Google Mobile Ads nor compiles its adapter
     if (!ios.admobEnabled) {
         removeProjectLinesContaining("DORIAX_ADMOB,");
