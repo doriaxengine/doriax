@@ -580,6 +580,7 @@ namespace doriax{
 	class JoltWheelCollector : public JPH::CastShapeCollector{
 	public:
 		const JPH::BodyLockInterface& locks;
+		const JPH::CollisionGroup& vehicle;
 		const JPH::Vec3 down;
 		const float center;
 
@@ -587,11 +588,11 @@ namespace doriax{
 		JPH::ShapeCastResult hit;
 		bool ground = false;
 
-		JoltWheelCollector(const JPH::BodyLockInterface& locks, JPH::Vec3Arg down, float center): locks(locks), down(down), center(center) { }
+		JoltWheelCollector(const JPH::BodyLockInterface& locks, const JPH::CollisionGroup& vehicle, JPH::Vec3Arg down, float center): locks(locks), vehicle(vehicle), down(down), center(center) { }
 
 		virtual void AddHit(const ResultType& result) override{
 			JPH::Body* other = locks.TryGetBody(result.mBodyID2);
-			if (!other || other->IsSensor() || other->IsSoftBody() || result.mPenetrationAxis.Normalized().Dot(down) < 0.5f){
+			if (!other || other->IsSensor() || other->IsSoftBody() || !other->GetCollisionGroup().CanCollide(vehicle) || result.mPenetrationAxis.Normalized().Dot(down) < 0.5f){
 				return;
 			}
 			const bool under = result.mContactPointOn2.Dot(down) > center;
@@ -622,7 +623,7 @@ namespace doriax{
 			JPH::ShapeCastSettings settings;
 			settings.mUseShrunkenShapeAndConvexRadius = true;
 			settings.mReturnDeepestPoint = true;
-			JoltWheelCollector collector(inPhysicsSystem.GetBodyLockInterfaceNoLock(), inDirection, wheel.mPosition.GetY() - wheel.rest.GetY());
+			JoltWheelCollector collector(inPhysicsSystem.GetBodyLockInterfaceNoLock(), inVehicleConstraint.GetVehicleBody()->GetCollisionGroup(), inDirection, wheel.mPosition.GetY() - wheel.rest.GetY());
 			inPhysicsSystem.GetNarrowPhaseQueryNoLock().CastShape(JPH::RShapeCast(&cylinder, JPH::Vec3::sOne(), start, inDirection * wheel.mSuspensionMaxLength), settings, inOrigin, collector,
 				inPhysicsSystem.GetDefaultBroadPhaseLayerFilter(GetObjectLayer()), inPhysicsSystem.GetDefaultLayerFilter(GetObjectLayer()), JPH::IgnoreSingleBodyFilter(inVehicleBodyID));
 			if (!collector.body){
