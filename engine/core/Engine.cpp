@@ -10,7 +10,9 @@
 #include "service/WebPortal.h"
 #include "service/NativePlugin.h"
 #include "render/SystemRender.h"
+#ifdef DORIAX_LUA
 #include "script/LuaBinding.h"
+#endif
 #include "manager/SceneManager.h"
 #include "networking/Network.h"
 #include "subsystem/ActionSystem.h"
@@ -1143,14 +1145,16 @@ void Engine::systemInit(int argc, char* argv[], System* system){
     std::vector<std::string> args(argv, argv + argc);
     System::instance().args = args;
 
+#ifdef DORIAX_LUA
     LuaBinding::createLuaState();
+#endif
 
     // so main.lua and init() find the plugins
     getOnPluginsInit().call();
 
-    #ifndef NO_LUA_INIT
+#if defined(DORIAX_LUA) && !defined(NO_LUA_INIT)
     LuaBinding::init();
-    #endif
+#endif
     #ifndef NO_CPP_INIT
     getOnInit().call();
     #endif
@@ -1639,7 +1643,9 @@ void Engine::systemShutdown(){
     NativePlugin::clearSubscriptions();
     NativePlugin::reset();
 
+#ifdef DORIAX_LUA
     LuaBinding::cleanup();
+#endif
 
     removeAllSceneLayers(true);
 }

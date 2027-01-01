@@ -9159,6 +9159,7 @@
 					"$(inherited)",
 					DORIAX_PHYSICS_2D,
 					DORIAX_PHYSICS_3D,
+					DORIAX_LUA,
 				);
 				EXCLUDED_SOURCE_FILE_NAMES = "";
 				HEADER_SEARCH_PATHS = (
@@ -9190,6 +9191,7 @@
 					"$(inherited)",
 					DORIAX_PHYSICS_2D,
 					DORIAX_PHYSICS_3D,
+					DORIAX_LUA,
 				);
 				EXCLUDED_SOURCE_FILE_NAMES = "";
 				HEADER_SEARCH_PATHS = (
@@ -9377,6 +9379,7 @@
 					"$(inherited)",
 					DORIAX_PHYSICS_2D,
 					DORIAX_PHYSICS_3D,
+					DORIAX_LUA,
 					DORIAX_ADMOB,
 					DORIAX_STOREKIT,
 				);
@@ -9420,6 +9423,7 @@
 					"$(inherited)",
 					DORIAX_PHYSICS_2D,
 					DORIAX_PHYSICS_3D,
+					DORIAX_LUA,
 					DORIAX_ADMOB,
 					DORIAX_STOREKIT,
 				);
@@ -9469,6 +9473,7 @@
 					"$(inherited)",
 					DORIAX_PHYSICS_2D,
 					DORIAX_PHYSICS_3D,
+					DORIAX_LUA,
 				);
 				HEADER_SEARCH_PATHS = (
 					"$(SRCROOT)/../../core",
@@ -9510,6 +9515,7 @@
 					"$(inherited)",
 					DORIAX_PHYSICS_2D,
 					DORIAX_PHYSICS_3D,
+					DORIAX_LUA,
 				);
 				HEADER_SEARCH_PATHS = (
 					"$(SRCROOT)/../../core",
@@ -9549,6 +9555,7 @@
 					"$(inherited)",
 					DORIAX_PHYSICS_2D,
 					DORIAX_PHYSICS_3D,
+					DORIAX_LUA,
 				);
 				EXCLUDED_SOURCE_FILE_NAMES = "";
 				HEADER_SEARCH_PATHS = (
@@ -9583,6 +9590,7 @@
 					"$(inherited)",
 					DORIAX_PHYSICS_2D,
 					DORIAX_PHYSICS_3D,
+					DORIAX_LUA,
 				);
 				EXCLUDED_SOURCE_FILE_NAMES = "";
 				HEADER_SEARCH_PATHS = (

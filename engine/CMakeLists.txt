@@ -9,6 +9,7 @@ endif()
 option(DORIAX_PHYSICS_2D "Enable Box2D-based 2D physics" ON)
 option(DORIAX_PHYSICS_3D "Enable Jolt-based 3D physics" ON)
 option(DORIAX_PHYSICS_3D_SSE4 "Build Jolt with SSE 4.2 on 64-bit x86" ON)
+option(DORIAX_LUA "Enable Lua scripting" ON)
 option(DORIAX_ADMOB "Link Google Mobile Ads into iOS builds" ON)
 option(DORIAX_HEADLESS "Build a Linux server without window, graphics and sound" OFF)
 option(DORIAX_STOREKIT "Compile StoreKit in-app purchases into iOS builds" ON)
@@ -217,7 +218,11 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         set(EM_PRELOAD_FILES)
         # emcc splits src@dst at a single @
         string(REPLACE "@" "@@" EM_PRELOAD_ROOT "${PROJECT_ROOT}")
-        foreach(PROJECT_CONTENT assets lua)
+        set(EM_PRELOAD_DIRS assets)
+        if(DORIAX_LUA)
+            list(APPEND EM_PRELOAD_DIRS lua)
+        endif()
+        foreach(PROJECT_CONTENT IN LISTS EM_PRELOAD_DIRS)
             # emcc fails when there is nothing to preload
             file(GLOB_RECURSE EM_CONTENT_FILES CONFIGURE_DEPENDS "${PROJECT_ROOT_GLOB}/${PROJECT_CONTENT}/*")
             if(EM_CONTENT_FILES)
@@ -289,9 +294,11 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             set(OPENGL_LIB GLESv3)
         endif()
 
-        add_definitions("-D\"lua_getlocaledecpoint()='.'\"")
-        add_definitions("-DLUA_ANSI")
-        add_definitions("-DLUA_USE_C89")
+        if(DORIAX_LUA)
+            add_definitions("-D\"lua_getlocaledecpoint()='.'\"")
+            add_definitions("-DLUA_ANSI")
+            add_definitions("-DLUA_USE_C89")
+        endif()
         add_definitions("-DWITH_MINIAUDIO")
 
         set(APP_NAME doriax-android)
@@ -355,7 +362,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         if(EXISTS "${PROJECT_ROOT}/assets")
             set(ASSETS_DEST_DIR $<TARGET_FILE_DIR:${APP_NAME}>/assets)
         endif()
-        if(EXISTS "${PROJECT_ROOT}/lua")
+        if(DORIAX_LUA AND EXISTS "${PROJECT_ROOT}/lua")
             set(LUA_DEST_DIR $<TARGET_FILE_DIR:${APP_NAME}>/lua)
         endif()
 
@@ -435,7 +442,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         if(EXISTS "${PROJECT_ROOT}/assets")
             set(ASSETS_DEST_DIR ${CMAKE_BINARY_DIR}/assets)
         endif()
-        if(EXISTS "${PROJECT_ROOT}/lua")
+        if(DORIAX_LUA AND EXISTS "${PROJECT_ROOT}/lua")
             set(LUA_DEST_DIR ${CMAKE_BINARY_DIR}/lua)
         endif()
 
@@ -800,11 +807,15 @@ include_directories(core/util)
 include_directories(renders)
 
 include_directories(SYSTEM libs)
-include_directories(SYSTEM libs/luabridge3)
 include_directories(SYSTEM libs/json)
 
 include_directories(SYSTEM libs/sokol)
-include_directories(SYSTEM libs/lua)
+set(DORIAX_LUA_LIBS "")
+if(DORIAX_LUA)
+    list(APPEND DORIAX_LUA_LIBS lua)
+    include_directories(SYSTEM libs/luabridge3)
+    include_directories(SYSTEM libs/lua)
+endif()
 include_directories(SYSTEM libs/stb)
 include_directories(SYSTEM libs/nanosvg)
 include_directories(SYSTEM libs/soloud/include)
@@ -847,7 +858,9 @@ if(GRAPHIC_BACKEND STREQUAL "vulkan" AND NOT DORIAX_HEADLESS)
 else()
     add_subdirectory(libs/sokol)
 endif()
-add_subdirectory(libs/lua)
+if(DORIAX_LUA)
+    add_subdirectory(libs/lua)
+endif()
 add_subdirectory(libs/stb)
 add_subdirectory(libs/soloud)
 add_subdirectory(libs/tinyobjloader)
@@ -874,8 +887,8 @@ else()
 endif()
 
 foreach(lib IN ITEMS
-    sokol lua stb soloud tinyobjloader tinygltf tinyxml2
-    harfbuzz sheenbidi meshoptimizer webp ${DORIAX_PHYSICS_LIBS})
+    sokol stb soloud tinyobjloader tinygltf tinyxml2
+    harfbuzz sheenbidi meshoptimizer webp ${DORIAX_LUA_LIBS} ${DORIAX_PHYSICS_LIBS})
     get_target_property(lib_type ${lib} TYPE)
     if(NOT lib_type STREQUAL "INTERFACE_LIBRARY")
         target_compile_options(${lib} PRIVATE ${EXTERNAL_WARNING_FLAG})
@@ -885,11 +898,11 @@ endforeach()
 # MSVC unwinds a Lua error's longjmp like an exception, and /EHsc
 # takes C functions for nothrow; set after the libraries, for this
 # folder's targets only
-if(MSVC)
+if(MSVC AND DORIAX_LUA)
     string(REPLACE "/EHsc" "/EHs" CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS}")
 endif()
 
-if(DEFINED NO_LUA_INIT)
+if(DORIAX_LUA AND DEFINED NO_LUA_INIT)
     add_definitions("-DNO_LUA_INIT=${NO_LUA_INIT}")
     unset(NO_LUA_INIT CACHE)
 endif()
@@ -1002,20 +1015,8 @@ set(DORIAX_SRCS
     core/render/ShaderRender.cpp
     core/render/SystemRender.cpp
     core/render/TextureRender.cpp
-    core/script/LuaBinding.cpp
-    core/script/LuaDebugger.cpp
-    core/script/LuaFunctionBase.cpp
-    core/script/LuaScript.cpp
     core/script/ScriptBase.cpp
     core/script/ScriptProperty.cpp
-    core/script/binding/ActionClassesLua.cpp
-    core/script/binding/CoreClassesLua.cpp
-    core/script/binding/ECSClassesLua.cpp
-    core/script/binding/IOClassesLua.cpp
-    core/script/binding/MathClassesLua.cpp
-    core/script/binding/ObjectClassesLua.cpp
-    core/script/binding/ThreadClassesLua.cpp
-    core/script/binding/UtilClassesLua.cpp
     core/service/AdMob.cpp
     core/service/InAppPurchase.cpp
     core/service/WebPortal.cpp
@@ -1070,6 +1071,23 @@ else()
     )
 endif()
 
+if(DORIAX_LUA)
+    list(APPEND DORIAX_SRCS
+        core/script/LuaBinding.cpp
+        core/script/LuaDebugger.cpp
+        core/script/LuaFunctionBase.cpp
+        core/script/LuaScript.cpp
+        core/script/binding/ActionClassesLua.cpp
+        core/script/binding/CoreClassesLua.cpp
+        core/script/binding/ECSClassesLua.cpp
+        core/script/binding/IOClassesLua.cpp
+        core/script/binding/MathClassesLua.cpp
+        core/script/binding/ObjectClassesLua.cpp
+        core/script/binding/ThreadClassesLua.cpp
+        core/script/binding/UtilClassesLua.cpp
+    )
+endif()
+
 if(DORIAX_PHYSICS_2D)
     list(APPEND DORIAX_SRCS
         core/object/physics/Body2D.cpp
@@ -1118,6 +1136,7 @@ add_library(
 
 target_compile_definitions(doriax
     PUBLIC
+        $<$<BOOL:${DORIAX_LUA}>:DORIAX_LUA>
         $<$<BOOL:${DORIAX_PHYSICS_2D}>:DORIAX_PHYSICS_2D>
         $<$<BOOL:${DORIAX_PHYSICS_3D}>:DORIAX_PHYSICS_3D>
 )
@@ -1150,7 +1169,8 @@ target_link_libraries(
 
     PUBLIC
 
-    sokol lua stb tinyobjloader tinygltf tinyxml2 soloud harfbuzz sheenbidi meshoptimizer webp
+    sokol stb tinyobjloader tinygltf tinyxml2 soloud harfbuzz sheenbidi meshoptimizer webp
+    ${DORIAX_LUA_LIBS}
     ${DORIAX_PHYSICS_LIBS}
 )
 
@@ -1296,7 +1316,11 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
 
     # Apple apps read the assets and scripts from inside their bundle
     if(DEFINED BUNDLE_RESOURCES_DIR)
-        foreach(PROJECT_CONTENT assets lua)
+        set(BUNDLE_CONTENT_DIRS assets)
+        if(DORIAX_LUA)
+            list(APPEND BUNDLE_CONTENT_DIRS lua)
+        endif()
+        foreach(PROJECT_CONTENT IN LISTS BUNDLE_CONTENT_DIRS)
             if(EXISTS "${PROJECT_ROOT}/${PROJECT_CONTENT}")
                 add_custom_command(
                     TARGET ${APP_NAME} POST_BUILD

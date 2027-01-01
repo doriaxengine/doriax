@@ -19,7 +19,9 @@
 #include <algorithm>
 
 #include "Log.h"
+#ifdef DORIAX_LUA
 #include "LuaFunction.h"
+#endif
 #if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
 #include <xmmintrin.h>
 #endif
@@ -271,9 +273,11 @@ namespace doriax {
             add("cFunction", std::move(function));
         }
 
+#ifdef DORIAX_LUA
         FunctionSubscribe(lua_State *L) {
             add("luaFunction", L);
         }
+#endif
 
         FunctionSubscribe& operator = (std::function<Ret(Args...)> function){
             add("cFunction", std::move(function));
@@ -281,11 +285,13 @@ namespace doriax {
             return *this;
         }
 
+#ifdef DORIAX_LUA
         FunctionSubscribe& operator = (lua_State *L){
             add("luaFunction", L);
 
             return *this;
         }
+#endif
 
         void setEnabled(bool enabled) {
             this->enabled = enabled;
@@ -295,10 +301,12 @@ namespace doriax {
             return enabled;
         }
 
+#ifdef DORIAX_LUA
         bool add(const std::string& tag, lua_State *L){
             addImpl(tag, LuaFunction<Ret>(L));
             return true;
         }
+#endif
 
         bool add(const std::string& tag, std::function<Ret(Args...)> function) {
             addImpl(tag, std::move(function));

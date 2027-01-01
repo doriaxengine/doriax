@@ -5,6 +5,7 @@
 #define SOUND_COMPONENT_H
 
 #include "Engine.h"
+#include "math/Vector3.h"
 
 #include <memory>
 

@@ -74,9 +74,11 @@ namespace doriax {
             this->functionType = EaseType::CUSTOM;
         }
 
+#ifdef DORIAX_LUA
         Ease(lua_State *L): EaseFunction(L){
             this->functionType = EaseType::CUSTOM;
         }
+#endif
 
         Ease(const Ease& ease): EaseFunction(ease){
             this->functionType = ease.functionType;
@@ -106,11 +108,13 @@ namespace doriax {
             return *this;
         }
 
+#ifdef DORIAX_LUA
         Ease& operator = (lua_State *L){
             setFunction(L);
 
             return *this;
         }
+#endif
 
         Ease& operator = (EaseType type){
             setType(type);
@@ -153,6 +157,7 @@ namespace doriax {
             EaseFunction::add("cFunction", function);
         }
 
+#ifdef DORIAX_LUA
         void setFunction(lua_State *L){
             this->functionType = EaseType::CUSTOM;
             EaseFunction::clear();
@@ -163,6 +168,7 @@ namespace doriax {
             this->functionType = EaseType::CUSTOM;
             return EaseFunction::add(tag, L);
         }
+#endif
 
         bool add(const std::string& tag, std::function<float(float)> function) {
             this->functionType = EaseType::CUSTOM;

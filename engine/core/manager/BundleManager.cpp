@@ -8,7 +8,9 @@
 #include "component/BundleComponent.h"
 #include "subsystem/NetworkSystem.h"
 #include "Log.h"
+#ifdef DORIAX_LUA
 #include "LuaBinding.h"
+#endif
 
 #include <algorithm>
 #include <exception>
@@ -17,10 +19,15 @@
 using namespace doriax;
 
 std::vector<BundleManager::BundleEntry> BundleManager::entries;
+#ifdef DORIAX_LUA
 std::function<void(Scene*)> BundleManager::scriptStarter = LuaBinding::initializeLuaScripts;
 std::function<void(Scene*, Entity)> BundleManager::scriptStopper = [](Scene* scene, Entity entity) {
     LuaBinding::cleanupLuaScripts(scene, entity);
 };
+#else
+std::function<void(Scene*)> BundleManager::scriptStarter = [](Scene*) {};
+std::function<void(Scene*, Entity)> BundleManager::scriptStopper = [](Scene*, Entity) {};
+#endif
 std::vector<std::pair<Scene*, Entity>> BundleManager::stoppingEntities;
 std::vector<BundleManager::Preload> BundleManager::preloads;
 

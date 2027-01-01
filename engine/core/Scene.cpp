@@ -17,7 +17,9 @@
 #include "subsystem/PhysicsSystem.h"
 #include "manager/BundleManager.h"
 #include "object/EntityHandle.h"
+#ifdef DORIAX_LUA
 #include "script/LuaBinding.h"
+#endif
 #include "util/Color.h"
 #include <cmath>
 
@@ -84,7 +86,9 @@ Scene::~Scene(){
 
 // a script does not run without its entity
 void Scene::endScriptEvents(Entity entity){
+#ifdef DORIAX_LUA
     LuaBinding::cleanupLuaScripts(this, entity);
+#endif
 
     auto endEvents = [this](void* instance){
         if (!instance) return;
