@@ -547,9 +547,9 @@ void Body3D::setIsSensor(bool sensor){
     Body3DComponent& body = getComponent<Body3DComponent>();
     body.sensor = sensor;
 
-    if (!body.body.IsInvalid() && getJoltBody().IsSensor() != sensor){
+    if (!body.body.IsInvalid() && getBodyInterface().IsSensor(body.body) != sensor){
         scene->getSystem<PhysicsSystem>()->wakeRestingOn3D(body.body);
-        getJoltBodyWrite().SetIsSensor(sensor);
+        getBodyInterface().SetIsSensor(body.body, sensor);
     }
 }
 
@@ -571,10 +571,9 @@ void Body3D::applyAllowedDOFs(JPH::EAllowedDOFs allowedDOFs){
     body.allowedDOFs = static_cast<uint8_t>(allowedDOFs);
 
     if (!body.body.IsInvalid()){
-        JPH::Body& jbody = getJoltBodyWrite();
-        JPH::MotionProperties* motionProperties = jbody.GetMotionPropertiesUnchecked();
-        if (motionProperties){
-            motionProperties->SetMassProperties(allowedDOFs, jbody.GetShape()->GetMassProperties());
+        JPH::BodyLockWrite lock(getBodyLockInterface(), body.body);
+        if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()){
+            lock.GetBody().GetMotionPropertiesUnchecked()->SetMassProperties(allowedDOFs, lock.GetBody().GetShape()->GetMassProperties());
         }
     }
 }
@@ -646,8 +645,9 @@ void Body3D::setOverrideMassAndInertia(Vector3 solidBoxSize, float solidBoxDensi
     body.overrideMassProperties = true;
 
     if (!body.body.IsInvalid()){
-        JPH::MotionProperties* motionProperties = getJoltBodyWrite().GetMotionPropertiesUnchecked();
-        if (motionProperties){
+        JPH::BodyLockWrite lock(getBodyLockInterface(), body.body);
+        if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()){
+            JPH::MotionProperties* motionProperties = lock.GetBody().GetMotionPropertiesUnchecked();
             JPH::MassProperties massProperties;
             massProperties.SetMassAndInertiaOfSolidBox(JPH::Vec3(solidBoxSize.x, solidBoxSize.y, solidBoxSize.z), solidBoxDensity);
             motionProperties->SetMassProperties(motionProperties->GetAllowedDOFs(), massProperties);
@@ -685,10 +685,7 @@ void Body3D::setGravityFactor(float gravityFactor){
     body.gravityFactor = gravityFactor;
 
     if (!body.body.IsInvalid()){
-        JPH::MotionProperties* motionProperties = getJoltBodyWrite().GetMotionPropertiesUnchecked();
-        if (motionProperties){
-            motionProperties->SetGravityFactor(gravityFactor);
-        }
+        getBodyInterface().SetGravityFactor(body.body, gravityFactor);
     }
 }
 
@@ -919,9 +916,9 @@ void Body3D::setLinearDamping(float linearDamping){
     body.linearDamping = std::max(linearDamping, 0.0f);
 
     if (!body.body.IsInvalid()){
-        JPH::MotionProperties* motionProperties = getJoltBodyWrite().GetMotionPropertiesUnchecked();
-        if (motionProperties){
-            motionProperties->SetLinearDamping(body.linearDamping);
+        JPH::BodyLockWrite lock(getBodyLockInterface(), body.body);
+        if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()){
+            lock.GetBody().GetMotionPropertiesUnchecked()->SetLinearDamping(body.linearDamping);
         }
     }
 }
@@ -935,9 +932,9 @@ void Body3D::setAngularDamping(float angularDamping){
     body.angularDamping = std::max(angularDamping, 0.0f);
 
     if (!body.body.IsInvalid()){
-        JPH::MotionProperties* motionProperties = getJoltBodyWrite().GetMotionPropertiesUnchecked();
-        if (motionProperties){
-            motionProperties->SetAngularDamping(body.angularDamping);
+        JPH::BodyLockWrite lock(getBodyLockInterface(), body.body);
+        if (lock.Succeeded() && lock.GetBody().GetMotionPropertiesUnchecked()){
+            lock.GetBody().GetMotionPropertiesUnchecked()->SetAngularDamping(body.angularDamping);
         }
     }
 }
