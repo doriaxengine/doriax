@@ -2923,7 +2923,6 @@ bool editor::Exporter::copyLua() try {
     // Cleared before the early returns: with no lua tree, assets keeps the Lua files
     luaCopiedSources.clear();
     luaExportedPaths.clear();
-    if (!project->isLuaEnabled()) return true;
 
     const fs::path luaSrc = getLuaSourceDir();
     if (luaSrc.empty()) {
@@ -2972,6 +2971,10 @@ bool editor::Exporter::copyLua() try {
         // Plugin platform code is built into the app by its own export step
         if (entry.is_directory() && NativePlugins::isPartDir(entry.path())) { it.disable_recursion_pending(); continue; }
         if (entry.is_directory() && isLeftOutByPlugins(entry.path())) { it.disable_recursion_pending(); continue; }
+
+        // Without Lua, only the graphs written as C++ are checked
+        if (!project->isLuaEnabled() && !(Util::isLogicGraphFile(entry.path().string())
+                && ProjectUtils::getLogicLanguage(project, entry.path()) == LogicLanguage::CPP)) continue;
 
         PluginScripts::Type scriptType;
         if (entry.is_regular_file() && PluginScripts::find(entry.path().string(), &scriptType)) {
