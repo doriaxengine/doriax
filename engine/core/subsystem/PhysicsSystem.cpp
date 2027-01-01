@@ -3898,14 +3898,9 @@ bool PhysicsSystem::loadVehicle3D(Entity entity){
     destroyVehicle3D(vehicle);
 
     Body3DComponent* body = scene->findComponent<Body3DComponent>(entity);
-    if (!body || body->type == BodyType::STATIC){
-        logRetry(vehicle.loggedWait, entity, "a 3D Vehicle needs a dynamic 3D Body");
-        return false;
-    }
-    JPH::Body* jbody = getBodyLockInterface3D().TryGetBody(body->body);
-    if (!jbody){
-        return false;
-    }
+    JPH::Body* jbody = body ? getBodyLockInterface3D().TryGetBody(body->body) : nullptr;
+    // one made dynamic is still static while its shapes load
+    const bool movable = jbody && !jbody->IsStatic();
 
     // the ones it had were moved since, their rest is kept
     std::vector<Vehicle3DWheel> wheels;
@@ -3923,6 +3918,8 @@ bool PhysicsSystem::loadVehicle3D(Entity entity){
             auto kept = std::find_if(vehicle.wheels.begin(), vehicle.wheels.end(), same);
             if (kept != vehicle.wheels.end()){
                 wheel = *kept;
+            }else if (!movable){
+                continue;
             }else{
                 const Transform& transform = scene->getComponent<Transform>(wheelEntity);
                 wheel.entity = wheelEntity;
@@ -3934,6 +3931,12 @@ bool PhysicsSystem::loadVehicle3D(Entity entity){
         }
     }
     setVehicle3DWheels(entity, vehicle, wheels);
+    if (!movable){
+        if (!body || body->type == BodyType::STATIC){
+            logRetry(vehicle.loggedWait, entity, "a 3D Vehicle needs a dynamic 3D Body");
+        }
+        return false;
+    }
     if (wheels.empty()){
         logRetry(vehicle.loggedWait, entity, "the 3D Vehicle has no wheels under it");
         return false;
@@ -8533,6 +8536,7 @@ void PhysicsSystem::fixedUpdate(double dt){
 				vehicle.rpm = 0.0f;
 				for (Vehicle3DWheel& wheel : vehicle.wheels){
 					wheel.ground = NULL_ENTITY;
+					wheel.slip = 0.0f;
 				}
 			}
 		}
