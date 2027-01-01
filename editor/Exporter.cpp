@@ -1809,6 +1809,11 @@ bool editor::Exporter::collectDesktopArtifacts() {
         return false;
     }
 
+    // An earlier export with Lua on left its scripts
+    if (!project->isLuaEnabled() && fs::exists(config.destinationDir / exeName, ec)) {
+        fs::remove_all(config.destinationDir / "lua", ec);
+    }
+
     fs::copy_file(exePath, config.destinationDir / exeName, fs::copy_options::overwrite_existing, ec);
     if (ec) {
         setError("Failed to copy executable: " + ec.message());
@@ -2923,6 +2928,8 @@ bool editor::Exporter::copyLua() try {
     // Cleared before the early returns: with no lua tree, assets keeps the Lua files
     luaCopiedSources.clear();
     luaExportedPaths.clear();
+    // A source export can overwrite a previous export with Lua on.
+    if (!project->isLuaEnabled()) fs::remove_all(getExportProjectRoot() / "lua");
 
     const fs::path luaSrc = getLuaSourceDir();
     if (luaSrc.empty()) {
