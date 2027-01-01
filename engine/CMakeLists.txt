@@ -304,6 +304,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             set(IS_ARM ON)
         endif()
 
+        # Android Studio runs the debug variant, which is about 6 times slower without it
+        add_compile_options($<$<CONFIG:Debug>:-O2>)
+
         set(PLATFORM_ROOT ${DORIAX_ROOT}/platform/android)
 
         list(APPEND PLATFORM_SOURCE
