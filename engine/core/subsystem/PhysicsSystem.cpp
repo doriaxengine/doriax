@@ -361,7 +361,8 @@ namespace {
                 wheels++;
             }
         }
-        return wheels != vehicle.wheels.size();
+        // with no wheel left it cannot run
+        return wheels == 0 || wheels != vehicle.wheels.size();
     }
 
     JPH::Vec3 toJoltVector(const Vector3& vector){
@@ -4338,15 +4339,34 @@ void PhysicsSystem::updateVehicle3DWheels(Vehicle3DComponent& vehicle, float alp
     }
 }
 
+// a part in its vehicle's space, with the wheels where they were placed
+static Matrix4 vehicleRestMatrix(Scene* scene, Entity entity, Entity part){
+    const Vehicle3DComponent* vehicle = scene->findComponent<Vehicle3DComponent>(entity);
+    Matrix4 matrix;
+    while (part != entity){
+        const Transform& transform = scene->getComponent<Transform>(part);
+        Vector3 position = transform.position;
+        Quaternion rotation = transform.rotation;
+        for (size_t w = 0; vehicle && w < vehicle->wheels.size(); w++){
+            if (vehicle->wheels[w].entity == part){
+                position = vehicle->wheels[w].restPosition;
+                rotation = vehicle->wheels[w].restRotation;
+            }
+        }
+        matrix = Matrix4::translateMatrix(position) * rotation.getRotationMatrix() * Matrix4::scaleMatrix(transform.scale) * matrix;
+        part = transform.parent;
+    }
+    return matrix;
+}
+
 // a model's nodes are parts of their own
-static void getPartTriangles(Scene* scene, Entity part, const Matrix4& toVehicle, std::vector<Vector3>& corners){
+static void getPartTriangles(Scene* scene, Entity entity, Entity part, std::vector<Vector3>& corners){
     const MeshComponent* mesh = scene->findComponent<MeshComponent>(part);
     if (!mesh || mesh->numSubmeshes == 0){
         return;
     }
-    resolveWorldPose(scene, part);
-    const Matrix4 matrix = toVehicle * scene->getComponent<Transform>(part).modelMatrix;
-    // not in a vehicle scaled to nothing
+    const Matrix4 matrix = vehicleRestMatrix(scene, entity, part);
+    // not one placed nowhere
     if (std::isfinite((matrix * Vector3(1, 1, 1)).length())){
         PhysicsSystem::getMeshTriangles(scene, part, matrix, corners);
     }
@@ -4365,8 +4385,6 @@ std::vector<Vehicle3DAxle> PhysicsSystem::findVehicle3DAxles(Scene* scene, Entit
     if (!scene->findComponent<Transform>(entity)){
         return axles;
     }
-    resolveWorldPose(scene, entity);
-    const Matrix4 toVehicle = scene->getComponent<Transform>(entity).modelMatrix.inverse();
     auto transforms = scene->getComponentArray<Transform>();
     for (size_t i = 0; i < transforms->size(); i++){
         const Entity candidate = transforms->getEntity(i);
@@ -4379,15 +4397,13 @@ std::vector<Vehicle3DAxle> PhysicsSystem::findVehicle3DAxles(Scene* scene, Entit
             continue;
         }
 
-        resolveWorldPose(scene, candidate);
-        const Matrix4 matrix = toVehicle * scene->getComponent<Transform>(candidate).modelMatrix;
         std::vector<Vector3> corners;
-        getPartTriangles(scene, candidate, toVehicle, corners);
+        getPartTriangles(scene, entity, candidate, corners);
         const bool group = corners.empty();
         for (size_t p = i + 1; p < transforms->size(); p++){
             const Entity part = transforms->getEntity(p);
             if (scene->isParentOf(candidate, part)){
-                getPartTriangles(scene, part, toVehicle, corners);
+                getPartTriangles(scene, entity, part, corners);
             }
         }
         if (corners.empty()){
@@ -4404,7 +4420,7 @@ std::vector<Vehicle3DAxle> PhysicsSystem::findVehicle3DAxles(Scene* scene, Entit
         }
         const float radius = 0.5f * std::max(size.y, size.z);
         if (radius > 0.0f){
-            found.push_back({candidate, matrix * Vector3::ZERO, radius, size.x});
+            found.push_back({candidate, vehicleRestMatrix(scene, entity, candidate) * Vector3::ZERO, radius, size.x});
         }
     }
 
@@ -4445,16 +4461,12 @@ Shape3D PhysicsSystem::fitVehicle3DBody(Scene* scene, Entity entity, const std::
         return shape;
     }
 
-    resolveWorldPose(scene, entity);
-    const Matrix4 toVehicle = scene->getComponent<Transform>(entity).modelMatrix.inverse();
-
     AABB bounds;
     std::vector<Entity> wheels;
     for (const Vehicle3DAxle& axle : axles){
         for (Entity wheel : {axle.leftWheel, axle.rightWheel}){
             if (hasVehicleWheel(scene, entity, wheel)){
-                resolveWorldPose(scene, wheel);
-                const Vector3 center = toVehicle * scene->getComponent<Transform>(wheel).modelMatrix * Vector3::ZERO;
+                const Vector3 center = vehicleRestMatrix(scene, entity, wheel) * Vector3::ZERO;
                 bounds.merge(center - Vector3(axle.wheelWidth * 0.5f, 0, 0));
                 bounds.merge(center + Vector3(axle.wheelWidth * 0.5f, 0, 0));
                 wheels.push_back(wheel);
@@ -4472,7 +4484,7 @@ Shape3D PhysicsSystem::fitVehicle3DBody(Scene* scene, Entity entity, const std::
             continue;
         }
         std::vector<Vector3> corners;
-        getPartTriangles(scene, part, toVehicle, corners);
+        getPartTriangles(scene, entity, part, corners);
         for (const Vector3& corner : corners){
             bounds.merge(corner);
         }

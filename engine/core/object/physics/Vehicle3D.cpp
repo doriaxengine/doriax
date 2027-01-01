@@ -59,8 +59,6 @@ JPH::VehicleConstraint* Vehicle3D::getJoltVehicle() const{
 }
 
 bool Vehicle3D::findWheels(){
-    // measured at their rest, not steered
-    scene->getSystem<PhysicsSystem>()->setVehicle3DWheels(entity, getComponent<Vehicle3DComponent>(), {});
     std::vector<Vehicle3DAxle> axles = PhysicsSystem::findVehicle3DAxles(scene, entity);
     if (axles.empty()){
         return false;
