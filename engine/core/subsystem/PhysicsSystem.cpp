@@ -2548,10 +2548,11 @@ bool PhysicsSystem::createGenericJoltBody(Entity entity, Body3DComponent& body, 
     settings.mGravityFactor = body.gravityFactor;
     settings.mFriction = std::max(body.friction, 0.0f);
     settings.mRestitution = body.restitution;
-    settings.mLinearDamping = std::max(body.linearDamping, 0.0f);
-    settings.mAngularDamping = std::max(body.angularDamping, 0.0f);
-    settings.mMaxLinearVelocity = std::max(body.maxLinearVelocity, 0.0f);
-    settings.mMaxAngularVelocity = std::max(body.maxAngularVelocity, 0.0f);
+    // 0 first, so NaN becomes 0
+    settings.mLinearDamping = std::max(0.0f, body.linearDamping);
+    settings.mAngularDamping = std::max(0.0f, body.angularDamping);
+    settings.mMaxLinearVelocity = std::max(0.0f, body.maxLinearVelocity);
+    settings.mMaxAngularVelocity = std::max(0.0f, body.maxAngularVelocity);
     settings.mAllowedDOFs = static_cast<JPH::EAllowedDOFs>(body.allowedDOFs);
     if (body.keptSettings){
         settings.mCollisionGroup = body.keptSettings->mCollisionGroup;

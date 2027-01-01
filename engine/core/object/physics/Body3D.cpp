@@ -913,7 +913,7 @@ float Body3D::getLinearDamping() const{
 
 void Body3D::setLinearDamping(float linearDamping){
     Body3DComponent& body = getComponent<Body3DComponent>();
-    body.linearDamping = std::max(linearDamping, 0.0f);
+    body.linearDamping = std::max(0.0f, linearDamping);
 
     if (!body.body.IsInvalid()){
         JPH::BodyLockWrite lock(getBodyLockInterface(), body.body);
@@ -929,7 +929,7 @@ float Body3D::getAngularDamping() const{
 
 void Body3D::setAngularDamping(float angularDamping){
     Body3DComponent& body = getComponent<Body3DComponent>();
-    body.angularDamping = std::max(angularDamping, 0.0f);
+    body.angularDamping = std::max(0.0f, angularDamping);
 
     if (!body.body.IsInvalid()){
         JPH::BodyLockWrite lock(getBodyLockInterface(), body.body);
@@ -945,7 +945,7 @@ float Body3D::getMaxLinearVelocity() const{
 
 void Body3D::setMaxLinearVelocity(float maxLinearVelocity){
     Body3DComponent& body = getComponent<Body3DComponent>();
-    body.maxLinearVelocity = std::max(maxLinearVelocity, 0.0f);
+    body.maxLinearVelocity = std::max(0.0f, maxLinearVelocity);
 
     if (!body.body.IsInvalid()){
         getBodyInterface().SetMaxLinearVelocity(body.body, body.maxLinearVelocity);
@@ -958,7 +958,7 @@ float Body3D::getMaxAngularVelocity() const{
 
 void Body3D::setMaxAngularVelocity(float maxAngularVelocity){
     Body3DComponent& body = getComponent<Body3DComponent>();
-    body.maxAngularVelocity = std::max(maxAngularVelocity, 0.0f);
+    body.maxAngularVelocity = std::max(0.0f, maxAngularVelocity);
 
     if (!body.body.IsInvalid()){
         getBodyInterface().SetMaxAngularVelocity(body.body, body.maxAngularVelocity);
