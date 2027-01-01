@@ -124,6 +124,10 @@ namespace doriax{
         float gravityFactor = 1.0f;
         float friction = 0.2f;
         float restitution = 0.0f;
+        float linearDamping = 0.05f;
+        float angularDamping = 0.05f;
+        float maxLinearVelocity = 500.0f; // m/s
+        float maxAngularVelocity = 47.12389f; // rad/s, 7.5 turns a second
         // in Water: 1 is neutral, more floats, less sinks, 0 ignores the water
         float buoyancy = 0.0f;
         float waterDrag = 0.5f;

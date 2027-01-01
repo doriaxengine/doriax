@@ -910,95 +910,61 @@ void Body3D::setAngularVelocityClamped(Vector3 angularVelocity){
     }
 }
 
-float Body3D::getMaxAngularVelocity() const {
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-
-    return getBodyInterface().GetMaxAngularVelocity(body.body);
+float Body3D::getLinearDamping() const{
+    return getComponent<Body3DComponent>().linearDamping;
 }
 
-void Body3D::setMaxAngularVelocity(float velocity) {
+void Body3D::setLinearDamping(float linearDamping){
     Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-
-    getBodyInterface().SetMaxAngularVelocity(body.body, velocity);
-}
-
-float Body3D::getMaxLinearVelocity() const {
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-
-    return getBodyInterface().GetMaxLinearVelocity(body.body);
-}
-
-void Body3D::setMaxLinearVelocity(float velocity) {
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-
-    getBodyInterface().SetMaxLinearVelocity(body.body, velocity);
-}
-
-float Body3D::getLinearDamping() const {
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
+    body.linearDamping = std::max(linearDamping, 0.0f);
 
     if (!body.body.IsInvalid()){
-        const JPH::Body& jbody = getJoltBody();
-        const JPH::MotionProperties* motionProperties = jbody.GetMotionPropertiesUnchecked();
+        JPH::MotionProperties* motionProperties = getJoltBodyWrite().GetMotionPropertiesUnchecked();
         if (motionProperties){
-            return motionProperties->GetLinearDamping();
-        }
-    }
-    
-    return 0.0f;
-}
-
-void Body3D::setLinearDamping(float damping) {
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-
-    if (!body.body.IsInvalid()){
-        JPH::Body& jbody = getJoltBodyWrite();
-        JPH::MotionProperties* motionProperties = jbody.GetMotionPropertiesUnchecked();
-        if (motionProperties){
-            motionProperties->SetLinearDamping(damping);
+            motionProperties->SetLinearDamping(body.linearDamping);
         }
     }
 }
 
-float Body3D::getAngularDamping() const {
-    Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
-
-    if (!body.body.IsInvalid()){
-        const JPH::Body& jbody = getJoltBody();
-        const JPH::MotionProperties* motionProperties = jbody.GetMotionPropertiesUnchecked();
-        if (motionProperties){
-            return motionProperties->GetAngularDamping();
-        }
-    }
-
-    return 0.0f;
+float Body3D::getAngularDamping() const{
+    return getComponent<Body3DComponent>().angularDamping;
 }
 
-void Body3D::setAngularDamping(float damping) {
+void Body3D::setAngularDamping(float angularDamping){
     Body3DComponent& body = getComponent<Body3DComponent>();
-
-    checkBody(body);
+    body.angularDamping = std::max(angularDamping, 0.0f);
 
     if (!body.body.IsInvalid()){
-        JPH::Body& jbody = getJoltBodyWrite();
-        JPH::MotionProperties* motionProperties = jbody.GetMotionPropertiesUnchecked();
+        JPH::MotionProperties* motionProperties = getJoltBodyWrite().GetMotionPropertiesUnchecked();
         if (motionProperties){
-            motionProperties->SetAngularDamping(damping);
+            motionProperties->SetAngularDamping(body.angularDamping);
         }
+    }
+}
+
+float Body3D::getMaxLinearVelocity() const{
+    return getComponent<Body3DComponent>().maxLinearVelocity;
+}
+
+void Body3D::setMaxLinearVelocity(float maxLinearVelocity){
+    Body3DComponent& body = getComponent<Body3DComponent>();
+    body.maxLinearVelocity = std::max(maxLinearVelocity, 0.0f);
+
+    if (!body.body.IsInvalid()){
+        getBodyInterface().SetMaxLinearVelocity(body.body, body.maxLinearVelocity);
+    }
+}
+
+float Body3D::getMaxAngularVelocity() const{
+    return getComponent<Body3DComponent>().maxAngularVelocity;
+}
+
+void Body3D::setMaxAngularVelocity(float maxAngularVelocity){
+    Body3DComponent& body = getComponent<Body3DComponent>();
+    body.maxAngularVelocity = std::max(maxAngularVelocity, 0.0f);
+
+    if (!body.body.IsInvalid()){
+        getBodyInterface().SetMaxAngularVelocity(body.body, body.maxAngularVelocity);
     }
 }
 
