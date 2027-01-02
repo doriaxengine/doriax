@@ -2698,7 +2698,8 @@ editor::Properties::EntityPickerResult editor::Properties::drawEntityPickerPopup
 
 bool editor::Properties::propertyHeader(std::string label, float secondColSize, bool defChanged, bool child){
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(2, ImGui::GetStyle().ItemSpacing.y));
-    ImGui::TableNextRow();
+    // a row with only text is as tall as the others
+    ImGui::TableNextRow(ImGuiTableRowFlags_None, ImGui::GetFrameHeight() + ImGui::GetStyle().CellPadding.y * 2);
     if (child){
         ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, ImGui::ColorConvertFloat4ToU32(ImGui::GetStyle().Colors[ImGuiCol_PopupBg]));
     }
