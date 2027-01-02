@@ -42,6 +42,8 @@ namespace doriax {
         std::vector<uint32_t> targets;
         size_t called = 0;
         double roundStart = 0;
+        // changes when a search stops, which a callback may do
+        unsigned int generation = 0;
 
         std::string version;
 

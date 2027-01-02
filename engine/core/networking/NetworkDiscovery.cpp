@@ -260,6 +260,7 @@ bool NetworkDiscovery::startSearch(uint16_t port){
 void NetworkDiscovery::stopSearch(){
     closeSocket((SocketHandle)searchSocket);
     searchSocket = -1;
+    generation++;
     found.clear();
     targets.clear();
 }
@@ -370,13 +371,13 @@ void NetworkDiscovery::update(){
         }
     }
 
-    // a callback may stop the search
-    for (size_t i = 0; i < lost.size() && searchSocket != -1; i++){
+    const unsigned int current = generation;
+    for (size_t i = 0; i < lost.size() && generation == current; i++){
         if (onHostLost){
             onHostLost(lost[i]);
         }
     }
-    for (size_t i = 0; i < appeared.size() && searchSocket != -1; i++){
+    for (size_t i = 0; i < appeared.size() && generation == current; i++){
         if (onHostFound){
             onHostFound(appeared[i]);
         }
