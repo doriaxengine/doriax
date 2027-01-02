@@ -1486,6 +1486,11 @@ void Engine::runFrame(bool draw){
                 for (int i = 0; i < scenes.size(); i++) {
                     scenes[i]->fixedUpdate(updateTime);
                 }
+                // the next step starts as one in a frame of its own
+                for (int i = 0; fixedStepsLeft > 1 && i < scenes.size(); i++) {
+                    scenes[i]->getSystem<PhysicsSystem>()->settlePlacedBodies(1.0);
+                    scenes[i]->getSystem<PhysicsSystem>()->resolveMovedTransforms(true);
+                }
                 updateTimeCount -= updateTime;
                 fixedLoops++;
             }
@@ -1501,6 +1506,7 @@ void Engine::runFrame(bool draw){
             double alpha = getInterpolationAlpha();
             for (int i = 0; i < scenes.size(); i++) {
                 scenes[i]->getSystem<PhysicsSystem>()->interpolate(alpha);
+                scenes[i]->getSystem<PhysicsSystem>()->settlePlacedBodies(alpha);
             }
         }
 

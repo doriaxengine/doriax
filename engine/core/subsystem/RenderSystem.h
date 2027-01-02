@@ -1452,8 +1452,6 @@ namespace doriax{
 		void updateTransforms(const std::vector<Entity>& entities);
 		// world pose of an entity whose parents may have moved
 		void updateTransformChain(Entity entity);
-		// its parents only, what is pending in its own transform stays so
-		void updateParentTransforms(Entity entity);
 		// gives every IK chain its pose back, before the animation
 		void restoreIK();
 		// forgets what the IKs wrote, the editor calls it on Stop

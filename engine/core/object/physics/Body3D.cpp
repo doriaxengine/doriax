@@ -5,7 +5,6 @@
 
 #include "object/Object.h"
 #include "subsystem/PhysicsSystem.h"
-#include "subsystem/RenderSystem.h"
 #include "component/Body3DComponent.h"
 #include "util/JoltPhysicsAux.h"
 #include "Jolt/Geometry/ConvexHullBuilder.h"
@@ -817,7 +816,7 @@ void Body3D::setPosition(Vector3 position){
     body.previousPosition = getPosition();
 
     // its parents may have moved too
-    scene->getSystem<RenderSystem>()->updateParentTransforms(entity);
+    scene->getSystem<PhysicsSystem>()->resolvePlacedParents(entity, true, false);
     scene->getSystem<PhysicsSystem>()->updateTransformFromBody3D(entity, body, Engine::getInterpolationAlpha(), true, false);
 }
 
@@ -840,7 +839,7 @@ void Body3D::setRotation(Quaternion rotation){
     getBodyInterface().SetRotation(body.body, physicsSystem->toValidatedJoltRotation(rotation, entity, -1), JPH::EActivation::Activate);
     body.previousRotation = getRotation();
 
-    scene->getSystem<RenderSystem>()->updateParentTransforms(entity);
+    physicsSystem->resolvePlacedParents(entity, false, true);
     physicsSystem->updateTransformFromBody3D(entity, body, Engine::getInterpolationAlpha(), false, true);
 }
 

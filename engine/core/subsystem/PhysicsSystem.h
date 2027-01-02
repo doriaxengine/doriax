@@ -39,6 +39,7 @@
 #endif
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -61,6 +62,15 @@ namespace doriax{
 		Vector3 gravity3D;
 
 		bool interpolation = true;
+
+		// parts of the bodies put in this fixed step
+		struct PlacedParts{
+			bool position = false;
+			bool rotation = false;
+		};
+		std::map<Entity, PlacedParts> placedBodies;
+
+		void settlePlacedBody(Entity entity, float alpha);
 
 		void logRetry(bool& logged, Entity entity, const std::string& message);
 
@@ -450,10 +460,14 @@ namespace doriax{
 		void destroy() override;
 		void update(double dt) override;
 		void fixedUpdate(double dt) override;
-		// Called once per frame before the fixed steps
-		void resolveMovedTransforms();
+		// Called once per frame before the fixed steps, and between them for what has a parent
+		void resolveMovedTransforms(bool onlyChildren = false);
 		// Called once per frame after the fixed steps
 		void interpolate(double alpha);
+		// Parents of a body being put may have moved, in a fixed step they wait for its end
+		void resolvePlacedParents(Entity entity, bool position, bool rotation);
+		// Called after each fixed step, bodies put in it stay there under moved parents
+		void settlePlacedBodies(double alpha);
 
 		void onComponentAdded(Entity entity, ComponentId componentId) override;
 		void onComponentRemoved(Entity entity, ComponentId componentId) override;

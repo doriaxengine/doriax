@@ -51,6 +51,16 @@ namespace {
         scene->getSystem<RenderSystem>()->updateTransformChain(entity);
     }
 
+    // in a fixed step its parents move when it ends, as those of a body
+    void resolveCharacterPose(Scene* scene, Entity entity){
+        Transform* transform = scene->findComponent<Transform>(entity);
+        if (!Engine::isInFixedUpdate()){
+            resolveWorldPose(scene, entity);
+        }else if (transform && transform->needUpdate){
+            scene->getSystem<RenderSystem>()->updateTransform(*transform, entity);
+        }
+    }
+
     // in slow motion more steps share the same turn
     float airControlInStep(float airControl, float timeScale){
         return 1.0f - std::pow(1.0f - std::clamp(airControl, 0.0f, 1.0f), timeScale);
@@ -2954,12 +2964,12 @@ void PhysicsSystem::findCharacter2DGround(Entity entity, Character2DComponent& c
 }
 
 void PhysicsSystem::setCharacter2DPosition(Entity entity, Character2DComponent& character, Vector2 position){
-    Transform* transform = scene->findComponent<Transform>(entity);
-    resolveWorldPose(scene, entity);
+    resolvePlacedParents(entity, true, false);
 
     // the next step takes it from the transform
     if (steppingWorld2D || !character.loaded){
-        if (transform){
+        if (Transform* transform = scene->findComponent<Transform>(entity)){
+            resolveCharacterPose(scene, entity);
             Vector3 world(position.x, position.y, transform->worldPosition.z);
             setTransformWorldPose(scene, *transform, &world, NULL);
         }
@@ -3030,7 +3040,7 @@ void PhysicsSystem::updateCharacter2D(Entity entity, Character2DComponent& chara
         return;
     }
 
-    resolveWorldPose(scene, entity);
+    resolveCharacterPose(scene, entity);
     b2Capsule capsule;
     if (!getCharacter2DCapsule(entity, character, capsule)){
         character.stepped = false;
@@ -3649,7 +3659,7 @@ void PhysicsSystem::destroyCharacter3D(Character3DComponent& character){
 }
 
 void PhysicsSystem::setCharacter3DPosition(Entity entity, Character3DComponent& character, Vector3 position){
-    scene->getSystem<RenderSystem>()->updateParentTransforms(entity);
+    resolvePlacedParents(entity, true, false);
 
     // the next step takes it from the transform
     if (steppingWorld3D || insideCallback3D || !character.character){
@@ -3762,7 +3772,7 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
         applyCharacter3DFilter(*character, false);
     }
 
-    resolveWorldPose(scene, entity);
+    resolveCharacterPose(scene, entity);
     Transform* transform = scene->findComponent<Transform>(entity);
     const Vector3 placed = transform ? transform->worldPosition : Vector3::ZERO;
     const bool moved = transform && placed != character->syncedPosition;
@@ -8700,7 +8710,7 @@ void PhysicsSystem::fixedUpdate(double dt){
 }
 
 // input events and the editor move entities between frames, physics would write over them
-void PhysicsSystem::resolveMovedTransforms(){
+void PhysicsSystem::resolveMovedTransforms(bool onlyChildren){
     if (paused){
         return;
     }
@@ -8708,7 +8718,11 @@ void PhysicsSystem::resolveMovedTransforms(){
     RenderSystem* render = scene->getSystem<RenderSystem>().get();
     auto resolve = [&](auto components){
         for (size_t i = 0; i < components->size(); i++){
-            render->updateTransformChain(components->getEntity(i));
+            Entity entity = components->getEntity(i);
+            Transform* transform = scene->findComponent<Transform>(entity);
+            if (transform && (!onlyChildren || transform->parent != NULL_ENTITY)){
+                render->updateTransformChain(entity);
+            }
         }
     };
 
@@ -8720,6 +8734,65 @@ void PhysicsSystem::resolveMovedTransforms(){
 #ifdef DORIAX_PHYSICS_3D
     resolve(scene->getComponentArray<Body3DComponent>());
     resolve(scene->getComponentArray<Character3DComponent>());
+#endif
+}
+
+void PhysicsSystem::resolvePlacedParents(Entity entity, bool position, bool rotation){
+    Transform* transform = scene->findComponent<Transform>(entity);
+    if (!transform || transform->parent == NULL_ENTITY){
+        return;
+    }
+
+    if (Engine::isInFixedUpdate()){
+        PlacedParts& parts = placedBodies[entity];
+        parts.position |= position;
+        parts.rotation |= rotation;
+    }else{
+        resolveWorldPose(scene, transform->parent);
+    }
+}
+
+void PhysicsSystem::settlePlacedBodies(double alpha){
+    for (const auto& placed : placedBodies){
+        settlePlacedBody(placed.first, (float)alpha);
+    }
+    placedBodies.clear();
+}
+
+void PhysicsSystem::settlePlacedBody(Entity entity, float alpha){
+    Transform* transform = scene->findComponent<Transform>(entity);
+    if (!transform || transform->parent == NULL_ENTITY){
+        return;
+    }
+
+    // a parent may have been put too
+    settlePlacedBody(transform->parent, alpha);
+    auto it = placedBodies.find(entity);
+    if (it == placedBodies.end()){
+        return;
+    }
+    const PlacedParts parts = it->second;
+    it->second = PlacedParts();
+    resolveWorldPose(scene, transform->parent);
+
+#ifdef DORIAX_PHYSICS_2D
+    if (Body2DComponent* body = scene->findComponent<Body2DComponent>(entity)){
+        updateTransformFromBody2D(entity, *body, alpha, parts.position, parts.rotation);
+    }
+    Character2DComponent* character2d = scene->findComponent<Character2DComponent>(entity);
+    if (character2d && transform->worldPosition == character2d->syncedPosition){
+        updateTransformFromCharacter2D(entity, *character2d, alpha);
+    }
+#endif
+
+#ifdef DORIAX_PHYSICS_3D
+    if (Body3DComponent* body = scene->findComponent<Body3DComponent>(entity)){
+        updateTransformFromBody3D(entity, *body, alpha, parts.position, parts.rotation);
+    }
+    Character3DComponent* character3d = scene->findComponent<Character3DComponent>(entity);
+    if (character3d && transform->worldPosition == character3d->syncedPosition){
+        updateTransformFromCharacter3D(entity, *character3d, alpha);
+    }
 #endif
 }
 
