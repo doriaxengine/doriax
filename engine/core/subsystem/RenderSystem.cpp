@@ -11961,6 +11961,12 @@ void RenderSystem::updateTransformChain(Entity entity){
     }
 }
 
+void RenderSystem::updateParentTransforms(Entity entity){
+    if (Transform* transform = scene->findComponent<Transform>(entity)){
+        updateTransformChain(transform->parent);
+    }
+}
+
 void RenderSystem::updateBones2D(){
     auto bones = scene->getComponentArray<Bone2DComponent>();
     for (int i = 0; i < bones->size(); i++){

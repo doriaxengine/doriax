@@ -817,7 +817,7 @@ void Body3D::setPosition(Vector3 position){
     body.previousPosition = getPosition();
 
     // its parents may have moved too
-    scene->getSystem<RenderSystem>()->updateTransformChain(entity);
+    scene->getSystem<RenderSystem>()->updateParentTransforms(entity);
     scene->getSystem<PhysicsSystem>()->updateTransformFromBody3D(entity, body, Engine::getInterpolationAlpha(), true, false);
 }
 
@@ -840,7 +840,7 @@ void Body3D::setRotation(Quaternion rotation){
     getBodyInterface().SetRotation(body.body, physicsSystem->toValidatedJoltRotation(rotation, entity, -1), JPH::EActivation::Activate);
     body.previousRotation = getRotation();
 
-    scene->getSystem<RenderSystem>()->updateTransformChain(entity);
+    scene->getSystem<RenderSystem>()->updateParentTransforms(entity);
     physicsSystem->updateTransformFromBody3D(entity, body, Engine::getInterpolationAlpha(), false, true);
 }
 
