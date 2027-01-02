@@ -18,6 +18,8 @@ set(DORIAX_WEB_PORTAL none CACHE STRING "Game portal SDK of web builds")
 set_property(CACHE DORIAX_WEB_PORTAL PROPERTY STRINGS ${DORIAX_WEB_PORTALS})
 set(DORIAX_WEB_PORTAL_GAME_ID "" CACHE STRING "Game ID for web portals that need one, like GameDistribution")
 set(DORIAX_WEB_MAX_PIXEL_RATIO 2 CACHE STRING "Most framebuffer pixels per CSS pixel of web builds")
+option(DORIAX_WEB_PROFILING_FUNCS "Keep function names in release WebAssembly builds" ON)
+option(DORIAX_WEB_OPTIMIZE_SIZE "Optimize release WebAssembly builds for size (-Oz, LTO, gc-sections)" OFF)
 
 # =============================================================
 # STANDALONE PROJECT SETUP
@@ -270,10 +272,23 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             endif()
         endif()
 
-        # DWARF limits the wasm optimizer, so release builds keep only the function names
-        set(EM_DEBUG_INFO "--profiling-funcs")
+        set(_doriax_web_is_debug OFF)
         if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+            set(_doriax_web_is_debug ON)
+        endif()
+
+        # DWARF limits the wasm optimizer, so release builds keep only the function names by default
+        set(EM_DEBUG_INFO "")
+        if(_doriax_web_is_debug)
             set(EM_DEBUG_INFO "-g")
+        elseif(DORIAX_WEB_PROFILING_FUNCS)
+            set(EM_DEBUG_INFO "--profiling-funcs")
+        endif()
+
+        set(EM_EXPORTED_FUNCTIONS "'_getScreenWidth','_getScreenHeight','_changeCanvasSize','_main'")
+        if(DORIAX_WEB_OPTIMIZE_SIZE AND NOT _doriax_web_is_debug)
+            # Under -flto, Emscripten strips _malloc/_free unless exported, which breaks EM_ASM/ccall
+            set(EM_EXPORTED_FUNCTIONS "${EM_EXPORTED_FUNCTIONS},'_malloc','_free'")
         endif()
 
         list(APPEND PLATFORM_PROPERTIES
@@ -281,7 +296,7 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
                 "${EM_DEBUG_INFO} \
                 -s INITIAL_MEMORY=256MB \
                 -s STACK_SIZE=4MB \
-                -s EXPORTED_FUNCTIONS=\"['_getScreenWidth','_getScreenHeight','_changeCanvasSize','_main']\" \
+                -s EXPORTED_FUNCTIONS=\"[${EM_EXPORTED_FUNCTIONS}]\" \
                 -s EXPORTED_RUNTIME_METHODS=\"['ccall', 'cwrap']\" \
                 ${EM_PRELOAD_FILES} \
                 ${EM_ADDITIONAL_LINK_FLAGS} \
@@ -1375,6 +1390,24 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         Threads::Threads
         ${PLATFORM_LIBS}
     )
+
+    if(EMSCRIPTEN AND DORIAX_WEB_OPTIMIZE_SIZE AND NOT _doriax_web_is_debug)
+        foreach(_doriax_size_target IN ITEMS
+            ${APP_NAME} doriax
+            sokol lua stb soloud tinyobjloader tinygltf tinyxml2
+            harfbuzz sheenbidi meshoptimizer box2d joltphysics
+        )
+            if(TARGET ${_doriax_size_target})
+                get_target_property(_doriax_target_type ${_doriax_size_target} TYPE)
+                if(NOT _doriax_target_type STREQUAL "INTERFACE_LIBRARY")
+                    target_compile_options(${_doriax_size_target} PRIVATE
+                        -Oz -flto -ffunction-sections -fdata-sections
+                    )
+                endif()
+            endif()
+        endforeach()
+        target_link_options(${APP_NAME} PRIVATE -Oz -flto -Wl,--gc-sections)
+    endif()
 
     # Optional user build file; the editor writes the same hook, with the same
     # variable names, into the project CMakeLists.txt it generates.
