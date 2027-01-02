@@ -294,7 +294,7 @@ void NetworkDiscovery::answerCalls(){
 }
 
 void NetworkDiscovery::sendCalls(double time){
-    if (targets.empty() || time - roundStart >= roundTime){
+    if (targets.empty() || (called == targets.size() && time - roundStart >= roundTime)){
         targets = getTargets();
         called = 0;
         roundStart = time;
