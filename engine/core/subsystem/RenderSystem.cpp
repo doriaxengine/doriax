@@ -1759,7 +1759,7 @@ void RenderSystem::ensureFroxelHistory(){
         Log::warn("RGBA storage images unavailable, using single-frame volumetric fog");
         return;
     }
-    const auto result = ShaderPool::getComputeData(ShaderType::FROXEL, 1);
+    const auto result = requestCompute(ShaderType::FROXEL, 1);
     if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted) return;
     const FroxelGrid grid = getFroxelGrid(froxelQuality);
     if (result.state == ResourceLoadState::Finished && history.program.create(result.data) &&
@@ -1788,7 +1788,7 @@ void RenderSystem::updateFroxels(bool enabled, FogQuality quality){
     if ((!enabled || resized) && (froxelReady || froxelFailed)) destroyFroxels();
     froxelQuality = quality;
     if (enabled && !froxelReady && !froxelFailed && TextureRender::supportsStorageImage(ColorFormat::RGBA16F)){
-        const auto result = ShaderPool::getComputeData(ShaderType::FROXEL);
+        const auto result = requestCompute(ShaderType::FROXEL);
         if (result.state == ResourceLoadState::Finished){
             const FroxelGrid grid = getFroxelGrid(quality);
             froxelReady = froxelProgram.create(result.data) &&
@@ -2685,7 +2685,7 @@ void RenderSystem::loadProbeFilter(){
         return;
 
     // the probe filter shader may still be building (async in the editor)
-    probeFilterShader = ShaderPool::get(ShaderType::PROBE_FILTER, 0);
+    probeFilterShader = requestShader(ShaderType::PROBE_FILTER, 0);
     if (!probeFilterShader || !probeFilterShader->isCreated())
         return;
 
@@ -3312,7 +3312,7 @@ bool RenderSystem::loadOccluder2DPass(unsigned int vertexCapacity){
 
     render.beginLoad(PrimitiveType::LINES);
 
-    shadow2DShader = ShaderPool::get(ShaderType::SHADOW2D, 0);
+    shadow2DShader = requestShader(ShaderType::SHADOW2D, 0);
     if (!shadow2DShader->isCreated())
         return false;
     render.setShader(shadow2DShader.get());
@@ -4037,6 +4037,31 @@ bool RenderSystem::isDisableFixedResolution() const{
     return disableFixedResolution;
 }
 
+std::shared_ptr<ShaderRender> RenderSystem::requestShader(ShaderType type, uint64_t properties, uint16_t customId, Entity entity){
+#ifdef DORIAX_EDITOR
+    // not for what the editor draws in the scene, like its icons
+    if (entity == NULL_ENTITY || EntityManager::isUserEntity(entity)){
+        requestedShaders.insert(ShaderPool::getShaderKey(type, properties, customId));
+    }
+#endif
+    return ShaderPool::get(type, properties, customId);
+}
+
+ShaderBuildResult RenderSystem::requestCompute(ShaderType type, uint32_t properties){
+#ifdef DORIAX_EDITOR
+    requestedShaders.insert(ShaderPool::getShaderKey(type, properties));
+#endif
+    return ShaderPool::getComputeData(type, properties);
+}
+
+const std::set<ShaderKey>& RenderSystem::getRequestedShaders() const{
+    return requestedShaders;
+}
+
+void RenderSystem::clearRequestedShaders(){
+    requestedShaders.clear();
+}
+
 void RenderSystem::setAnimationPaused(bool animationPaused){
     this->animationPaused = animationPaused;
 }
@@ -4492,14 +4517,14 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         const bool depthFailed = sameFile && mesh.submeshes[i].depthShader && mesh.submeshes[i].customDepthShaderId == 0;
         mesh.submeshes[i].shaderFileId = shaderFileId;
         mesh.submeshes[i].customShaderId = shaderFileId;
-        mesh.submeshes[i].shader = ShaderPool::get(mesh.submeshes[i].colorShaderType, mesh.submeshes[i].shaderProperties, mesh.submeshes[i].customShaderId);
+        mesh.submeshes[i].shader = requestShader(mesh.submeshes[i].colorShaderType, mesh.submeshes[i].shaderProperties, mesh.submeshes[i].customShaderId, entity);
         // the depth shader feeds shadow maps (casters) and the depth pre-pass
         // (SSR uses its own G-buffer shader, built below)
         const bool needPrepass = scene->isDepthPrepassEnabled();
         if (sh.depthPass){
             mesh.submeshes[i].depthShaderProperties = sh.depthProperties;
             mesh.submeshes[i].customDepthShaderId = shaderFileId;
-            mesh.submeshes[i].depthShader = ShaderPool::get(ShaderType::DEPTH, mesh.submeshes[i].depthShaderProperties, mesh.submeshes[i].customDepthShaderId);
+            mesh.submeshes[i].depthShader = requestShader(ShaderType::DEPTH, mesh.submeshes[i].depthShaderProperties, mesh.submeshes[i].customDepthShaderId, entity);
             if (!mesh.submeshes[i].depthShader->isCreated()){
                 // same fallback as the main shader below
                 if (mesh.submeshes[i].customDepthShaderId != 0 &&
@@ -4508,7 +4533,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
                         Log::error("Shader '%s' failed to compile in the depth pass; rendering '%s' with the built-in shader",
                                    ShaderPool::getCustomShaderName(mesh.submeshes[i].customDepthShaderId).c_str(), scene->getEntityName(entity).c_str());
                     mesh.submeshes[i].customDepthShaderId = 0;
-                    mesh.submeshes[i].depthShader = ShaderPool::get(ShaderType::DEPTH, mesh.submeshes[i].depthShaderProperties, 0);
+                    mesh.submeshes[i].depthShader = requestShader(ShaderType::DEPTH, mesh.submeshes[i].depthShaderProperties, 0, entity);
                 }
                 if (!mesh.submeshes[i].depthShader->isCreated())
                     return false;
@@ -4530,13 +4555,13 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
         if (sh.gbuffer){
             mesh.submeshes[i].gbufferShaderProperties = sh.gbufferProperties;
             mesh.submeshes[i].customGBufferShaderId = shaderFileId;
-            mesh.submeshes[i].gbufferShader = ShaderPool::get(ShaderType::GBUFFER, mesh.submeshes[i].gbufferShaderProperties, mesh.submeshes[i].customGBufferShaderId);
+            mesh.submeshes[i].gbufferShader = requestShader(ShaderType::GBUFFER, mesh.submeshes[i].gbufferShaderProperties, mesh.submeshes[i].customGBufferShaderId, entity);
             if (!mesh.submeshes[i].gbufferShader->isCreated()){
                 // the color pass reports the failure
                 if (mesh.submeshes[i].customGBufferShaderId != 0 &&
                     ShaderPool::isShaderBuildFailed(ShaderType::GBUFFER, mesh.submeshes[i].gbufferShaderProperties, mesh.submeshes[i].customGBufferShaderId)){
                     mesh.submeshes[i].customGBufferShaderId = 0;
-                    mesh.submeshes[i].gbufferShader = ShaderPool::get(ShaderType::GBUFFER, mesh.submeshes[i].gbufferShaderProperties, 0);
+                    mesh.submeshes[i].gbufferShader = requestShader(ShaderType::GBUFFER, mesh.submeshes[i].gbufferShaderProperties, 0, entity);
                 }
                 if (!mesh.submeshes[i].gbufferShader->isCreated())
                     return false;
@@ -4553,7 +4578,7 @@ bool RenderSystem::loadMesh(Entity entity, MeshComponent& mesh, uint16_t pipelin
                     Log::error("Custom shader '%s' failed to compile; rendering '%s' with the built-in shader",
                                ShaderPool::getCustomShaderName(mesh.submeshes[i].customShaderId).c_str(), scene->getEntityName(entity).c_str());
                 mesh.submeshes[i].customShaderId = 0;
-                mesh.submeshes[i].shader = ShaderPool::get(mesh.submeshes[i].colorShaderType, mesh.submeshes[i].shaderProperties, 0);
+                mesh.submeshes[i].shader = requestShader(mesh.submeshes[i].colorShaderType, mesh.submeshes[i].shaderProperties, 0, entity);
             }
             if (!mesh.submeshes[i].shader->isCreated())
                 return false;
@@ -5406,7 +5431,7 @@ void RenderSystem::cullOccludedInstances(CameraComponent& camera, TextureRender*
 
     auto load = [&](ComputeRender& program, bool& ready, ShaderType type){
         if (ready) return true;
-        auto result = ShaderPool::getComputeData(type);
+        auto result = requestCompute(type);
         if (result.state == ResourceLoadState::Finished) ready = program.create(result.data);
         hiZFailed = !ready && result.state != ResourceLoadState::Loading && result.state != ResourceLoadState::NotStarted;
         return ready;
@@ -5492,7 +5517,7 @@ bool RenderSystem::cullInstancesGPU(Entity entity, InstancedMeshComponent& insta
         return false;
 
     if (!meshCullReady){
-        auto result = ShaderPool::getComputeData(ShaderType::MESH_PARTICLES, 1);
+        auto result = requestCompute(ShaderType::MESH_PARTICLES, 1);
         if (result.state == ResourceLoadState::Finished)
             meshCullReady = meshCullProgram.create(result.data);
         if (!meshCullReady){
@@ -5590,7 +5615,7 @@ bool RenderSystem::submitMeshParticles(Entity entity, InstancedMeshComponent& in
         if (!ComputeRender::isSupported()){
             meshParticleFailed = true;
         }else{
-            auto result = ShaderPool::getComputeData(ShaderType::MESH_PARTICLES);
+            auto result = requestCompute(ShaderType::MESH_PARTICLES);
             if (result.state == ResourceLoadState::Finished)
                 meshParticleReady = meshParticleProgram.create(result.data);
             meshParticleFailed = !meshParticleReady && result.state != ResourceLoadState::Loading &&
@@ -6176,7 +6201,7 @@ void RenderSystem::updateSkinBuffers(){
 
         if (!skinningReady && !requested){
             requested = true;
-            auto result = ShaderPool::getComputeData(ShaderType::SKINNING_COMPUTE);
+            auto result = requestCompute(ShaderType::SKINNING_COMPUTE);
             if (result.state == ResourceLoadState::Finished)
                 skinningReady = skinningProgram.create(result.data);
             skinningFailed = !skinningReady && result.state != ResourceLoadState::Loading &&
@@ -7106,8 +7131,8 @@ void RenderSystem::loadGTAO(){
         return;
 
     // the GTAO fullscreen shaders may still be building (async in the editor)
-    gtaoShader = ShaderPool::get(ShaderType::GTAO, 0);
-    gtaoBlurShader = ShaderPool::get(ShaderType::GTAO_BLUR, 0);
+    gtaoShader = requestShader(ShaderType::GTAO, 0);
+    gtaoBlurShader = requestShader(ShaderType::GTAO_BLUR, 0);
     if (!gtaoShader || !gtaoShader->isCreated() || !gtaoBlurShader || !gtaoBlurShader->isCreated())
         return;
 
@@ -7225,7 +7250,7 @@ bool RenderSystem::computeGTAOBlur(TextureRender* depthTexture){
             gtaoComputeFailed = true;
             return false;
         }
-        const auto result = ShaderPool::getComputeData(ShaderType::GTAO_BLUR_COMPUTE);
+        const auto result = requestCompute(ShaderType::GTAO_BLUR_COMPUTE);
         if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted)
             return false;
         if (result.state != ResourceLoadState::Finished || !gtaoBlurCompute.create(result.data)){
@@ -7606,9 +7631,9 @@ void RenderSystem::loadSSR(){
         return;
 
     // fullscreen SSR shaders may still be building (async in the editor)
-    ssrShader = ShaderPool::get(ShaderType::SSR, 0);
-    ssrBlurShader = ShaderPool::get(ShaderType::SSR_BLUR, 0);
-    compositeShader = ShaderPool::get(ShaderType::COMPOSITE, 0);
+    ssrShader = requestShader(ShaderType::SSR, 0);
+    ssrBlurShader = requestShader(ShaderType::SSR_BLUR, 0);
+    compositeShader = requestShader(ShaderType::COMPOSITE, 0);
     if (!ssrShader || !ssrShader->isCreated() || !ssrBlurShader || !ssrBlurShader->isCreated() || !compositeShader || !compositeShader->isCreated())
         return;
 
@@ -7759,7 +7784,7 @@ bool RenderSystem::computeSSRBlur(){
             ssrComputeFailed = true;
             return false;
         }
-        const auto result = ShaderPool::getComputeData(ShaderType::SSR_BLUR_COMPUTE, format == ColorFormat::RGBA16F ? 1 : 0);
+        const auto result = requestCompute(ShaderType::SSR_BLUR_COMPUTE, format == ColorFormat::RGBA16F ? 1 : 0);
         if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted)
             return false;
         if (result.state != ResourceLoadState::Finished || !ssrBlurCompute.create(result.data)){
@@ -7922,7 +7947,7 @@ void RenderSystem::loadBlit(){
         return;
 
     // the fullscreen blit shader may still be building (async in the editor)
-    blitShader = ShaderPool::get(ShaderType::BLIT, 0);
+    blitShader = requestShader(ShaderType::BLIT, 0);
     if (!blitShader || !blitShader->isCreated())
         return;
 
@@ -8114,11 +8139,11 @@ void RenderSystem::loadPostProcess(){
 
         // empty for the built-in passthrough, also on failure
         pass.customId = ShaderPool::registerCustomShader(passes[i].shader);
-        pass.shader = ShaderPool::get(ShaderType::POSTPROCESS, 0, pass.customId);
+        pass.shader = requestShader(ShaderType::POSTPROCESS, 0, pass.customId);
         if (pass.customId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::POSTPROCESS, 0, pass.customId)){
             // the pool already logged the failure; the panel marks the pass
             pass.customId = 0;
-            pass.shader = ShaderPool::get(ShaderType::POSTPROCESS, 0);
+            pass.shader = requestShader(ShaderType::POSTPROCESS, 0);
         }
         // shaders may still be building (async in the editor)
         if (!pass.shader || !pass.shader->isCreated())
@@ -8323,8 +8348,8 @@ void RenderSystem::loadBloom(){
         return;
 
     // the shaders may still be building (async in the editor)
-    bloomDownShader = ShaderPool::get(ShaderType::BLOOM_DOWNSAMPLE, 0);
-    bloomUpShader = ShaderPool::get(ShaderType::BLOOM_UPSAMPLE, 0);
+    bloomDownShader = requestShader(ShaderType::BLOOM_DOWNSAMPLE, 0);
+    bloomUpShader = requestShader(ShaderType::BLOOM_UPSAMPLE, 0);
     if (!bloomDownShader || !bloomDownShader->isCreated() || !bloomUpShader || !bloomUpShader->isCreated())
         return;
 
@@ -8436,7 +8461,7 @@ bool RenderSystem::prepareBloomCompute(ColorFormat format){
         bloomComputeFailed = true;
         return false;
     }
-    const auto result = ShaderPool::getComputeData(ShaderType::BLOOM_DOWNSAMPLE_COMPUTE, format == ColorFormat::RGBA16F ? 1 : 0);
+    const auto result = requestCompute(ShaderType::BLOOM_DOWNSAMPLE_COMPUTE, format == ColorFormat::RGBA16F ? 1 : 0);
     if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted)
         return false;
     bloomComputeReady = result.state == ResourceLoadState::Finished && bloomDownCompute.create(result.data);
@@ -8560,7 +8585,7 @@ void RenderSystem::loadToneMapping(){
         return;
 
     // the shader may still be building (async in the editor)
-    toneMappingShader = ShaderPool::get(ShaderType::TONEMAP, 0);
+    toneMappingShader = requestShader(ShaderType::TONEMAP, 0);
     if (!toneMappingShader || !toneMappingShader->isCreated())
         return;
 
@@ -8809,13 +8834,13 @@ bool RenderSystem::loadUI(Entity entity, UIComponent& ui, uint16_t pipelines, bo
     ui.shaderProperties = getUIShaderProperties(hasTexture(ui.texture), isText, text && text->richText);
     const std::string& uiShaderSrc = ui.shader.empty() ? scene->getDefaultCustomShader(ShaderType::UI) : ui.shader;
     ui.customShaderId = ShaderPool::registerCustomShader(uiShaderSrc);
-    ui.shaderRender = ShaderPool::get(ShaderType::UI, ui.shaderProperties, ui.customShaderId);
+    ui.shaderRender = requestShader(ShaderType::UI, ui.shaderProperties, ui.customShaderId, entity);
     if (!ui.shaderRender->isCreated()){
         // A custom shader that failed to compile falls back to the built-in shader (so the
         // object stays visible and loading finishes); retried after its source changes.
         if (ui.customShaderId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::UI, ui.shaderProperties, ui.customShaderId)){
             ui.customShaderId = 0;
-            ui.shaderRender = ShaderPool::get(ShaderType::UI, ui.shaderProperties, 0);
+            ui.shaderRender = requestShader(ShaderType::UI, ui.shaderProperties, 0, entity);
         }
         if (!ui.shaderRender->isCreated())
             return false;
@@ -9202,13 +9227,13 @@ void RenderSystem::preparePointMotion(){
     auto* eye = scene->findComponent<Transform>(camera);
     if (!view || !eye) return;
 
-    auto ensureProgram = [](ComputeRender& program, bool& ready, bool& failed, uint64_t properties){
+    auto ensureProgram = [this](ComputeRender& program, bool& ready, bool& failed, uint64_t properties){
         if (ready || failed) return;
         if (!ComputeRender::isSupported()){
             failed = true;
             return;
         }
-        auto result = ShaderPool::getComputeData(ShaderType::POINT_PARTICLES, properties);
+        auto result = requestCompute(ShaderType::POINT_PARTICLES, properties);
         if (result.state == ResourceLoadState::Finished)
             ready = program.create(result.data);
         failed = !ready && result.state != ResourceLoadState::Loading && result.state != ResourceLoadState::NotStarted;
@@ -9263,13 +9288,13 @@ bool RenderSystem::loadPoints(Entity entity, PointsComponent& points, uint16_t p
     points.shaderProperties = getPointsShaderProperties(points);
     const std::string& pointsShaderSrc = points.shader.empty() ? scene->getDefaultCustomShader(ShaderType::POINTS) : points.shader;
     points.customShaderId = ShaderPool::registerCustomShader(pointsShaderSrc);
-    points.shaderRender = ShaderPool::get(ShaderType::POINTS, points.shaderProperties, points.customShaderId);
+    points.shaderRender = requestShader(ShaderType::POINTS, points.shaderProperties, points.customShaderId, entity);
     if (!points.shaderRender->isCreated()){
         // A custom shader that failed to compile falls back to the built-in shader (so the
         // object stays visible and loading finishes); retried after its source changes.
         if (points.customShaderId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::POINTS, points.shaderProperties, points.customShaderId)){
             points.customShaderId = 0;
-            points.shaderRender = ShaderPool::get(ShaderType::POINTS, points.shaderProperties, 0);
+            points.shaderRender = requestShader(ShaderType::POINTS, points.shaderProperties, 0, entity);
         }
         if (!points.shaderRender->isCreated())
             return false;
@@ -9355,13 +9380,13 @@ bool RenderSystem::loadLines(Entity entity, LinesComponent& lines, uint16_t pipe
     lines.shaderProperties = ShaderPool::getLinesProperties(false, true);
     const std::string& linesShaderSrc = lines.shader.empty() ? scene->getDefaultCustomShader(ShaderType::LINES) : lines.shader;
     lines.customShaderId = ShaderPool::registerCustomShader(linesShaderSrc);
-    lines.shaderRender = ShaderPool::get(ShaderType::LINES, lines.shaderProperties, lines.customShaderId);
+    lines.shaderRender = requestShader(ShaderType::LINES, lines.shaderProperties, lines.customShaderId, entity);
     if (!lines.shaderRender->isCreated()){
         // A custom shader that failed to compile falls back to the built-in shader (so the
         // object stays visible and loading finishes); retried after its source changes.
         if (lines.customShaderId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::LINES, lines.shaderProperties, lines.customShaderId)){
             lines.customShaderId = 0;
-            lines.shaderRender = ShaderPool::get(ShaderType::LINES, lines.shaderProperties, 0);
+            lines.shaderRender = requestShader(ShaderType::LINES, lines.shaderProperties, 0, entity);
         }
         if (!lines.shaderRender->isCreated())
             return false;
@@ -9644,13 +9669,13 @@ bool RenderSystem::loadSky(Entity entity, SkyComponent& sky, uint16_t pipelines)
 
     const std::string& skyShaderSrc = sky.shader.empty() ? scene->getDefaultCustomShader(ShaderType::SKYBOX) : sky.shader;
     sky.customShaderId = ShaderPool::registerCustomShader(skyShaderSrc);
-    sky.shaderRender = ShaderPool::get(ShaderType::SKYBOX, 0, sky.customShaderId);
+    sky.shaderRender = requestShader(ShaderType::SKYBOX, 0, sky.customShaderId, entity);
     if (!sky.shaderRender->isCreated()){
         // A custom shader that failed to compile falls back to the built-in shader (so the
         // object stays visible and loading finishes); retried after its source changes.
         if (sky.customShaderId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::SKYBOX, 0, sky.customShaderId)){
             sky.customShaderId = 0;
-            sky.shaderRender = ShaderPool::get(ShaderType::SKYBOX, 0, 0);
+            sky.shaderRender = requestShader(ShaderType::SKYBOX, 0, 0, entity);
         }
         if (!sky.shaderRender->isCreated())
             return false;
@@ -10315,7 +10340,7 @@ bool RenderSystem::prepareWakeCompute(){
         wakeFailed = true;
         return false;
     }
-    const auto result = ShaderPool::getComputeData(ShaderType::WATER_WAKE);
+    const auto result = requestCompute(ShaderType::WATER_WAKE);
     if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted) return false;
     wakeReady = result.state == ResourceLoadState::Finished && wakeProgram.create(result.data);
     wakeFailed = !wakeReady;
@@ -10573,13 +10598,13 @@ bool RenderSystem::loadWater(Entity entity, WaterComponent& water, uint16_t pipe
         water.waveType == WaterWaveType::OCEAN, water.surfHeight > 0.0f, !water.foamTexture.empty());
     const std::string& waterShaderSrc = water.shader.empty() ? scene->getDefaultCustomShader(ShaderType::WATER) : water.shader;
     water.customShaderId = ShaderPool::registerCustomShader(waterShaderSrc);
-    water.shaderRender = ShaderPool::get(water.colorShaderType, water.shaderProperties, water.customShaderId);
+    water.shaderRender = requestShader(water.colorShaderType, water.shaderProperties, water.customShaderId, entity);
     if (!water.shaderRender->isCreated()){
         // A custom shader that failed to compile falls back to the built-in shader (so the
         // object stays visible and loading finishes); retried after its source changes.
         if (water.customShaderId != 0 && ShaderPool::isShaderBuildFailed(water.colorShaderType, water.shaderProperties, water.customShaderId)){
             water.customShaderId = 0;
-            water.shaderRender = ShaderPool::get(water.colorShaderType, water.shaderProperties, 0);
+            water.shaderRender = requestShader(water.colorShaderType, water.shaderProperties, 0, entity);
         }
         if (!water.shaderRender->isCreated())
             return false;
@@ -11687,12 +11712,12 @@ bool RenderSystem::loadUnderwater(WaterComponent& water){
     // the water's shader file, which may fill getUnderwaterColor
     const std::string& waterShader = water.shader.empty() ? scene->getDefaultCustomShader(ShaderType::WATER) : water.shader;
     water.customUnderwaterShaderId = ShaderPool::registerCustomShader(waterShader);
-    water.underwaterShader = ShaderPool::get(ShaderType::UNDERWATER, 0, water.customUnderwaterShaderId);
+    water.underwaterShader = requestShader(ShaderType::UNDERWATER, 0, water.customUnderwaterShaderId);
     if (!water.underwaterShader->isCreated()){
         // a failed shader falls back to the built-in
         if (water.customUnderwaterShaderId != 0 && ShaderPool::isShaderBuildFailed(ShaderType::UNDERWATER, 0, water.customUnderwaterShaderId)){
             water.customUnderwaterShaderId = 0;
-            water.underwaterShader = ShaderPool::get(ShaderType::UNDERWATER, 0);
+            water.underwaterShader = requestShader(ShaderType::UNDERWATER, 0);
         }
         // may still be building (async in the editor)
         if (!water.underwaterShader->isCreated())
@@ -15273,7 +15298,7 @@ void RenderSystem::prepareClusters(CameraComponent& camera, const Vector3& eye){
     if (farClip <= nearClip) return;
 
     if (!clusterReady){
-        auto result = ShaderPool::getComputeData(ShaderType::CLUSTER_LIGHTS);
+        auto result = requestCompute(ShaderType::CLUSTER_LIGHTS);
         if (result.state == ResourceLoadState::Loading || result.state == ResourceLoadState::NotStarted) return;
         clusterReady = result.state == ResourceLoadState::Finished && clusterProgram.create(result.data) &&
             clusterMask.createStorageImage("Cluster lights", 16, 9 * 16, ColorFormat::RGBA) &&

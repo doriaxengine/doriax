@@ -31,10 +31,12 @@
 #include "render/BufferRender.h"
 #include "render/ComputeRender.h"
 #include "render/FramebufferRender.h"
+#include "shader/ShaderBuildTypes.h"
 #include "buffer/ExternalBuffer.h"
 #include "ecs/SparseArray.h"
 #include "Engine.h"
 #include <map>
+#include <set>
 #include <array>
 #include <memory>
 #include <queue>
@@ -372,6 +374,8 @@ namespace doriax{
 		// without face culling. Defaults to false and is never set at runtime, so
 		// exported games are unaffected.
 		bool disableFaceCulling = false;
+
+		std::set<ShaderKey> requestedShaders;
 
 		// editor-only, draws as if the scene had no fog
 		bool disableFog = false;
@@ -1130,6 +1134,9 @@ namespace doriax{
 		bool drawMeshDepth(MeshComponent& mesh, Transform& transform, const float cameraFar, const Plane frustumPlanes[6], vs_depth_t vsDepthParams, InstancedMeshComponent* instmesh, TerrainComponent* terrain, TilemapComponent* tilemap, bool forDepthPrePass = false, PipelineType pipelineType = PIP_DEPTH, int instanceView = -1, const LodView* lodView = nullptr);
 		void destroyMesh(Entity entity, MeshComponent& mesh, bool clearAssets = false);
 
+		std::shared_ptr<ShaderRender> requestShader(ShaderType type, uint64_t properties, uint16_t customId = 0, Entity entity = NULL_ENTITY);
+		ShaderBuildResult requestCompute(ShaderType type, uint32_t properties = 0);
+
 		// GTAO
 		void loadGTAO();
 		void destroyGTAO();
@@ -1383,6 +1390,9 @@ namespace doriax{
 		static bool checkPBRTextures(const Material& material, const MeshComponent& mesh, const SceneShading& shading);
 		static uint32_t getUIShaderProperties(bool hasTexture, bool isText, bool isRichText);
 		static uint32_t getPointsShaderProperties(const PointsComponent& points);
+		// every variant asked for since the last clear, filled in the editor only
+		const std::set<ShaderKey>& getRequestedShaders() const;
+		void clearRequestedShaders();
 
 		// Editor-only viewport debug override (see member declaration). Toggling it
 		// reloads every mesh, since cull mode is baked into the pipeline at load time.

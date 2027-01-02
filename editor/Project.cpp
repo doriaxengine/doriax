@@ -7677,6 +7677,19 @@ void editor::Project::collectSceneShaderKeys(const SceneProject* sceneProject, s
         }
     }
 
+    // what scripts destroyed or put back before the end
+    if (includeRuntimeEntities) {
+        for (ShaderKey key : renderSystem->getRequestedShaders()) {
+            const ShaderType type = ShaderPool::getShaderTypeFromKey(key);
+            const uint64_t properties = ShaderPool::getPropertiesFromKey(key);
+            const uint16_t shaderId = ShaderPool::getCustomIdFromKey(key);
+            insertKeys(type, properties, shaderId);
+            // for devices without compute
+            if (type == ShaderType::VOLUME_MESH) insertKeys(ShaderType::MESH, properties, shaderId);
+            if (type == ShaderType::VOLUME_WATER) insertKeys(ShaderType::WATER, properties, shaderId);
+        }
+    }
+
     if (scene->isGTAOEnabled()) {
         keys.insert(ShaderPool::getShaderKey(ShaderType::GTAO, 0));
         keys.insert(ShaderPool::getShaderKey(ShaderType::GTAO_BLUR, 0));
@@ -15352,6 +15365,7 @@ void editor::Project::runPlayStartup(const std::shared_ptr<PlaySession>& session
                 sceneProject->playStateSnapshot = Stream::encodeSceneProject(nullptr, sceneProject);
                 sceneProject->entities.resize(listedEntities);
                 CommandHandle::get(sceneId)->beginPlay();
+                sceneProject->scene->getSystem<RenderSystem>()->clearRequestedShaders();
                 sceneProject->playStateKeys = copyTrackKeys(sceneProject->scene);
                 // Play reuses the edit-time Scene, so anything alive now is authored or engine
                 // owned. Whatever appears later belongs to the play session.
