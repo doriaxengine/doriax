@@ -493,6 +493,7 @@ def _bound_member(text):
 
 RE_MEMBER_POINTER = re.compile(r'&\s*([A-Za-z0-9_]+)::([A-Za-z0-9_]+)\s*$')
 RE_CALLEE = re.compile(r'&\s*([A-Za-z0-9_]+)::([A-Za-z0-9_]+(?:<[A-Za-z0-9_:]+>)?)\s*[,)]')
+RE_PASSING_LAMBDA = re.compile(r'^[,\s]*\[\]\s*\([^()]*\)\s*\{\s*(?:return\s+)?(\w+)::(\w+)\((?:(?:\(\w+\))?\w+(?:,\s*)?)*\);\s*\}')
 RE_CONSTANT_COPY = re.compile(r'constantCopy<[^,]+,\s*([A-Za-z0-9_:]+)\s*>')
 RE_VALUE_LAMBDA = re.compile(r'^\[\]\s*\(\s*\)\s*(?:->\s*[\w:<> ]+?)?\s*\{\s*return\s+([A-Za-z0-9_:]+)\s*;\s*\}$')
 RE_ACCESSOR_NAME = re.compile(r'^(?:get|is|has|can|set)[A-Z]')
@@ -505,11 +506,12 @@ def _member_pointer(arg):
 
 
 def _cpp_callee(text):
-    """(class, member) a function binding calls, None when a lambda stands first."""
+    """(class, member) a function binding calls, None for a lambda that does more than pass its arguments on."""
     m = RE_CALLEE.search(text)
     lam = text.find('[')
     if not m or (0 <= lam < m.start()) or m.group(2) == 'operator':
-        return _raw_callee(text)
+        passing = RE_PASSING_LAMBDA.match(text)
+        return passing.groups() if passing else _raw_callee(text)
     return m.group(1), m.group(2)
 
 
