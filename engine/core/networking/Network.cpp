@@ -22,9 +22,6 @@ FunctionSubscribe<void(std::string, int)> Network::onHostLost;
 
 #ifndef __EMSCRIPTEN__
 namespace {
-    // of the session announced, one that closed is announced no more
-    unsigned int announcedGeneration = 0;
-
     NetworkDiscovery& getDiscovery(){
         static NetworkDiscovery discovery;
         static bool started = false;
@@ -51,6 +48,7 @@ NetworkSession& Network::getSession(){
         session.onConnected = [](){ onConnected.call(); };
         session.onConnectionFailed = [](const std::string& reason){ onConnectionFailed.call(reason); };
         session.onDisconnected = [](){ onDisconnected.call(); };
+        session.onClose = [](){ stopAnnounce(); };
     }
 
     return session;
@@ -62,9 +60,6 @@ void Network::update(){
     }
 
 #ifndef __EMSCRIPTEN__
-    if (getSession().getGeneration() != announcedGeneration){
-        stopAnnounce();
-    }
     callGuarded("Network", [](){ getDiscovery().update(); });
 #endif
 }
@@ -103,7 +98,6 @@ void Network::removeSubscriptionsByTag(const std::string& substring){
 
 void Network::reset(){
     getSession().close();
-    stopAnnounce();
     stopSearch();
     setVersion("");
     getSession().setSimulation(0, 0, 0);
@@ -174,11 +168,6 @@ void Network::disconnect(int peer){
 bool Network::announce(const std::string& info, uint16_t port){
 #ifndef __EMSCRIPTEN__
     if (getSession().getPort() != 0){
-        if (getSession().getGeneration() != announcedGeneration){
-            stopAnnounce();
-            announcedGeneration = getSession().getGeneration();
-        }
-
         return getDiscovery().announce(port, getSession().getPort(), info);
     }
 #endif

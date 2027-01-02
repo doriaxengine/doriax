@@ -68,6 +68,7 @@ NetworkSession::NetworkSession(){
 }
 
 NetworkSession::~NetworkSession(){
+    onClose = nullptr;
     close();
 }
 
@@ -325,6 +326,9 @@ void NetworkSession::close(){
     lastPing = 0;
     lastDelayedTime = 0;
 
+    if (onClose){
+        onClose();
+    }
     for (auto& transport : closing){
         callGuarded("Network", [&](){ transport->close(); });
         // apart, one that failed to close may still have a thread to end

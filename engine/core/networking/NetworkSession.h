@@ -93,6 +93,8 @@ namespace doriax {
         std::function<void()> onConnected;
         std::function<void(const std::string&)> onConnectionFailed;
         std::function<void()> onDisconnected;
+        // at every close()
+        std::function<void()> onClose;
         // the messages of NetworkSystem
         std::function<void(int, Packet&)> onReplication;
 
