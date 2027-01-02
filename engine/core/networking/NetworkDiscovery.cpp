@@ -339,7 +339,7 @@ void NetworkDiscovery::readAnswers(double time, std::vector<NetworkHost>& appear
         });
         if (it == found.end()){
             if (found.size() < maxFoundHosts){
-                found.push_back({hostId, time, host});
+                found.push_back({hostId, time, host, {}, 0});
                 appeared.push_back(host);
             }
         }else if (it->host.address == host.address){
@@ -349,6 +349,9 @@ void NetworkDiscovery::readAnswers(double time, std::vector<NetworkHost>& appear
                 it->host.info = host.info;
                 appeared.push_back(host);
             }
+        }else{
+            it->other = host;
+            it->otherTime = time;
         }
     }
 }
@@ -367,11 +370,19 @@ void NetworkDiscovery::update(){
     sendCalls(time);
     readAnswers(time, appeared);
     for (size_t i = 0; i < found.size();){
-        if (time - found[i].time > lostTimeout){
-            lost.push_back(found[i].host);
-            found.erase(found.begin() + i);
-        }else{
+        Found& item = found[i];
+        if (time - item.time <= lostTimeout){
             i++;
+            continue;
+        }
+
+        lost.push_back(item.host);
+        if (time - item.otherTime <= lostTimeout){
+            item.host = item.other;
+            item.time = item.otherTime;
+            appeared.push_back(item.host);
+        }else{
+            found.erase(found.begin() + i);
         }
     }
 

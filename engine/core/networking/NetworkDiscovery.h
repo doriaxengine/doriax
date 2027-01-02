@@ -26,6 +26,9 @@ namespace doriax {
             uint32_t id;
             double time;
             NetworkHost host;
+            // the same server by another address, for when this one is silent
+            NetworkHost other;
+            double otherTime;
         };
 
         intptr_t announceSocket = -1;
