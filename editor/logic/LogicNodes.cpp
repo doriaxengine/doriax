@@ -636,7 +636,9 @@ void editor::LogicNodes::addEngineApi() {
                 // what follows a format's text is not a pin
                 if (param.empty() || param.find("...") != std::string::npos)
                     continue;
-                param = trim(param.substr(0, param.find('=')));
+                const size_t equals = param.find('=');
+                const std::string standard = equals == std::string::npos ? std::string() : trim(param.substr(equals + 1));
+                param = trim(param.substr(0, equals));
                 const size_t space = param.rfind(' ');
                 const std::string paramName = space == std::string::npos ? "value" + std::to_string(count) : param.substr(space + 1);
                 const std::string paramType = space == std::string::npos ? pinType(param) : pinType(param.substr(0, space));
@@ -644,6 +646,8 @@ void editor::LogicNodes::addEngineApi() {
                 pin.name = paramName;
                 pin.label = editor::LogicNodes::getTitle(paramName);
                 pin.type = paramType.empty() ? "any" : paramType;
+                if (float number; pin.type == "number" && editor::GraphValue::parseNumber(standard, number))
+                    pin.value = number;
                 inputs.push_back(pin);
                 const std::string argument = "{" + paramName + "}";
                 call += (count ? ", " : "") + argument;
