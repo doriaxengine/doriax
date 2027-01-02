@@ -210,7 +210,11 @@ std::string NetworkDiscovery::getLocalAddress(){
 }
 
 void NetworkDiscovery::setVersion(const std::string& version){
+    bool changed = this->version != version;
     this->version = version;
+    if (changed && searchSocket != -1){
+        startSearch(searchPort);
+    }
 }
 
 bool NetworkDiscovery::announce(uint16_t port, uint16_t hostPort, const std::string& info){
