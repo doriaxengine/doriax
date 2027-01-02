@@ -235,6 +235,9 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             # emcc leaves the old bundle behind
             file(REMOVE "${CMAKE_BINARY_DIR}/${APP_NAME}.data")
         endif()
+        set(CONTENT_STAMP "${CMAKE_BINARY_DIR}/content.txt")
+        list(APPEND CONTENT_COMMANDS COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${PROJECT_ROOT}" "-DSTAMP=${CONTENT_STAMP}"
+            -P "${DORIAX_ROOT}/platform/common/ContentStamp.cmake")
 
         list(APPEND PLATFORM_SOURCE
             ${PLATFORM_ROOT}/DoriaxWeb.cpp
@@ -1298,21 +1301,18 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         install(TARGETS ${APP_NAME} RUNTIME DESTINATION bin)
     endif()
 
+    macro(copy_content CONTENT DESTINATION)
+        list(APPEND CONTENT_COMMANDS COMMAND "${CMAKE_COMMAND}" "-DSOURCE=${PROJECT_ROOT}/${CONTENT}" "-DDESTINATION=${DESTINATION}"
+            -P "${DORIAX_ROOT}/platform/common/CopyContent.cmake")
+    endmacro()
+
     if(DEFINED ASSETS_DEST_DIR)
-        add_custom_command(
-            TARGET ${APP_NAME} POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E remove_directory ${ASSETS_DEST_DIR}
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory ${PROJECT_ROOT}/assets ${ASSETS_DEST_DIR}
-        )
+        copy_content(assets "${ASSETS_DEST_DIR}")
         install(DIRECTORY ${ASSETS_DEST_DIR} DESTINATION bin)
     endif()
 
     if(DEFINED LUA_DEST_DIR)
-        add_custom_command(
-            TARGET ${APP_NAME} POST_BUILD
-            COMMAND "${CMAKE_COMMAND}" -E remove_directory ${LUA_DEST_DIR}
-            COMMAND "${CMAKE_COMMAND}" -E copy_directory ${PROJECT_ROOT}/lua ${LUA_DEST_DIR}
-        )
+        copy_content(lua "${LUA_DEST_DIR}")
         install(DIRECTORY ${LUA_DEST_DIR} DESTINATION bin)
     endif()
 
@@ -1324,13 +1324,20 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         endif()
         foreach(PROJECT_CONTENT IN LISTS BUNDLE_CONTENT_DIRS)
             if(EXISTS "${PROJECT_ROOT}/${PROJECT_CONTENT}")
-                add_custom_command(
-                    TARGET ${APP_NAME} POST_BUILD
-                    COMMAND "${CMAKE_COMMAND}" -E remove_directory ${BUNDLE_RESOURCES_DIR}/${PROJECT_CONTENT}
-                    COMMAND "${CMAKE_COMMAND}" -E copy_directory ${PROJECT_ROOT}/${PROJECT_CONTENT} ${BUNDLE_RESOURCES_DIR}/${PROJECT_CONTENT}
-                )
+                copy_content(${PROJECT_CONTENT} "${BUNDLE_RESOURCES_DIR}/${PROJECT_CONTENT}")
             endif()
         endforeach()
+    endif()
+
+    if(CONTENT_COMMANDS)
+        # In every build, as a changed asset links nothing. Xcode also runs POST_BUILD every time,
+        # and signs the app after it.
+        if(CMAKE_GENERATOR STREQUAL "Xcode")
+            add_custom_command(TARGET ${APP_NAME} POST_BUILD ${CONTENT_COMMANDS} VERBATIM)
+        else()
+            add_custom_target(${APP_NAME}-content ${CONTENT_COMMANDS} BYPRODUCTS ${CONTENT_STAMP} VERBATIM)
+            add_dependencies(${APP_NAME} ${APP_NAME}-content)
+        endif()
     endif()
 
     set_target_properties(
@@ -1344,6 +1351,8 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         OBJCXX_STANDARD ${DORIAX_CXX_STANDARD}
         OBJCXX_STANDARD_REQUIRED ON
     )
+    # emcc packs the assets as it links
+    set_property(TARGET ${APP_NAME} APPEND PROPERTY LINK_DEPENDS ${CONTENT_STAMP})
 
     # Generated sources embed UTF-8 literals and carry no BOM, so MSVC would
     # otherwise decode them in the active code page.
