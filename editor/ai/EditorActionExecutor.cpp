@@ -1609,6 +1609,19 @@ std::string listScenesWithoutFile(Project* project, const std::vector<uint32_t>&
     return scenes;
 }
 
+// Empty when a save of them loses nothing. In the editor a dialog asks.
+std::string changedOnDiskError(Project* project, const std::vector<uint32_t>& sceneIds) {
+    std::string changed;
+    for (uint32_t sceneId : sceneIds) {
+        const SceneProject* sceneProject = project->getScene(sceneId);
+        if (!sceneProject || !sceneProject->scene || !project->isSceneFileChanged(*sceneProject)) continue;
+        changed += (changed.empty() ? "" : ", ") + sceneProject->name + " (scene_id " + std::to_string(sceneId) + ")";
+    }
+    if (changed.empty()) return "";
+    return "The files of these scenes changed on disk: " + changed + ". Lose what is there with save_scene and overwrite, "
+        "or what is here with open_scene and discard_changes. A scene with no unsaved changes reloads by itself.";
+}
+
 // Catalog lists every submesh slot, even unused ones
 bool isUnusedSubmeshProperty(Scene* scene, Entity entity, const std::string& propName) {
     if (propName.rfind("submeshes[", 0) != 0) return false;
@@ -4107,6 +4120,12 @@ ActionResult EditorActionExecutor::saveScene(const Json& arguments) {
         return failResult("These child scenes have no file yet: " + withoutFile + ". Save each one first with its scene_id and a path.");
     }
 
+    const bool overwrite = arguments.value("overwrite", false);
+    childIds.erase(std::remove_if(childIds.begin(), childIds.end(), [&](uint32_t id) { return !project->hasLocalUnsavedChanges(id); }), childIds.end());
+    if (!overwrite) childIds.push_back(sceneId);
+    const std::string changedOnDisk = changedOnDiskError(project, childIds);
+    if (!changedOnDisk.empty()) return failResult(changedOnDisk);
+
     if (arguments.contains("path") && arguments["path"].is_string()) {
         std::string error;
         fs::path rel;
@@ -4129,6 +4148,7 @@ ActionResult EditorActionExecutor::saveScene(const Json& arguments) {
     if (sceneProject->filepath.empty()) {
         return failResult("The scene has no file yet. Pass path, e.g. scenes/Level1.scene.");
     }
+    if (overwrite) project->noteSceneFile(sceneProject);
 
     const bool keysStale = sceneProject->scene && project->wouldSaveStaleShaderKeys(sceneProject);
     auto saved = std::make_shared<std::promise<bool>>();
@@ -4155,6 +4175,10 @@ ActionResult EditorActionExecutor::saveAllScenes() {
     if (!withoutFile.empty()) {
         return failResult("Nothing was saved, since these scenes have no file yet: " + withoutFile + ". Save each one first with save_scene, its scene_id and a path.");
     }
+
+    sceneIds.erase(std::remove_if(sceneIds.begin(), sceneIds.end(), [&](uint32_t id) { return !project->hasLocalUnsavedChanges(id); }), sceneIds.end());
+    const std::string changedOnDisk = changedOnDiskError(project, sceneIds);
+    if (!changedOnDisk.empty()) return failResult(changedOnDisk);
 
     auto saved = std::make_shared<std::promise<bool>>();
     project->saveAllScenes([saved](bool success) { saved->set_value(success); });
@@ -4305,7 +4329,16 @@ ActionResult EditorActionExecutor::controlPlayMode(const Json& arguments) {
     const std::string action = lower(arguments.value("action", ""));
     if (action == "start" && !project->getScene(sceneId)->scene) return failResult("Scene is not open. Use open_scene first.");
 
-    if (action == "start") project->start(sceneId);
+    if (action == "start") {
+        // Play saves them
+        std::vector<uint32_t> modified;
+        for (const SceneProject& sceneProject : project->getScenes()) {
+            if (sceneProject.isModified) modified.push_back(sceneProject.id);
+        }
+        const std::string changedOnDisk = changedOnDiskError(project, modified);
+        if (!changedOnDisk.empty()) return failResult(changedOnDisk);
+        project->start(sceneId);
+    }
     else if (action == "pause") project->pause(sceneId);
     else if (action == "resume") project->resume(sceneId);
     else if (action == "stop") project->stop(sceneId);
@@ -8311,6 +8344,10 @@ ActionResult EditorActionExecutor::openScene(const Json& arguments) {
     }
 
     const SceneProject* target = project->getScene(project->findSceneByPath(rel));
+    if (target && (target->opened || target->expandedInline) && arguments.value("discard_changes", false)) {
+        project->reloadSceneFromFile(target->id);
+        return okResult("Read the scene again from its file.", Json{{"scene_path", FileUtils::pathToGenericUtf8(rel.lexically_normal())}});
+    }
     if (target && !target->opened && project->hasLocalUnsavedChanges(target->id)) {
         return failResult("Save the scene before opening it in a tab.");
     }

@@ -3355,6 +3355,35 @@ void editor::Project::noteSceneFile(SceneProject* sceneProject) {
     sceneProject->reload = SceneReload::NONE;
 }
 
+bool editor::Project::isSceneFileChanged(const SceneProject& sceneProject) const {
+    if (sceneProject.reload != SceneReload::NONE) {
+        return true;
+    }
+    if (sceneProject.filepath.empty() || sceneProject.fileHash.empty()) {
+        return false;
+    }
+    const std::string hash = hashFile(getProjectPath() / sceneProject.filepath);
+    return !hash.empty() && hash != sceneProject.fileHash;
+}
+
+void editor::Project::askSceneOverwrite(const SceneProject& sceneProject, std::function<void()> onYes, std::function<void()> onNo) {
+    editor::getEditorHost().registerConfirmAlert(
+        "Scene changed on disk",
+        "'" + sceneProject.name + "' was changed outside the editor.\nSave over it and lose that change?",
+        [this, askedProject = projectPath, filepath = sceneProject.filepath, onYes, onNo]() {
+            // another project may be open by now
+            SceneProject* scene = (projectPath == askedProject) ? getScene(findSceneByPath(filepath)) : nullptr;
+            if (scene) {
+                noteSceneFile(scene);
+                onYes();
+            } else if (onNo) {
+                onNo();
+            }
+        },
+        onNo, true
+    );
+}
+
 // A file mid-write or broken is no scene to load yet
 static bool readsAsScene(const fs::path& path) {
     try {
@@ -3434,28 +3463,29 @@ bool editor::Project::askSceneReload() {
         if (sceneProject.reload != SceneReload::ASK) {
             continue;
         }
-        sceneProject.reload = SceneReload::NONE;
         // closed since, it reads the new file when opened
         if (!sceneProject.scene || !(sceneProject.opened || sceneProject.expandedInline)) {
+            sceneProject.reload = SceneReload::NONE;
             continue;
         }
         if (!hasLocalUnsavedChanges(sceneProject.id)) {
             sceneProject.reload = SceneReload::NOW;
             continue;
         }
-        const fs::path askedProject = projectPath;
-        const fs::path filepath = sceneProject.filepath;
+        sceneProject.reload = SceneReload::ASKED;
+        const auto answer = [this, askedProject = projectPath, filepath = sceneProject.filepath](SceneReload reload) {
+            // another project may be open by now
+            SceneProject* scene = (projectPath == askedProject) ? getScene(findSceneByPath(filepath)) : nullptr;
+            // or saved over it
+            if (scene && scene->reload == SceneReload::ASKED) {
+                scene->reload = reload;
+            }
+        };
         editor::getEditorHost().registerConfirmAlert(
             "Scene changed on disk",
             "'" + sceneProject.name + "' was changed outside the editor and has unsaved changes here.\nReload it from disk and lose them?",
-            [this, askedProject, filepath]() {
-                // another project may be open by now
-                SceneProject* scene = (projectPath == askedProject) ? getScene(findSceneByPath(filepath)) : nullptr;
-                if (scene) {
-                    scene->reload = SceneReload::NOW;
-                }
-            },
-            nullptr, true
+            [answer]() { answer(SceneReload::NOW); },
+            [answer]() { answer(SceneReload::NONE); }, true
         );
         return true;
     }
@@ -10722,7 +10752,9 @@ void editor::Project::saveScene(uint32_t sceneId, std::function<void(bool)> call
         return;
     }
 
-    if (!sceneProject->filepath.empty()) {
+    if (isSceneFileChanged(*sceneProject)) {
+        askSceneOverwrite(*sceneProject, [this, sceneId, callback]() { saveScene(sceneId, callback); }, [callback]() { if (callback) callback(false); });
+    } else if (!sceneProject->filepath.empty()) {
         saveSceneToPathAsync(sceneId, sceneProject->filepath, finishWithChildren);
     } else {
         editor::getEditorHost().registerSaveSceneDialog(sceneId, finishWithChildren);
@@ -10789,6 +10821,11 @@ bool editor::Project::saveSceneFile(SceneProject* sceneProject, const std::files
     // Two scenes on one file would overwrite each other
     if (const SceneProject* owner = findOtherSceneUsingFile(relPath, sceneProject->id)) {
         Out::error("Cannot save scene '%s' to \"%s\": the file belongs to scene '%s'", sceneProject->name.c_str(), FileUtils::pathToUtf8(relPath).c_str(), owner->name.c_str());
+        return false;
+    }
+
+    if (relPath == sceneProject->filepath.lexically_normal() && isSceneFileChanged(*sceneProject)) {
+        Out::error("Scene '%s' was not saved, its file changed on disk: %s", sceneProject->name.c_str(), FileUtils::pathToUtf8(relPath).c_str());
         return false;
     }
 
@@ -16108,6 +16145,13 @@ void editor::Project::start(uint32_t sceneId) {
     if (!sceneProject || !sceneProject->scene || isPlaySessionActive() || debugger.isActive()) {
         startPlay(sceneId);
         return;
+    }
+    // Play saves the modified ones
+    for (const SceneProject& modified : scenes) {
+        if (modified.scene && modified.isModified && isSceneFileChanged(modified)) {
+            askSceneOverwrite(modified, [this, sceneId]() { start(sceneId); }, nullptr);
+            return;
+        }
     }
     if (AppSettings::getOutputClearOnPlay()) {
         if (OutputWindow* output = Out::getOutputWindow()) {

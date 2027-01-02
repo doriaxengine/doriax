@@ -565,7 +565,8 @@ std::vector<ToolDefinition> listTools() {
             "Save one scene. Omit scene_id to save the selected scene. A scene that was never saved needs path, and so do its child scenes, each saved first. Its shader keys are only complete once the editor has drawn the scene since its last change; the result says shader_keys_stale when they are not.",
             objectSchema({
                 {"scene_id", integerSchema("Scene id. Omit to use the selected scene")},
-                {"path", stringSchema("Project-relative .scene path for a scene that has no file yet, e.g. scenes/Level1.scene")}
+                {"path", stringSchema("Project-relative .scene path for a scene that has no file yet, e.g. scenes/Level1.scene")},
+                {"overwrite", boolSchema("Save over a file that changed on disk since the editor read it, losing that change")}
             }),
             false
         },
@@ -1316,7 +1317,8 @@ std::vector<ToolDefinition> listTools() {
             "Open a .scene file from the project and select it in the editor.",
             objectSchema({
                 {"scene_path", stringSchema("Safe project-relative .scene path")},
-                {"close_previous", boolSchema("When true, close the previously selected scene tab")}
+                {"close_previous", boolSchema("When true, close the previously selected scene tab")},
+                {"discard_changes", boolSchema("When true, a scene already open or shown inline is read again from its file, losing its unsaved changes")}
             }, {"scene_path"}),
             false
         },

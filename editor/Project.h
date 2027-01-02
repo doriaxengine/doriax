@@ -59,6 +59,7 @@ namespace doriax::editor{
     enum class SceneReload {
         NONE,
         ASK,
+        ASKED,
         NOW
     };
 
@@ -613,9 +614,8 @@ namespace doriax::editor{
         static constexpr double materialRefreshIntervalSec = 0.2;
         std::chrono::steady_clock::time_point lastSceneFileCheckTime;
         static constexpr double sceneFileCheckIntervalSec = 1.0;
-        void noteSceneFile(SceneProject* sceneProject);
+        void askSceneOverwrite(const SceneProject& sceneProject, std::function<void()> onYes, std::function<void()> onNo);
         void checkSceneFiles();
-        void reloadSceneFromFile(uint32_t sceneId);
         bool askSceneReload();
 
         std::map<std::filesystem::path, EntityBundle> entityBundles;
@@ -1204,6 +1204,11 @@ namespace doriax::editor{
 
         void checkUnsavedAndExecute(uint32_t sceneId, std::function<void()> action);
 
+        // Changed outside the editor and not read since, so a save would lose that
+        bool isSceneFileChanged(const SceneProject& sceneProject) const;
+        // Takes the file as it is now for the one the scene came from
+        void noteSceneFile(SceneProject* sceneProject);
+        void reloadSceneFromFile(uint32_t sceneId);
         void saveScene(uint32_t sceneId, std::function<void(bool)> callback = nullptr);
         bool saveSceneToPath(uint32_t sceneId, const std::filesystem::path& path, bool stopTransientPreviews = true);
         void saveSceneToPathAsync(uint32_t sceneId, const std::filesystem::path& path, std::function<void(bool)> callback = nullptr);
