@@ -24,6 +24,7 @@ namespace {
     sg_pipeline appliedPipeline = {};
     sg_bindings appliedBindings = {};
     bool bindingsApplied = false;
+    std::vector<unsigned char> appliedUniforms[SG_MAX_UNIFORMBLOCK_BINDSLOTS];
     ColorFormat passColorFormat = ColorFormat::RGBA;
 
     bool isReady(sg_buffer buffer){
@@ -728,6 +729,7 @@ uint64_t SokolObject::getSortKey(PipelineType pipType) const{
 void SokolObject::resetAppliedState(){
     appliedPipeline = {};
     bindingsApplied = false;
+    for (auto& uniforms : appliedUniforms) uniforms.clear();
 }
 
 bool SokolObject::canDraw(TextureRender* target) const{
@@ -754,14 +756,21 @@ bool SokolObject::beginDraw(PipelineType pipType){
     }
 
     // set before the call, an error in it resets them from the logger
+    resetAppliedState();
     appliedPipeline = selectedPipeline;
-    bindingsApplied = false;
     sg_apply_pipeline(selectedPipeline);
     return true;
 }
 
 void SokolObject::applyUniformBlock(int slot, unsigned int count, void* data){
     if (slot != -1){
+        // uniforms stay applied while the pipeline does
+        std::vector<unsigned char>& applied = appliedUniforms[slot];
+        if (applied.size() == count && std::memcmp(applied.data(), data, count) == 0){
+            return;
+        }
+        const unsigned char* bytes = static_cast<const unsigned char*>(data);
+        applied.assign(bytes, bytes + count);
         sg_apply_uniforms(slot, {data, count});
     }
 }

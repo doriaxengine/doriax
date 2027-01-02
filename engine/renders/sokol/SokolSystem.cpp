@@ -86,6 +86,7 @@ void SokolSystem::setup(){
     desc.view_pool_size = 16384; //default: 256 (texture, storage-buffer and attachment views)
     desc.pipeline_pool_size = 16384; //default: 64 (up to 12 per object, and each foliage chunk is an object)
     desc.shader_pool_size = 1024; //default: 64 (one per ShaderType+properties variant)
+    desc.uniform_buffer_size = 16 * 1024 * 1024; //default: 4 MB (a lit draw takes up to 3 KB of it each frame)
 #if defined(SOKOL_VULKAN)
     // Sokol allocates this budget separately for each in-flight frame.
     desc.vulkan.transient_staging_buffer_size = Engine::getVulkanUploadBudgetMiB() * 1024 * 1024;
