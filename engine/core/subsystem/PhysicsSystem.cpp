@@ -1507,9 +1507,9 @@ void PhysicsSystem::updateBody2DPosition(Signature signature, Entity entity, Bod
                 resolveWorldPose(scene, entity);
             }
 
-            // only what was moved or turned, physics keeps the rest
-            const bool positionChanged = body.newBody || movedXY(transform, body);
-            const bool rotationChanged = body.newBody || transform.worldRotation != body.syncedRotation;
+            // only what was moved or turned or is on its way, physics keeps the rest
+            const bool positionChanged = body.newBody || body.followingPosition || movedXY(transform, body);
+            const bool rotationChanged = body.newBody || body.followingRotation || transform.worldRotation != body.syncedRotation;
 
             b2Transform bTransform = b2Body_GetTransform(body.body);
             b2Transform bNew = bTransform;
@@ -1575,9 +1575,9 @@ void PhysicsSystem::updateBody3DPosition(Signature signature, Entity entity, Bod
                 resolveWorldPose(scene, entity);
             }
 
-            // only what was moved or turned, physics keeps the rest
-            const bool positionChanged = body.newBody || transform.worldPosition != body.syncedPosition;
-            const bool rotationChanged = body.newBody || transform.worldRotation != body.syncedRotation;
+            // only what was moved or turned or is on its way, physics keeps the rest
+            const bool positionChanged = body.newBody || body.followingPosition || transform.worldPosition != body.syncedPosition;
+            const bool rotationChanged = body.newBody || body.followingRotation || transform.worldRotation != body.syncedRotation;
 
             JPH::BodyInterface &body_interface = world3D.GetBodyInterfaceNoLock();
             JPH::Vec3 jPosition;
