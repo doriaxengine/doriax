@@ -762,6 +762,39 @@ namespace doriax_editor {
             return run(std::vector<std::string>(program), std::move(done), std::move(options));
         }
 
+        struct RunResult {
+            std::string output;
+            int code = -1;
+        };
+
+        namespace detail_run {
+            inline RunResult wait(const char* command, const std::vector<std::string>& program, const std::string& folder) {
+                std::vector<const char*> list;
+                for (const std::string& arg : program) list.push_back(arg.c_str());
+                RunResult result;
+                const char* output = detail::api()->runSync(detail::api()->host, command, list.empty() ? nullptr : list.data(), static_cast<int>(list.size()),
+                    folder.empty() ? nullptr : folder.c_str(), &result.code);
+                if (!output) throw std::runtime_error("Editor::runSync: no folder \"" + folder + "\"");
+                result.output = output;
+                return result;
+            }
+        }
+
+        // run() that waits for the program, and stops the editor meanwhile:
+        // for an import or onBeforeExport, which need its files
+        inline RunResult runSync(const std::string& command, const std::string& folder = "") {
+            return detail_run::wait(command.c_str(), {}, folder);
+        }
+
+        inline RunResult runSync(const std::vector<std::string>& program, const std::string& folder = "") {
+            if (program.empty()) throw std::invalid_argument("Editor::runSync: the list needs a program");
+            return detail_run::wait("", program, folder);
+        }
+
+        inline RunResult runSync(std::initializer_list<std::string> program, const std::string& folder = "") {
+            return runSync(std::vector<std::string>(program), folder);
+        }
+
         // Stops a program; false when it had ended. Its function is not called
         inline bool cancel(int id) {
             const bool running = detail::api()->cancel(detail::api()->host, id) != 0;

@@ -16,6 +16,7 @@
 #include "util/FileUtils.h"
 #include "util/NativePlugins.h"
 #include "util/PluginScripts.h"
+#include "util/TextEncoding.h"
 #include "util/UIUtils.h"
 #include "util/Util.h"
 
@@ -75,9 +76,10 @@ namespace {
 
 #ifndef _WIN32
     volatile sig_atomic_t waitInterrupted = 0;
+    int waitDepth = 0;
 
-    void interruptWait(int) {
-        waitInterrupted = 1;
+    void interruptWait(int signal) {
+        waitInterrupted = signal;
     }
 #endif
 
@@ -86,7 +88,9 @@ namespace {
 #ifndef _WIN32
         struct sigaction oldInt = {};
         struct sigaction oldTerm = {};
-        InterruptGuard() {
+        bool resend;
+        explicit InterruptGuard(bool resend = false) : resend(resend) {
+            if (waitDepth++ > 0) return;
             waitInterrupted = 0;
             struct sigaction stop = {};
             stop.sa_handler = interruptWait;
@@ -95,11 +99,14 @@ namespace {
             sigaction(SIGTERM, &stop, &oldTerm);
         }
         ~InterruptGuard() {
+            if (--waitDepth > 0) return;
             sigaction(SIGINT, &oldInt, nullptr);
             sigaction(SIGTERM, &oldTerm, nullptr);
+            if (resend && waitInterrupted) raise(waitInterrupted);
         }
         bool isInterrupted() const { return waitInterrupted; }
 #else
+        explicit InterruptGuard(bool = false) {}
         bool isInterrupted() const { return false; }
 #endif
     };
@@ -524,6 +531,29 @@ std::string editor::ExtensionManager::prepareHeadless(const std::string& scene) 
     }
     cancelPlayRuns();
     return stopped;
+}
+
+int editor::ExtensionManager::runSync(const std::string& command, const std::vector<std::string>& program, const fs::path& folder, std::string& output) {
+    // the signal still ends the editor, after the program
+    const InterruptGuard interrupt(true);
+    if (interrupt.isInterrupted()) return -1;
+    CommandRunner runner;
+    runner.setRawOutput(true);
+    runner.setQuiet(true);
+    const auto read = [&output](const std::string& text) {
+        output += text;
+        // not at each read, as it moves all of it
+        if (output.size() > size_t(16) << 20) EditorExtension::trimOutput(output);
+    };
+    const std::future<bool> ended = std::async(std::launch::async, [&]() {
+        return program.empty() ? runner.run(command, folder, read) : runner.runProgram(program, folder, read);
+    });
+    while (ended.wait_for(std::chrono::milliseconds(20)) != std::future_status::ready) {
+        if (interrupt.isInterrupted() && !runner.isCancelRequested()) runner.cancel();
+    }
+    EditorExtension::trimOutput(output);
+    output = TextEncoding::consoleToUtf8(output);
+    return runner.getExitCode();
 }
 
 bool editor::ExtensionManager::waitRuns() {

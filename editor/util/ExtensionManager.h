@@ -38,6 +38,8 @@ namespace doriax::editor {
         // beforePlay and its programs; the reason when one stops it
         std::string prepareHeadless(const std::string& scene);
         bool closeHeadless();
+        // Waits for the program and returns its exit code
+        int runSync(const std::string& command, const std::vector<std::string>& program, const std::filesystem::path& folder, std::string& output);
         void updateHeadless();
         void reload();
         std::vector<std::string> takeTrustRequest();

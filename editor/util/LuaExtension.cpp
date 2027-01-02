@@ -543,19 +543,40 @@ namespace {
         return raise(L, failed);
     }
 
-    int luaRun(lua_State* L) {
-        const bool list = lua_istable(L, 1);
-        const char* command = list ? "" : luaL_checkstring(L, 1);
-        const lua_Integer count = list ? static_cast<lua_Integer>(lua_rawlen(L, 1)) : 0;
-        if (list && count == 0) return luaL_error(L, "Editor.run: the list needs a program");
+    // the size of the list with a program, 0 for a command
+    lua_Integer checkProgram(lua_State* L, const char* function) {
+        if (!lua_istable(L, 1)) {
+            luaL_checkstring(L, 1);
+            return 0;
+        }
+        const lua_Integer count = static_cast<lua_Integer>(lua_rawlen(L, 1));
+        if (count == 0) return luaL_error(L, "%s: the list needs a program", function);
         for (lua_Integer i = 1; i <= count; i++) {
             size_t length = 0;
             const bool text = lua_rawgeti(L, 1, i) == LUA_TSTRING;
             if (!text || std::strlen(lua_tolstring(L, -1, &length)) != length) {
-                return luaL_error(L, "Editor.run: item %d of the list must be a string, with no zero byte", static_cast<int>(i));
+                return luaL_error(L, "%s: item %d of the list must be a string, with no zero byte", function, static_cast<int>(i));
             }
             lua_pop(L, 1);
         }
+        return count;
+    }
+
+    std::vector<std::string> readProgram(lua_State* L, lua_Integer count) {
+        std::vector<std::string> program;
+        for (lua_Integer i = 1; i <= count; i++) {
+            // the options' __index may have changed the list since
+            lua_rawgeti(L, 1, i);
+            const char* text = lua_tostring(L, -1);
+            program.push_back(text ? text : "");
+            lua_pop(L, 1);
+        }
+        return program;
+    }
+
+    int luaRun(lua_State* L) {
+        const lua_Integer count = checkProgram(L, "Editor.run");
+        const char* command = count > 0 ? "" : lua_tostring(L, 1);
         luaL_checktype(L, 2, LUA_TFUNCTION);
         const bool options = !lua_isnoneornil(L, 3);
         if (options) luaL_checktype(L, 3, LUA_TTABLE);
@@ -570,14 +591,7 @@ namespace {
             editor::LuaExtension* extension = getExtension(L);
             fs::path folder;
             if (extension->getRunFolder(lua_isstring(L, 4) ? lua_tostring(L, 4) : "", folder)) {
-                std::vector<std::string> program;
-                for (lua_Integer i = 1; i <= count; i++) {
-                    // the options' __index may have changed the list since
-                    lua_rawgeti(L, 1, i);
-                    const char* text = lua_tostring(L, -1);
-                    program.push_back(text ? text : "");
-                    lua_pop(L, 1);
-                }
+                const std::vector<std::string> program = readProgram(L, count);
                 const auto done = std::make_shared<LuaFunction>(L, 2);
                 std::function<void(const std::string&)> line;
                 if (lua_isfunction(L, 5)) {
@@ -593,6 +607,29 @@ namespace {
             }
         }
         return luaL_error(L, "Editor.run: no folder \"%s\"", lua_tostring(L, 4));
+    }
+
+    int luaRunSync(lua_State* L) {
+        const lua_Integer count = checkProgram(L, "Editor.runSync");
+        const char* command = count > 0 ? "" : lua_tostring(L, 1);
+        const bool options = !lua_isnoneornil(L, 2);
+        if (options) luaL_checktype(L, 2, LUA_TTABLE);
+        lua_settop(L, 2);
+        if (options) lua_getfield(L, 2, "folder");
+        else lua_pushnil(L);
+        if (!lua_isnil(L, 3) && lua_type(L, 3) != LUA_TSTRING) return luaL_error(L, "Editor.runSync: folder must be a string");
+        {
+            editor::LuaExtension* extension = getExtension(L);
+            fs::path folder;
+            if (extension->getRunFolder(lua_isstring(L, 3) ? lua_tostring(L, 3) : "", folder)) {
+                std::string output;
+                const int code = extension->getManager().runSync(command, readProgram(L, count), folder, output);
+                lua_pushlstring(L, output.data(), output.size());
+                lua_pushinteger(L, code);
+                return 2;
+            }
+        }
+        return luaL_error(L, "Editor.runSync: no folder \"%s\"", lua_tostring(L, 3));
     }
 
     int luaStopPlay(lua_State* L) {
@@ -1105,6 +1142,7 @@ namespace {
         {"closeWindow", luaCloseWindow},
         {"call", luaCall},
         {"run", luaRun},
+        {"runSync", luaRunSync},
         {"cancel", luaCancel},
         {"stopPlay", luaStopPlay},
         {"tools", luaTools},

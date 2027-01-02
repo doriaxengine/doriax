@@ -254,6 +254,9 @@ typedef struct DoriaxEditorApi {
     /* A line after the items the menu of path has so far, as "My Tools";
      * "" is the Plugins menu. Returns NULL, or why not */
     const char* (*addMenuSeparator)(void* host, const char* path);
+    /* run() that waits for the program, and stops the editor meanwhile.
+     * Returns what it wrote, or NULL when the folder does not exist */
+    const char* (*runSync)(void* host, const char* command, const char* const* program, int programCount, const char* folder, int* code);
 } DoriaxEditorApi;
 
 /* What the plugin's library has. Start registers menus, windows, events and

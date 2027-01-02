@@ -212,6 +212,8 @@ namespace doriax::editor {
         std::string lastError;
 
         void updateRuns();
+        // Keeps the last 8 MB, cutting up to limit; returns what it cut
+        static size_t trimOutput(std::string& output, size_t limit = std::string::npos);
         const std::string& getStartError() const;
         // "ctrl+shift+b" read; returns why it can't be one
         static std::string readShortcut(const std::string& text, Shortcut& shortcut);

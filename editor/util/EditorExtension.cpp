@@ -666,6 +666,16 @@ void editor::EditorExtension::stopRuns() {
     runs.clear();
 }
 
+size_t editor::EditorExtension::trimOutput(std::string& output, size_t limit) {
+    const size_t keep = size_t(8) << 20;
+    if (output.size() <= keep) return 0;
+    size_t cut = std::min(output.size() - keep, limit);
+    // from the start of a character
+    while (cut < output.size() && (static_cast<unsigned char>(output[cut]) & 0xC0) == 0x80) cut++;
+    output.erase(0, cut);
+    return cut;
+}
+
 void editor::EditorExtension::updateRuns() {
     for (size_t i = 0; i < runs.size(); i++) {
         Run* run = runs[i].get();
@@ -690,18 +700,9 @@ void editor::EditorExtension::updateRuns() {
             run->line(TextEncoding::consoleToUtf8(line));
             callingRun = calling;
         }
-        const size_t keep = size_t(8) << 20;
-        if (run->output.size() > keep) {
-            // not into a line its function has not had yet
-            const size_t over = run->output.size() - keep;
-            // a line longer than all of it gives way too
-            const size_t cut = (run->line && run->lineStart > 0) ? std::min(over, run->lineStart) : over;
-            // from the start of a character
-            size_t whole = cut;
-            while (whole < run->output.size() && (static_cast<unsigned char>(run->output[whole]) & 0xC0) == 0x80) whole++;
-            run->output.erase(0, whole);
-            run->lineStart = run->lineStart > whole ? run->lineStart - whole : 0;
-        }
+        // a line not given yet stays whole, unless longer than all
+        const size_t cut = trimOutput(run->output, (run->line && run->lineStart > 0) ? run->lineStart : std::string::npos);
+        run->lineStart = run->lineStart > cut ? run->lineStart - cut : 0;
         if (!ended) continue;
 
         // out of the list first: its function can't cancel it

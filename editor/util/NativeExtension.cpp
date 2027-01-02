@@ -490,6 +490,17 @@ namespace {
         return self(host)->stopPlay(orEmpty(reason)) ? 1 : 0;
     }
 
+    const char* apiRunSync(void* host, const char* command, const char* const* program, int programCount, const char* folder, int* code) {
+        editor::NativeExtension* extension = self(host);
+        fs::path path;
+        if (!extension->getRunFolder(orEmpty(folder), path)) return nullptr;
+        std::string output;
+        const int ended = extension->getManager().runSync(orEmpty(command), texts(program, programCount), path, output);
+        if (code) *code = ended;
+        extension->resultText = std::move(output);
+        return extension->resultText.c_str();
+    }
+
     const char* apiExcludeFromExport(void* host, const char* const* patterns, int count) {
         editor::NativeExtension* extension = self(host);
         return extension->answer(extension->excludeFromExport(texts(patterns, count)));
@@ -582,6 +593,7 @@ editor::NativeExtension::NativeExtension(ExtensionManager& manager, const std::s
     api.addScriptType = apiAddScriptType;
     api.scriptOutputPath = apiScriptOutputPath;
     api.addMenuSeparator = apiAddMenuSeparator;
+    api.runSync = apiRunSync;
 }
 
 editor::NativeExtension::~NativeExtension() {
