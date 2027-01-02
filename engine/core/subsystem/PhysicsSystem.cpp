@@ -3649,6 +3649,8 @@ void PhysicsSystem::destroyCharacter3D(Character3DComponent& character){
 }
 
 void PhysicsSystem::setCharacter3DPosition(Entity entity, Character3DComponent& character, Vector3 position){
+    resolveWorldPose(scene, entity);
+
     // the next step takes it from the transform
     if (steppingWorld3D || insideCallback3D || !character.character){
         if (Transform* transform = scene->findComponent<Transform>(entity)){

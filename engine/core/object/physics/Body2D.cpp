@@ -6,6 +6,7 @@
 #include "object/Object.h"
 #include "component/Body2DComponent.h"
 #include "subsystem/PhysicsSystem.h"
+#include "subsystem/RenderSystem.h"
 #include "box2d/box2d.h"
 #include "object/physics/Contact2D.h"
 #include "util/Angle.h"
@@ -873,6 +874,8 @@ void Body2D::setPosition(Vector2 position){
     // jumps, not interpolated
     body.previousTransform.p = b2Body_GetPosition(body.body);
 
+    // its parents may have moved too
+    scene->getSystem<RenderSystem>()->updateTransformChain(entity);
     scene->getSystem<PhysicsSystem>()->updateTransformFromBody2D(entity, body, Engine::getInterpolationAlpha(), true, false);
 }
 
@@ -894,6 +897,7 @@ void Body2D::setAngle(float angle){
     b2Body_SetAwake(body.body, true);
     body.previousTransform.q = b2Body_GetRotation(body.body);
 
+    scene->getSystem<RenderSystem>()->updateTransformChain(entity);
     scene->getSystem<PhysicsSystem>()->updateTransformFromBody2D(entity, body, Engine::getInterpolationAlpha(), false, true);
 }
 
