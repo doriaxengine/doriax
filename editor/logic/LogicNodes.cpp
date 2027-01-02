@@ -3,6 +3,8 @@
 
 #include "LogicNodes.h"
 
+#include "networking/Network.h"
+#include "subsystem/UISystem.h"
 #include "util/ScriptEvents.h"
 #include "engine_api_suggestions.h"
 
@@ -112,6 +114,19 @@ namespace {
             letters |= std::isupper(static_cast<unsigned char>(c)) != 0;
         }
         return letters;
+    }
+
+    // what the engine passes for an input left alone; a bool stays off
+    editor::GraphValue getDefault(const std::string& type, const std::string& text) {
+        static const std::map<std::string, int> constants = {{"MOUSE_POINTER", UISystem::MOUSE_POINTER}, {"SERVER", Network::SERVER}};
+        float number = 0.0f;
+        if (!editor::LogicNodes::getEnumMembers(type).empty())
+            return text.substr(text.rfind(':') + 1);
+        if (type != "number")
+            return editor::GraphValue();
+        if (auto constant = constants.find(text); constant != constants.end())
+            return (float)constant->second;
+        return editor::GraphValue::parseNumber(text, number) ? editor::GraphValue(number) : editor::GraphValue();
     }
 
     bool startsWithWord(const std::string& name, const char* word) {
@@ -646,8 +661,7 @@ void editor::LogicNodes::addEngineApi() {
                 pin.name = paramName;
                 pin.label = editor::LogicNodes::getTitle(paramName);
                 pin.type = paramType.empty() ? "any" : paramType;
-                if (float number; pin.type == "number" && editor::GraphValue::parseNumber(standard, number))
-                    pin.value = number;
+                pin.value = getDefault(pin.type, standard);
                 inputs.push_back(pin);
                 const std::string argument = "{" + paramName + "}";
                 call += (count ? ", " : "") + argument;
