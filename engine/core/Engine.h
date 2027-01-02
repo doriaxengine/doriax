@@ -462,6 +462,7 @@ namespace doriax {
 
         // Fixed steps still to run in this frame, the current one included (1 outside the fixed phase).
         static int getFixedStepsLeft();
+        static bool isInFixedUpdate();
 
         static void setMouseCursor(CursorType type);
         static CursorType getMouseCursor();

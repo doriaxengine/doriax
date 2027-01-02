@@ -108,7 +108,7 @@ std::set<std::pair<int, int>> Engine::navigationSources;
 uint64_t Engine::lastTime = 0;
 uint64_t Engine::lastEditTime = 0;
 double Engine::updateTimeCount = 0;
-int Engine::fixedStepsLeft = 1;
+int Engine::fixedStepsLeft = 0;
 
 double Engine::deltatime = 0;
 float Engine::framerate = 0;
@@ -596,7 +596,11 @@ float Engine::getUpdateTime(){
 }
 
 int Engine::getFixedStepsLeft(){
-    return fixedStepsLeft;
+    return std::max(fixedStepsLeft, 1);
+}
+
+bool Engine::isInFixedUpdate(){
+    return fixedStepsLeft > 0;
 }
 
 double Engine::getInterpolationAlpha(){
@@ -1486,7 +1490,7 @@ void Engine::runFrame(bool draw){
                 fixedLoops++;
             }
 
-            fixedStepsLeft = 1;
+            fixedStepsLeft = 0;
 
             if (fixedLoops >= MAX_UPDATES_PER_FRAME) {
                 Log::warn("Dropping fixed-update steps - more than %i per frame", MAX_UPDATES_PER_FRAME);

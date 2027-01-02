@@ -11962,6 +11962,10 @@ void RenderSystem::updateTransformChain(Entity entity){
 }
 
 void RenderSystem::updateParentTransforms(Entity entity){
+    // there, a parent moves only when the step is done
+    if (Engine::isInFixedUpdate()){
+        return;
+    }
     if (Transform* transform = scene->findComponent<Transform>(entity)){
         updateTransformChain(transform->parent);
     }
