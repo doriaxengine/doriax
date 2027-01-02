@@ -18,7 +18,7 @@ set(DORIAX_WEB_PORTAL none CACHE STRING "Game portal SDK of web builds")
 set_property(CACHE DORIAX_WEB_PORTAL PROPERTY STRINGS ${DORIAX_WEB_PORTALS})
 set(DORIAX_WEB_PORTAL_GAME_ID "" CACHE STRING "Game ID for web portals that need one, like GameDistribution")
 set(DORIAX_WEB_MAX_PIXEL_RATIO 2 CACHE STRING "Most framebuffer pixels per CSS pixel of web builds")
-option(DORIAX_WEB_PROFILING_FUNCS "Keep function names in release WebAssembly builds" ON)
+option(DORIAX_WEB_PROFILING_FUNCS "Keep function names in release WebAssembly builds, OFF makes them smaller" ON)
 option(DORIAX_WEB_OPTIMIZE_SIZE "Optimize release WebAssembly builds for size (-Oz and LTO)" OFF)
 
 # =============================================================
@@ -272,24 +272,20 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
             endif()
         endif()
 
-        # DWARF limits the wasm optimizer, so release builds keep only the function names
-        set(EM_DEBUG_INFO "")
-        if(CMAKE_BUILD_TYPE STREQUAL "Debug" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
-            set(EM_DEBUG_INFO "-g")
-        else()
-            if(DORIAX_WEB_PROFILING_FUNCS)
-                set(EM_DEBUG_INFO "--profiling-funcs")
-            endif()
-            if(DORIAX_WEB_OPTIMIZE_SIZE)
-                add_compile_options(-Oz -flto)
-                add_link_options(-Oz -flto)
-            endif()
+        # DWARF limits the wasm optimizer, so release builds get the function names at most
+        set(EM_RELEASE "$<NOT:$<CONFIG:Debug,RelWithDebInfo>>")
+        if(DORIAX_WEB_PROFILING_FUNCS)
+            add_link_options($<${EM_RELEASE}:--profiling-funcs>)
+        endif()
+        if(DORIAX_WEB_OPTIMIZE_SIZE)
+            add_compile_options("$<${EM_RELEASE}:-Oz;-flto>")
+            add_link_options("$<${EM_RELEASE}:-Oz;-flto>")
         endif()
 
+        # _malloc and _free are for the JavaScript in EM_ASM
         list(APPEND PLATFORM_PROPERTIES
             LINK_FLAGS
-                "${EM_DEBUG_INFO} \
-                -s INITIAL_MEMORY=256MB \
+                "-s INITIAL_MEMORY=256MB \
                 -s STACK_SIZE=4MB \
                 -s EXPORTED_FUNCTIONS=\"['_getScreenWidth','_getScreenHeight','_changeCanvasSize','_main','_malloc','_free']\" \
                 -s EXPORTED_RUNTIME_METHODS=\"['ccall', 'cwrap']\" \
