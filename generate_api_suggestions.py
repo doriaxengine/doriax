@@ -515,9 +515,11 @@ def _cpp_callee(text):
     return m.group(1), m.group(2)
 
 
-# lua_CFunction wrappers that read a Lua table for an engine method
+# lua_CFunction wrappers that only make a Lua table of a list, or a list of a table
 RAW_CPP_CALLEES = {
     'destroyLuaEntities': ('EntityRegistry', 'destroyEntities'),
+    'getLuaFoundHosts': ('Network', 'getFoundHosts'),
+    'getLuaPeers': ('Network', 'getPeers'),
 }
 RE_RAW_CALLEE = re.compile(r'&\s*([A-Za-z0-9_]+)\s*[,)]')
 
