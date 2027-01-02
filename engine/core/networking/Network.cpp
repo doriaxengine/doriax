@@ -174,7 +174,10 @@ void Network::disconnect(int peer){
 bool Network::announce(const std::string& info, uint16_t port){
 #ifndef __EMSCRIPTEN__
     if (getSession().getPort() != 0){
-        announcedGeneration = getSession().getGeneration();
+        if (getSession().getGeneration() != announcedGeneration){
+            stopAnnounce();
+            announcedGeneration = getSession().getGeneration();
+        }
 
         return getDiscovery().announce(port, getSession().getPort(), info);
     }
