@@ -286,6 +286,7 @@ bool NetworkSession::host(std::vector<std::unique_ptr<NetworkTransport>> transpo
 
     this->transports = std::move(transports);
     this->maxPeers = maxPeers;
+    this->port = port;
     state = NetworkState::HOSTING;
     id = SERVER;
     since = getTime();
@@ -319,6 +320,7 @@ void NetworkSession::close(){
 
     state = NetworkState::OFFLINE;
     id = 0;
+    port = 0;
     lastPeerId = SERVER;
     lastPing = 0;
     lastDelayedTime = 0;
@@ -435,6 +437,10 @@ void NetworkSession::flush(){
 
 NetworkState NetworkSession::getState() const{
     return state;
+}
+
+uint16_t NetworkSession::getPort() const{
+    return port;
 }
 
 unsigned int NetworkSession::getGeneration() const{

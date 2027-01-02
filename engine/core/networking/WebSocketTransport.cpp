@@ -4,6 +4,7 @@
 #include "WebSocketTransport.h"
 
 #include "Log.h"
+#include "NetworkSocket.h"
 #include "util/Base64.h"
 
 #include <algorithm>
@@ -14,26 +15,12 @@
 #include <random>
 
 #ifdef _WIN32
-    #ifndef NOMINMAX
-    #define NOMINMAX
-    #endif
-    #include <winsock2.h>
-    #include <ws2tcpip.h>
-    typedef SOCKET SocketHandle;
-    const SocketHandle invalidSocket = INVALID_SOCKET;
     const int shutdownSend = SD_SEND;
 #else
-    #include <sys/types.h>
-    #include <sys/socket.h>
-    #include <netinet/in.h>
     #include <netinet/tcp.h>
     #include <netdb.h>
-    #include <fcntl.h>
     #include <poll.h>
-    #include <unistd.h>
     #include <cerrno>
-    typedef int SocketHandle;
-    const SocketHandle invalidSocket = -1;
     const int shutdownSend = SHUT_WR;
 #endif
 
@@ -65,30 +52,6 @@ namespace {
     const int sendFlags = 0;
 #endif
 
-    bool startSockets(){
-#ifdef _WIN32
-        static bool started = false;
-        if (!started){
-            WSADATA data;
-            started = (WSAStartup(MAKEWORD(2, 2), &data) == 0);
-        }
-        return started;
-#else
-        return true;
-#endif
-    }
-
-    void closeSocket(SocketHandle socket){
-        if (socket == invalidSocket){
-            return;
-        }
-#ifdef _WIN32
-        closesocket(socket);
-#else
-        ::close(socket);
-#endif
-    }
-
     bool wouldBlock(){
 #ifdef _WIN32
         return WSAGetLastError() == WSAEWOULDBLOCK;
@@ -98,12 +61,7 @@ namespace {
     }
 
     void prepareSocket(SocketHandle socket){
-#ifdef _WIN32
-        u_long nonBlocking = 1;
-        ioctlsocket(socket, FIONBIO, &nonBlocking);
-#else
-        fcntl(socket, F_SETFL, fcntl(socket, F_GETFL, 0) | O_NONBLOCK);
-#endif
+        setNonBlocking(socket);
         int on = 1;
         setsockopt(socket, IPPROTO_TCP, TCP_NODELAY, (const char*)&on, sizeof(on));
 #ifdef SO_NOSIGPIPE

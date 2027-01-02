@@ -51,6 +51,7 @@ namespace doriax {
         int id = 0;
         int lastPeerId = SERVER;
         int maxPeers = 0;
+        uint16_t port = 0;
         std::string version;
         // changes at every close(), which a callback may call
         unsigned int generation = 0;
@@ -118,6 +119,8 @@ namespace doriax {
         void flush();
 
         NetworkState getState() const;
+        // of a server, 0 without one
+        uint16_t getPort() const;
         // changes when the session closes, also to host or connect again
         unsigned int getGeneration() const;
         int getId() const;

@@ -1072,6 +1072,7 @@ if(EMSCRIPTEN)
 else()
     list(APPEND DORIAX_SRCS
         core/networking/ENetTransport.cpp
+        core/networking/NetworkDiscovery.cpp
         core/networking/WebSocketTransport.cpp
     )
 endif()

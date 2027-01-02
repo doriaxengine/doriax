@@ -331,6 +331,24 @@ namespace {
         return 1;
     }
 
+    int getLuaFoundHosts(lua_State* L){
+        std::vector<NetworkHost> hosts = Network::getFoundHosts();
+
+        lua_createtable(L, (int)hosts.size(), 0);
+        for (size_t i = 0; i < hosts.size(); i++){
+            lua_createtable(L, 0, 3);
+            lua_pushlstring(L, hosts[i].address.data(), hosts[i].address.size());
+            lua_setfield(L, -2, "address");
+            lua_pushinteger(L, hosts[i].port);
+            lua_setfield(L, -2, "port");
+            lua_pushlstring(L, hosts[i].info.data(), hosts[i].info.size());
+            lua_setfield(L, -2, "info");
+            lua_rawseti(L, -2, (lua_Integer)i + 1);
+        }
+
+        return 1;
+    }
+
     // NativePlugin.call(plugin, method, ...)
     int callLuaPlugin(lua_State* L){
         const char* plugin = luaL_checkstring(L, 1);
@@ -1153,6 +1171,20 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addFunction("__call", &FunctionSubscribe<void(std::string)>::call)
         .addFunction("call", &FunctionSubscribe<void(std::string)>::call)
         .addFunction("add", (bool (FunctionSubscribe<void(std::string)>::*)(const std::string&, lua_State*))&FunctionSubscribe<void(std::string)>::add)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<FunctionSubscribe<void(std::string,int)>>("FunctionSubscribe_V_SI")
+        .addFunction("__call", &FunctionSubscribe<void(std::string,int)>::call)
+        .addFunction("call", &FunctionSubscribe<void(std::string,int)>::call)
+        .addFunction("add", (bool (FunctionSubscribe<void(std::string,int)>::*)(const std::string&, lua_State*))&FunctionSubscribe<void(std::string,int)>::add)
+        .endClass();
+
+    luabridge::getGlobalNamespace(L)
+        .beginClass<FunctionSubscribe<void(std::string,int,std::string)>>("FunctionSubscribe_V_SIS")
+        .addFunction("__call", &FunctionSubscribe<void(std::string,int,std::string)>::call)
+        .addFunction("call", &FunctionSubscribe<void(std::string,int,std::string)>::call)
+        .addFunction("add", (bool (FunctionSubscribe<void(std::string,int,std::string)>::*)(const std::string&, lua_State*))&FunctionSubscribe<void(std::string,int,std::string)>::add)
         .endClass();
 
 #ifdef DORIAX_PHYSICS_2D
@@ -1987,6 +2019,16 @@ void LuaBinding::registerCoreClasses(lua_State *L){
             [] (const std::string& address, int port) { return Network::connect(address, (uint16_t)port); })
         .addStaticFunction("close", &Network::close)
         .addStaticFunction("disconnect", &Network::disconnect)
+        .addStaticFunction("announce",
+            [] (const std::string& info) { return Network::announce(info); },
+            [] (const std::string& info, int port) { return Network::announce(info, (uint16_t)port); })
+        .addStaticFunction("stopAnnounce", &Network::stopAnnounce)
+        .addStaticFunction("startSearch",
+            [] () { return Network::startSearch(); },
+            [] (int port) { return Network::startSearch((uint16_t)port); })
+        .addStaticFunction("stopSearch", &Network::stopSearch)
+        .addStaticFunction("getFoundHosts", &getLuaFoundHosts)
+        .addStaticFunction("getLocalAddress", &Network::getLocalAddress)
         .addStaticProperty("state", &Network::getState)
         .addStaticFunction("isServer", &Network::isServer)
         .addStaticFunction("isConnected", &Network::isConnected)
@@ -2013,5 +2055,7 @@ void LuaBinding::registerCoreClasses(lua_State *L){
         .addStaticProperty("onConnected", [] () { return &Network::onConnected; }, [] (lua_State* L) { Network::onConnected = L; })
         .addStaticProperty("onConnectionFailed", [] () { return &Network::onConnectionFailed; }, [] (lua_State* L) { Network::onConnectionFailed = L; })
         .addStaticProperty("onDisconnected", [] () { return &Network::onDisconnected; }, [] (lua_State* L) { Network::onDisconnected = L; })
+        .addStaticProperty("onHostFound", [] () { return &Network::onHostFound; }, [] (lua_State* L) { Network::onHostFound = L; })
+        .addStaticProperty("onHostLost", [] () { return &Network::onHostLost; }, [] (lua_State* L) { Network::onHostLost = L; })
         .endClass();
 }

@@ -605,6 +605,7 @@
 		F37B1C8358CB5EB3EBE70B3A /* WebPortal.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CEC8376B872CD830EFEEEEB9 /* WebPortal.cpp */; };
 		A1D4E7B2905C4F6381B2C7D1 /* NativePlugin.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D4E7B2905C4F6381B2C7D4 /* NativePlugin.cpp */; };
 		65776F3A8F4747C0463D2F62 /* ENetTransport.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 236E8FA82A518585D8E07D62 /* ENetTransport.cpp */; };
+		B69394A34082ED8D1428D4EB /* NetworkDiscovery.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D4F411CFE5082C40E6BD565F /* NetworkDiscovery.cpp */; };
 		46F36CCADC7FD88D816F7F76 /* Network.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9C55134AAA7FAB85579BD621 /* Network.cpp */; };
 		FFFEEFC32C4FD8372D78266B /* NetworkSession.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DE91414F8E6642D2471E3990 /* NetworkSession.cpp */; };
 		BDB4658B293002F1993236DA /* Packet.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E1115CB9C76300C513834993 /* Packet.cpp */; };
@@ -613,6 +614,7 @@
 		C62CFC18C760189F8AF8A75C /* WebPortal.cpp in Sources */ = {isa = PBXBuildFile; fileRef = CEC8376B872CD830EFEEEEB9 /* WebPortal.cpp */; };
 		A1D4E7B2905C4F6381B2C7D2 /* NativePlugin.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A1D4E7B2905C4F6381B2C7D4 /* NativePlugin.cpp */; };
 		ECDEDA9359E7F90584E3DE42 /* ENetTransport.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 236E8FA82A518585D8E07D62 /* ENetTransport.cpp */; };
+		E221952989B5F7AE5C2CA49C /* NetworkDiscovery.cpp in Sources */ = {isa = PBXBuildFile; fileRef = D4F411CFE5082C40E6BD565F /* NetworkDiscovery.cpp */; };
 		9AD233C5853B12E6026C018F /* Network.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 9C55134AAA7FAB85579BD621 /* Network.cpp */; };
 		97E7D07CE2CB771B232D6299 /* NetworkSession.cpp in Sources */ = {isa = PBXBuildFile; fileRef = DE91414F8E6642D2471E3990 /* NetworkSession.cpp */; };
 		A03FC8AF0E8CF172A2C6279D /* Packet.cpp in Sources */ = {isa = PBXBuildFile; fileRef = E1115CB9C76300C513834993 /* Packet.cpp */; };
@@ -2401,7 +2403,10 @@
 		CEC8376B872CD830EFEEEEB9 /* WebPortal.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = WebPortal.cpp; sourceTree = "<group>"; };
 		A1D4E7B2905C4F6381B2C7D4 /* NativePlugin.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = NativePlugin.cpp; sourceTree = "<group>"; };
 		236E8FA82A518585D8E07D62 /* ENetTransport.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = ENetTransport.cpp; sourceTree = "<group>"; };
+		D4F411CFE5082C40E6BD565F /* NetworkDiscovery.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = NetworkDiscovery.cpp; sourceTree = "<group>"; };
 		C2E2DD521664ECF583A6C97B /* ENetTransport.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = ENetTransport.h; sourceTree = "<group>"; };
+		D9C3F04747EDC1F2CE5EF78B /* NetworkDiscovery.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NetworkDiscovery.h; sourceTree = "<group>"; };
+		87CB0DD046560112BE60E9C2 /* NetworkSocket.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = NetworkSocket.h; sourceTree = "<group>"; };
 		9C55134AAA7FAB85579BD621 /* Network.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = Network.cpp; sourceTree = "<group>"; };
 		18D66EECD9880E426F82A12B /* Network.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = Network.h; sourceTree = "<group>"; };
 		DE91414F8E6642D2471E3990 /* NetworkSession.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = NetworkSession.cpp; sourceTree = "<group>"; };
@@ -3683,6 +3688,9 @@
 			children = (
 				C2E2DD521664ECF583A6C97B /* ENetTransport.h */,
 				236E8FA82A518585D8E07D62 /* ENetTransport.cpp */,
+				D4F411CFE5082C40E6BD565F /* NetworkDiscovery.cpp */,
+				D9C3F04747EDC1F2CE5EF78B /* NetworkDiscovery.h */,
+				87CB0DD046560112BE60E9C2 /* NetworkSocket.h */,
 				18D66EECD9880E426F82A12B /* Network.h */,
 				9C55134AAA7FAB85579BD621 /* Network.cpp */,
 				CC0473DD56327A7FE0176D76 /* NetworkSession.h */,
@@ -8032,6 +8040,7 @@
 				F37B1C8358CB5EB3EBE70B3A /* WebPortal.cpp in Sources */,
 				A1D4E7B2905C4F6381B2C7D1 /* NativePlugin.cpp in Sources */,
 				65776F3A8F4747C0463D2F62 /* ENetTransport.cpp in Sources */,
+				B69394A34082ED8D1428D4EB /* NetworkDiscovery.cpp in Sources */,
 				46F36CCADC7FD88D816F7F76 /* Network.cpp in Sources */,
 				FFFEEFC32C4FD8372D78266B /* NetworkSession.cpp in Sources */,
 				BDB4658B293002F1993236DA /* Packet.cpp in Sources */,
@@ -8286,6 +8295,7 @@
 				C62CFC18C760189F8AF8A75C /* WebPortal.cpp in Sources */,
 				A1D4E7B2905C4F6381B2C7D2 /* NativePlugin.cpp in Sources */,
 				ECDEDA9359E7F90584E3DE42 /* ENetTransport.cpp in Sources */,
+				E221952989B5F7AE5C2CA49C /* NetworkDiscovery.cpp in Sources */,
 				9AD233C5853B12E6026C018F /* Network.cpp in Sources */,
 				97E7D07CE2CB771B232D6299 /* NetworkSession.cpp in Sources */,
 				A03FC8AF0E8CF172A2C6279D /* Packet.cpp in Sources */,

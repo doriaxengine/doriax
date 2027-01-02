@@ -200,6 +200,8 @@ const std::vector<ScriptEvent>& eventList() {
         {S::Network, "onConnected", "Client", "The server accepted the connection", {}},
         {S::Network, "onConnectionFailed", "Client", "No connection: unreachable, timeout, version, full or protocol", {{"std::string", "reason"}}},
         {S::Network, "onDisconnected", "Client", "The server closed or was lost", {}},
+        {S::Network, "onHostFound", "Local Network", "A search found a server, or its text changed", {{"std::string", "address"}, {"int", "port"}, {"std::string", "info"}}},
+        {S::Network, "onHostLost", "Local Network", "A server found by a search stopped answering", {{"std::string", "address"}, {"int", "port"}}},
 
         {S::NativePlugin, "onEvent", nullptr, "A plugin sent an event, with its values",
          {{"std::string", "plugin"}, {"std::string", "event"}, {"std::vector<doriax::PluginValue>", "values"}}},

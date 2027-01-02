@@ -6,6 +6,7 @@
 
 #include "Export.h"
 #include "Log.h"
+#include "NetworkDiscovery.h"
 #include "NetworkSession.h"
 #include "ecs/Entity.h"
 #include "util/FunctionSubscribe.h"
@@ -73,6 +74,17 @@ namespace doriax {
         static void close();
         // server only
         static void disconnect(int peer);
+
+        // to searches of the local network, called again to change the text
+        // on UDP port 29560, or another that the searches use too
+        static bool announce(const std::string& info, uint16_t port = 0);
+        static void stopAnnounce();
+        // not in web builds
+        static bool startSearch(uint16_t port = 0);
+        static void stopSearch();
+        static std::vector<NetworkHost> getFoundHosts();
+        // IPv4 of this device on its network, empty without one
+        static std::string getLocalAddress();
 
         static NetworkState getState();
         // hosting, also offline
@@ -155,6 +167,9 @@ namespace doriax {
         // unreachable, timeout, version, full or protocol
         static FunctionSubscribe<void(std::string)> onConnectionFailed;
         static FunctionSubscribe<void()> onDisconnected;
+        // of a search: address, port and text, also when the text changes
+        static FunctionSubscribe<void(std::string, int, std::string)> onHostFound;
+        static FunctionSubscribe<void(std::string, int)> onHostLost;
     };
 
 }
