@@ -328,13 +328,17 @@ void NetworkDiscovery::readAnswers(double time, std::vector<NetworkHost>& appear
             continue;
         }
 
-        auto it = std::find_if(found.begin(), found.end(), [hostId](const Found& item){ return item.id == hostId; });
+        // one announced again has another id
+        auto it = std::find_if(found.begin(), found.end(), [hostId, &host](const Found& item){
+            return item.id == hostId || (item.host.address == host.address && item.host.port == host.port);
+        });
         if (it == found.end()){
             if (found.size() < maxFoundHosts){
                 found.push_back({hostId, time, host});
                 appeared.push_back(host);
             }
         }else if (it->host.address == host.address){
+            it->id = hostId;
             it->time = time;
             if (it->host.info != host.info){
                 it->host.info = host.info;
