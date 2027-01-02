@@ -3,14 +3,26 @@ name: Engine Emscripten
 on: [push, pull_request]
 
 env:
-  BUILD_TYPE: Debug
   TARGET: doriax-project
 
 jobs:
   build:
-    name: Build for Emscripten
+    name: Build for ${{ matrix.config.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        config:
+        - {
+            name: "Emscripten",
+            build_type: "Debug"
+          }
+        - {
+            name: "Emscripten for size",
+            build_type: "Release",
+            options: "-DDORIAX_WEB_OPTIMIZE_SIZE=ON -DDORIAX_WEB_PROFILING_FUNCS=OFF"
+          }
 
     steps:
       - uses: actions/checkout@v6
@@ -37,9 +49,10 @@ jobs:
           emcmake cmake \
             -S engine \
             -B build \
-            -DCMAKE_BUILD_TYPE=${{env.BUILD_TYPE}} \
+            -DCMAKE_BUILD_TYPE=${{ matrix.config.build_type }} \
+            ${{ matrix.config.options }} \
             -G "Ninja" \
             -DCMAKE_INSTALL_PREFIX:PATH=instdir
 
       - name: Build
-        run: cmake --build build --config ${{env.BUILD_TYPE}} --target ${{env.TARGET}}
+        run: cmake --build build --config ${{ matrix.config.build_type }} --target ${{env.TARGET}}
