@@ -31,6 +31,7 @@
 #include <filesystem>
 #include <limits>
 #include <numeric>
+#include <set>
 #include <sstream>
 #include <thread>
 #include <utility>
@@ -1466,6 +1467,52 @@ bool MeshSystem::loadGLTFFile(tinygltf::TinyGLTF& loader, tinygltf::Model* model
             texture.source = webp->second.Get("source").GetNumberAsInt();
         }
     }
+
+    std::set<std::string> extensions(model->extensionsRequired.begin(), model->extensionsRequired.end());
+    // often listed by models that move no UV, and not required by gltfpack, which scales them
+    extensions.erase("KHR_texture_transform");
+    for (const tinygltf::Material& material : model->materials){
+        const tinygltf::PbrMetallicRoughness& pbr = material.pbrMetallicRoughness;
+        for (const tinygltf::ExtensionMap* texture : {&pbr.baseColorTexture.extensions, &pbr.metallicRoughnessTexture.extensions,
+                &material.normalTexture.extensions, &material.occlusionTexture.extensions, &material.emissiveTexture.extensions}){
+            const auto transform = texture->find("KHR_texture_transform");
+            if (transform != texture->end() && (transform->second.Has("offset") || transform->second.Has("scale") || transform->second.Has("rotation"))){
+                extensions.insert(transform->first);
+            }
+        }
+    }
+    for (const char* supported : {"KHR_mesh_quantization", "KHR_materials_emissive_strength", "EXT_texture_webp"}){
+        extensions.erase(supported);
+    }
+    for (const std::string& extension : extensions){
+        (*warn) += "Extension not supported, the model may look wrong: " + extension + "\n";
+    }
+
+    // colors, joints and weights are bound as they are
+    std::map<std::pair<int, int>, int> floatViews;
+    auto convertAttributes = [model, &floatViews](const std::map<std::string, int>& attributes){
+        for (const auto& [name, accessor] : attributes){
+            const bool converts = name == "POSITION" || name == "NORMAL" || name == "TANGENT" || name.rfind("TEXCOORD_", 0) == 0;
+            if (converts && isValidGLTFIndex(accessor, model->accessors)){
+                convertGLTFAccessorToFloat(model->accessors[accessor], *model, floatViews);
+            }
+        }
+    };
+    for (const tinygltf::Mesh& mesh : model->meshes){
+        for (const tinygltf::Primitive& primitive : mesh.primitives){
+            convertAttributes(primitive.attributes);
+            for (const auto& target : primitive.targets){
+                convertAttributes(target);
+            }
+        }
+    }
+    for (const tinygltf::Animation& animation : model->animations){
+        for (const tinygltf::AnimationSampler& sampler : animation.samplers){
+            if (isValidGLTFIndex(sampler.output, model->accessors)){
+                convertGLTFAccessorToFloat(model->accessors[sampler.output], *model, floatViews);
+            }
+        }
+    }
     return loaded;
 }
 
@@ -2344,12 +2391,12 @@ int MeshSystem::convertGLTFByteIndicesToShort(const tinygltf::Accessor& indexAcc
     return static_cast<int>(model.gltfModel->bufferViews.size()) - 1;
 }
 
-int MeshSystem::materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, ModelComponent& model){
+int MeshSystem::materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, tinygltf::Model& model){
     // A sparse accessor may omit bufferView entirely; in that case its dense base is all zeroes.
     // GPU vertex buffers cannot consume the sparse index/value representation directly, so expand
     // it once into a tightly packed synthetic buffer and update the cached tinygltf accessor. The
     // updated accessor is then reused by later instances of the same pooled model.
-    if (!model.gltfModel || !accessor.sparse.isSparse) {
+    if (!accessor.sparse.isSparse) {
         return accessor.bufferView;
     }
 
@@ -2367,22 +2414,22 @@ int MeshSystem::materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, Mode
     denseBuffer.data.assign(denseSize, 0);
 
     auto validViewRange = [&](const tinygltf::BufferView& view, size_t relativeOffset, size_t bytes) -> bool {
-        if (!isValidGLTFIndex(view.buffer, model.gltfModel->buffers) ||
+        if (!isValidGLTFIndex(view.buffer, model.buffers) ||
                 relativeOffset > view.byteLength || bytes > view.byteLength - relativeOffset) {
             return false;
         }
-        const std::vector<unsigned char>& data = model.gltfModel->buffers[view.buffer].data;
+        const std::vector<unsigned char>& data = model.buffers[view.buffer].data;
         return view.byteOffset <= data.size() && relativeOffset <= data.size() - view.byteOffset &&
                bytes <= data.size() - view.byteOffset - relativeOffset;
     };
 
     // Copy the optional dense base while removing any source byte stride.
     if (accessor.bufferView >= 0) {
-        if (!isValidGLTFIndex(accessor.bufferView, model.gltfModel->bufferViews)) {
+        if (!isValidGLTFIndex(accessor.bufferView, model.bufferViews)) {
             Log::warn("Sparse GLTF accessor has invalid base buffer view %i", accessor.bufferView);
             return -1;
         }
-        const tinygltf::BufferView& baseView = model.gltfModel->bufferViews[accessor.bufferView];
+        const tinygltf::BufferView& baseView = model.bufferViews[accessor.bufferView];
         const int baseStride = accessor.ByteStride(baseView);
         if (baseStride < static_cast<int>(elementSize) ||
                 accessor.count - 1 > (std::numeric_limits<size_t>::max() - elementSize) / static_cast<size_t>(baseStride)) {
@@ -2394,7 +2441,7 @@ int MeshSystem::materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, Mode
             Log::warn("Sparse GLTF accessor base range is out of bounds");
             return -1;
         }
-        const std::vector<unsigned char>& baseData = model.gltfModel->buffers[baseView.buffer].data;
+        const std::vector<unsigned char>& baseData = model.buffers[baseView.buffer].data;
         const unsigned char* base = baseData.data() + baseView.byteOffset + accessor.byteOffset;
         for (size_t i = 0; i < accessor.count; i++) {
             std::memcpy(denseBuffer.data.data() + i * elementSize,
@@ -2407,8 +2454,8 @@ int MeshSystem::materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, Mode
 
     const tinygltf::Accessor::Sparse& sparse = accessor.sparse;
     if (sparse.count <= 0 || static_cast<size_t>(sparse.count) > accessor.count ||
-            !isValidGLTFIndex(sparse.indices.bufferView, model.gltfModel->bufferViews) ||
-            !isValidGLTFIndex(sparse.values.bufferView, model.gltfModel->bufferViews)) {
+            !isValidGLTFIndex(sparse.indices.bufferView, model.bufferViews) ||
+            !isValidGLTFIndex(sparse.values.bufferView, model.bufferViews)) {
         Log::warn("Sparse GLTF accessor has invalid sparse metadata");
         return -1;
     }
@@ -2432,16 +2479,16 @@ int MeshSystem::materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, Mode
         return -1;
     }
 
-    const tinygltf::BufferView& indexView = model.gltfModel->bufferViews[sparse.indices.bufferView];
-    const tinygltf::BufferView& valueView = model.gltfModel->bufferViews[sparse.values.bufferView];
+    const tinygltf::BufferView& indexView = model.bufferViews[sparse.indices.bufferView];
+    const tinygltf::BufferView& valueView = model.bufferViews[sparse.values.bufferView];
     if (!validViewRange(indexView, sparse.indices.byteOffset, sparseCount * indexSize) ||
             !validViewRange(valueView, sparse.values.byteOffset, sparseCount * elementSize)) {
         Log::warn("Sparse GLTF accessor index/value range is out of bounds");
         return -1;
     }
 
-    const std::vector<unsigned char>& indexData = model.gltfModel->buffers[indexView.buffer].data;
-    const std::vector<unsigned char>& valueData = model.gltfModel->buffers[valueView.buffer].data;
+    const std::vector<unsigned char>& indexData = model.buffers[indexView.buffer].data;
+    const std::vector<unsigned char>& valueData = model.buffers[valueView.buffer].data;
     const unsigned char* indices = indexData.data() + indexView.byteOffset + sparse.indices.byteOffset;
     const unsigned char* values = valueData.data() + valueView.byteOffset + sparse.values.byteOffset;
 
@@ -2456,8 +2503,8 @@ int MeshSystem::materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, Mode
                     values + i * elementSize, elementSize);
     }
 
-    model.gltfModel->buffers.push_back(std::move(denseBuffer));
-    const int denseBufferIndex = static_cast<int>(model.gltfModel->buffers.size()) - 1;
+    model.buffers.push_back(std::move(denseBuffer));
+    const int denseBufferIndex = static_cast<int>(model.buffers.size()) - 1;
 
     tinygltf::BufferView denseView;
     denseView.buffer = denseBufferIndex;
@@ -2466,14 +2513,88 @@ int MeshSystem::materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, Mode
     denseView.byteStride = 0;
     denseView.target = 34962; // GL_ARRAY_BUFFER
     denseView.name = "sparse_accessor_synth";
-    model.gltfModel->bufferViews.push_back(std::move(denseView));
-    const int denseViewIndex = static_cast<int>(model.gltfModel->bufferViews.size()) - 1;
+    model.bufferViews.push_back(std::move(denseView));
+    const int denseViewIndex = static_cast<int>(model.bufferViews.size()) - 1;
 
     accessor.bufferView = denseViewIndex;
     accessor.byteOffset = 0;
     accessor.sparse.isSparse = false;
     accessor.sparse.count = 0;
     return denseViewIndex;
+}
+
+void MeshSystem::convertGLTFAccessorToFloat(tinygltf::Accessor& accessor, tinygltf::Model& model, std::map<std::pair<int, int>, int>& floatViews){
+    AttributeDataType dataType;
+    if (!getGLTFDataType(accessor.componentType, dataType) || dataType == AttributeDataType::FLOAT || dataType == AttributeDataType::UNSIGNED_INT) {
+        return;
+    }
+    if (accessor.sparse.isSparse && materializeGLTFSparseAccessor(accessor, model) < 0) {
+        return;
+    }
+    const unsigned char* data = getGLTFViewData(model, accessor.bufferView);
+    if (!data || accessor.count == 0) {
+        return;
+    }
+
+    const tinygltf::BufferView& view = model.bufferViews[accessor.bufferView];
+    const int componentCount = tinygltf::GetNumComponentsInType(static_cast<uint32_t>(accessor.type));
+    const int componentSize = tinygltf::GetComponentSizeInBytes(static_cast<uint32_t>(accessor.componentType));
+    const int stride = accessor.ByteStride(view);
+    const size_t elementSize = static_cast<size_t>(componentCount) * componentSize;
+    if (componentCount <= 0 || stride < static_cast<int>(elementSize) ||
+            view.byteLength < elementSize || accessor.byteOffset > view.byteLength - elementSize ||
+            accessor.count - 1 > (view.byteLength - elementSize - accessor.byteOffset) / stride) {
+        Log::error("GLTF quantized range out of bounds");
+        return;
+    }
+
+    auto toFloat = [&](const unsigned char* source) -> float {
+        float value, limit;
+        if (dataType == AttributeDataType::BYTE) {
+            value = static_cast<int8_t>(*source);
+            limit = 127.0f;
+        } else if (dataType == AttributeDataType::UNSIGNED_BYTE) {
+            value = *source;
+            limit = 255.0f;
+        } else {
+            uint16_t bits;
+            std::memcpy(&bits, source, sizeof(bits));
+            const bool isSigned = dataType == AttributeDataType::SHORT;
+            value = isSigned ? static_cast<int16_t>(bits) : bits;
+            limit = isSigned ? 32767.0f : 65535.0f;
+        }
+        return accessor.normalized ? std::max(value / limit, -1.0f) : value;
+    };
+
+    std::vector<float> values;
+    values.reserve(accessor.count * componentCount);
+    for (size_t i = 0; i < accessor.count; i++) {
+        for (int c = 0; c < componentCount; c++) {
+            values.push_back(toFloat(data + accessor.byteOffset + i * stride + c * componentSize));
+        }
+    }
+
+    // what shared a view still does, as each view takes a buffer of the mesh
+    const auto [shared, added] = floatViews.try_emplace({accessor.bufferView, componentCount}, static_cast<int>(model.bufferViews.size()));
+    if (added) {
+        tinygltf::BufferView floatView;
+        floatView.buffer = static_cast<int>(model.buffers.size());
+        floatView.target = view.target;
+        floatView.name = "float_synth";
+        model.buffers.emplace_back();
+        model.bufferViews.push_back(std::move(floatView));
+    }
+    tinygltf::BufferView& floatView = model.bufferViews[shared->second];
+    std::vector<unsigned char>& floats = model.buffers[floatView.buffer].data;
+    const size_t offset = floats.size();
+    floats.resize(offset + values.size() * sizeof(float));
+    std::memcpy(floats.data() + offset, values.data(), floats.size() - offset);
+    floatView.byteLength = floats.size();
+
+    accessor.bufferView = shared->second;
+    accessor.byteOffset = offset;
+    accessor.componentType = TINYGLTF_COMPONENT_TYPE_FLOAT;
+    accessor.normalized = false;
 }
 
 int MeshSystem::bakeGLTFTransformedAttribute(const tinygltf::Accessor& accessor, const Matrix4& matrix, const Matrix3& normalMatrix, bool isNormal, ModelComponent& model){
@@ -6366,7 +6487,7 @@ bool MeshSystem::buildGLTF(Entity entity, const std::string& filename, const std
                     }
 
                     tinygltf::Accessor& accessor = model.gltfModel->accessors[attribMorph.second];
-                    if (accessor.sparse.isSparse && materializeGLTFSparseAccessor(accessor, model) < 0) {
+                    if (accessor.sparse.isSparse && materializeGLTFSparseAccessor(accessor, *model.gltfModel) < 0) {
                         continue;
                     }
                     if (!isValidGLTFIndex(accessor.bufferView, model.gltfModel->bufferViews)) {
@@ -6875,7 +6996,6 @@ bool MeshSystem::getGLTFChannelKeys(const ModelComponent& model, int animationIn
         return false;
     }
 
-    //TODO: Implement rotation and weights non float
     if (accessorOut.componentType != TINYGLTF_COMPONENT_TYPE_FLOAT) {
         Log::error("Cannot load animation: %s, channel %i: no float elements", animation.name.c_str(), channelIndex);
         return false;

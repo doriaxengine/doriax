@@ -7109,6 +7109,7 @@ static nlohmann::json readGltfJson(const fs::path& path, uintmax_t size) {
 
 // External buffers MeshSystem::loadGLTF gives a model: each distinct buffer view a mesh component
 // reads, plus a view per primitive for byte indices, integer colors, sparse morphs and baked transforms.
+// The quantized attributes of a view share one of floats for each number of components.
 static unsigned int countGltfExternalBuffers(const fs::path& path, bool merged) {
     struct Count {
         uintmax_t size = 0;
@@ -7144,13 +7145,16 @@ static unsigned int countGltfExternalBuffers(const fs::path& path, bool merged) 
 
         // buffers of the given mesh nodes put on one component
         auto countBuffers = [&](const std::vector<size_t>& meshNodes, bool baked) {
-            std::set<size_t> views;
+            std::set<std::pair<size_t, std::string>> views;
             unsigned int generated = 0;
-            auto add = [&](const nlohmann::json& accessor, bool copied) {
-                if (copied) {
+            auto add = [&](const std::string& name, const nlohmann::json& accessor, bool copied) {
+                const int component = accessor.value("componentType", 0);
+                const bool quantized = component != TINYGLTF_COMPONENT_TYPE_FLOAT && component != TINYGLTF_COMPONENT_TYPE_UNSIGNED_INT &&
+                    (name == "POSITION" || name == "NORMAL" || name == "TANGENT" || name.rfind("TEXCOORD_", 0) == 0);
+                if (copied || (quantized && accessor.contains("sparse"))) {
                     generated++;
                 } else if (accessor.contains("bufferView")) {
-                    views.insert(accessor["bufferView"].get<size_t>());
+                    views.insert({accessor["bufferView"].get<size_t>(), quantized ? accessor.value("type", "") : ""});
                 }
             };
             for (size_t node : meshNodes) {
@@ -7160,7 +7164,7 @@ static unsigned int countGltfExternalBuffers(const fs::path& path, bool merged) 
                         continue;
                     }
                     const nlohmann::json& indices = accessors.at(primitive["indices"].get<size_t>());
-                    add(indices, indices.value("componentType", 0) == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE);
+                    add("", indices, indices.value("componentType", 0) == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE);
 
                     for (const auto& attribute : primitive.at("attributes").items()) {
                         const nlohmann::json& accessor = accessors.at(attribute.value().get<size_t>());
@@ -7169,15 +7173,15 @@ static unsigned int countGltfExternalBuffers(const fs::path& path, bool merged) 
                         const std::string type = accessor.value("type", "");
                         const bool color = name == "COLOR_0" && type == "VEC3" &&
                             (component == TINYGLTF_COMPONENT_TYPE_UNSIGNED_BYTE || component == TINYGLTF_COMPONENT_TYPE_UNSIGNED_SHORT);
-                        const bool bake = baked && component == TINYGLTF_COMPONENT_TYPE_FLOAT &&
+                        const bool bake = baked &&
                             (((name == "POSITION" || name == "NORMAL") && type == "VEC3") || (name == "TANGENT" && type == "VEC4"));
-                        add(accessor, color || bake);
+                        add(name, accessor, color || bake);
                     }
 
                     for (const nlohmann::json& target : primitive.value("targets", nlohmann::json::array())) {
-                        for (const nlohmann::json& index : target) {
-                            const nlohmann::json& accessor = accessors.at(index.get<size_t>());
-                            add(accessor, accessor.contains("sparse"));
+                        for (const auto& attribute : target.items()) {
+                            const nlohmann::json& accessor = accessors.at(attribute.value().get<size_t>());
+                            add(attribute.key(), accessor, accessor.contains("sparse"));
                         }
                     }
                 }

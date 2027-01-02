@@ -246,6 +246,7 @@ sg_vertex_format SokolObject::getVertexFormat(unsigned int elements, AttributeDa
         if (elements == 4)
             return SG_VERTEXFORMAT_FLOAT4;
     }
+    Log::error("No vertex format for %u elements of data type %i", elements, static_cast<int>(dataType));
     return SG_VERTEXFORMAT_INVALID;
 }
 

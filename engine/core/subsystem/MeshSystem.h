@@ -28,6 +28,7 @@
 
 #include <functional>
 #include <future>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -153,7 +154,9 @@ namespace doriax{
         static bool getGLTFDataType(int componentType, AttributeDataType& dataType);
         bool loadGLTFBuffer(int bufferViewIndex, MeshComponent& mesh, ModelComponent& model, const int stride, std::vector<std::string>& loadedBuffers);
         int convertGLTFByteIndicesToShort(const tinygltf::Accessor& indexAccessor, ModelComponent& model);
-        int materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, ModelComponent& model);
+        static int materializeGLTFSparseAccessor(tinygltf::Accessor& accessor, tinygltf::Model& model);
+        // Everything else reads positions, normals, tangents, UVs and animation keys as floats
+        static void convertGLTFAccessorToFloat(tinygltf::Accessor& accessor, tinygltf::Model& model, std::map<std::pair<int, int>, int>& floatViews);
         int bakeGLTFTransformedAttribute(const tinygltf::Accessor& accessor, const Matrix4& matrix, const Matrix3& normalMatrix, bool isNormal, ModelComponent& model);
         int bakeGLTFTransformedTangent(const tinygltf::Accessor& accessor, const Matrix3& tangentMatrix, ModelComponent& model);
         // The bake helpers need float positions, normals and tangents, and no morph targets
