@@ -334,8 +334,9 @@ void NetworkDiscovery::readAnswers(double time, std::vector<NetworkHost>& appear
         }
 
         // one announced again has another id
-        auto it = std::find_if(found.begin(), found.end(), [hostId, &host](const Found& item){
-            return item.id == hostId || (item.host.address == host.address && item.host.port == host.port);
+        auto isHost = [&host](const NetworkHost& known){ return known.address == host.address && known.port == host.port; };
+        auto it = std::find_if(found.begin(), found.end(), [&](const Found& item){
+            return item.id == hostId || isHost(item.host) || isHost(item.other);
         });
         if (it == found.end()){
             if (found.size() < maxFoundHosts){
@@ -343,13 +344,19 @@ void NetworkDiscovery::readAnswers(double time, std::vector<NetworkHost>& appear
                 appeared.push_back(host);
             }
         }else if (it->host.address == host.address){
-            it->id = hostId;
+            // the other address was of the one before
+            if (it->id != hostId){
+                it->id = hostId;
+                it->other = {};
+                it->otherTime = 0;
+            }
             it->time = time;
             if (it->host.info != host.info){
                 it->host.info = host.info;
                 appeared.push_back(host);
             }
         }else{
+            it->id = hostId;
             it->other = host;
             it->otherTime = time;
         }
