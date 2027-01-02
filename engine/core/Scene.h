@@ -42,6 +42,9 @@ namespace doriax{
         // Gravity's live value stays in PhysicsSystem; settings.gravity* is only the default.
         SceneSettings settings;
 
+        // runtime, never saved
+        float timeScale = 1.0f;
+
         // runtime shader parameters, never saved
         ShaderUniformValues runtimeShaderParameters;
         std::unordered_map<Entity, ShaderUniformValues> viewShaderParameters;
@@ -348,6 +351,10 @@ namespace doriax{
         Vector3 getGravity3D() const;
         void setGravity3D(Vector3 gravity);
         void setGravity3D(float x, float y, float z);
+
+        // speed of the physics, actions, particles, water and shader time, 0 stops them
+        void setTimeScale(float timeScale);
+        float getTimeScale() const;
 
         // each fixed step blows on the Body2D affected by wind, points per second
         void setWind2DEnabled(bool enabled);

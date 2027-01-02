@@ -14495,6 +14495,8 @@ void RenderSystem::update(double dt){
         return;
     }
 
+    const double sceneDt = dt * scene->getTimeScale();
+
     // once a frame, as the MVPs bake its flip
     updateFixedResolution();
 
@@ -14767,7 +14769,7 @@ void RenderSystem::update(double dt){
         if (water.depthEffects){
             newHasWaterDepth = true;
         }
-        updateWater(entity, water, *transform, pipelines, dt);
+        updateWater(entity, water, *transform, pipelines, sceneDt);
     }
     // the passes load first, so the meshes know whether to build depth shaders for them
     if (wantsPostProcess(mainCamera)){
@@ -15238,12 +15240,12 @@ void RenderSystem::update(double dt){
     }
 
     if (!animationPaused){
-        animationTime += dt;
+        animationTime += sceneDt;
     }
-    scene->updateShaderParameters(dt, animationPaused);
+    scene->updateShaderParameters(sceneDt, animationPaused);
 
     updateWaterShores(dt, mainCameraTransform);
-    updateWaterWakes(dt, mainCamera, mainCameraTransform);
+    updateWaterWakes(sceneDt, mainCamera, mainCameraTransform);
 
     processLights(numLights, mainCamera, mainCameraTransform);
     if (hasLights2D){

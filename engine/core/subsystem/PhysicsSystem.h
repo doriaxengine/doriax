@@ -81,6 +81,7 @@ namespace doriax{
 		bool world3DReady = false;
 		bool steppingWorld3D = false;
 		bool warnedStepErrors3D = false;
+		float collisionStep3D = 0.0f; // s, the impulses of Jolt are of the last one
 		bool shapesLoading3D = false; // of a body in this step
 		// in a Jolt callback that may hold bodies: what changes the world waits
 		bool insideCallback3D = false;
@@ -122,6 +123,8 @@ namespace doriax{
 		std::unordered_set<Entity> warnedNonNormalizedRotations;
 		std::unordered_set<Entity> reportedInvalidRotations;
 #endif
+
+		void clearForces();
 
 #ifdef DORIAX_PHYSICS_2D
 		void ensureWorld2D();

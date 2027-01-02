@@ -838,6 +838,15 @@ void Scene::setGravity3D(float x, float y, float z){
     getSystem<PhysicsSystem>()->setGravity3D(x, y, z);
 }
 
+void Scene::setTimeScale(float timeScale){
+    // a step too short throws the bodies that touch
+    this->timeScale = std::isfinite(timeScale) && timeScale >= 1e-5f ? timeScale : 0.0f;
+}
+
+float Scene::getTimeScale() const{
+    return timeScale;
+}
+
 void Scene::setWind2DEnabled(bool enabled){
     settings.wind2DEnabled = enabled;
 }

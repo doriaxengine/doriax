@@ -2716,7 +2716,7 @@ void ActionSystem::update(double dt){
         return;
     }
 
-    dt *= timeScale;
+    dt *= timeScale * scene->getTimeScale();
 
     // bones back to the pose under what wrote over them, last writer first
 #ifdef DORIAX_PHYSICS_2D

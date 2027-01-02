@@ -51,6 +51,11 @@ namespace {
         scene->getSystem<RenderSystem>()->updateTransformChain(entity);
     }
 
+    // in slow motion more steps share the same turn
+    float airControlInStep(float airControl, float timeScale){
+        return 1.0f - std::pow(1.0f - std::clamp(airControl, 0.0f, 1.0f), timeScale);
+    }
+
 #ifdef DORIAX_PHYSICS_2D
     // the motor speed that ends a step inside the limits
     float getSpeedInLimits(float speed, float position, float lower, float upper, float step){
@@ -3095,7 +3100,7 @@ void PhysicsSystem::updateCharacter2D(Entity entity, Character2DComponent& chara
         float across = b2Dot(velocity, right);
         // a steep slope keeps its slide, input only steers away from it
         if (character.groundState != Character2DGroundState::ON_STEEP_GROUND || b2Dot(right, character.groundNormal) * moveSpeed > 0.0f){
-            across += (moveSpeed - across) * std::clamp(character.airControl, 0.0f, 1.0f);
+            across += (moveSpeed - across) * airControlInStep(character.airControl, scene->getTimeScale());
         }
         relative = b2Add(b2MulSV(across, right), b2MulSV(b2Dot(velocity, up), up));
     }
@@ -3840,7 +3845,7 @@ void PhysicsSystem::updateCharacter3D(Entity entity, float stepTime){
     }else{
         // steers from the momentum it has
         const JPH::Vec3 horizontalVelocity = velocity - verticalVelocity;
-        newVelocity += horizontalVelocity + (moveVelocity - horizontalVelocity) * character->airControl;
+        newVelocity += horizontalVelocity + (moveVelocity - horizontalVelocity) * airControlInStep(character->airControl, scene->getTimeScale());
     }
     jcharacter->SetLinearVelocity(newVelocity);
 
@@ -4102,7 +4107,7 @@ void PhysicsSystem::updateVehicle3D(Vehicle3DComponent& vehicle, const Body3DCom
         wheel.settings = const_cast<JoltWheelSettings*>(static_cast<const JoltWheelSettings*>(wheel.wheel->GetSettings()));
         wheel.axle = &vehicle.axles[vehicle.wheels[w].axle];
         const bool contact = wheel.wheel->HasContact();
-        wheel.load = contact ? wheel.wheel->GetSuspensionLambda() / stepTime : 0.0f;
+        wheel.load = contact ? wheel.wheel->GetSuspensionLambda() / collisionStep3D : 0.0f;
 
         // it rests where it was placed, the spring already pressed by its weight
         JoltWheelSettings& settings = *wheel.settings;
@@ -8306,12 +8311,48 @@ void PhysicsSystem::update(double dt){
 #endif
 }
 
+// What scripts push in fixed steps without a world step would add up
+void PhysicsSystem::clearForces(){
+#ifdef DORIAX_PHYSICS_2D
+    auto bodies2d = scene->getComponentArray<Body2DComponent>();
+    for (size_t i = 0; i < bodies2d->size(); i++){
+        const Body2DComponent& body = bodies2d->getComponentFromIndex(i);
+        if (b2Body_IsValid(body.body)){
+            b2Body_ClearForces(body.body);
+        }
+    }
+#endif
+
+#ifdef DORIAX_PHYSICS_3D
+    if (!world3DReady){
+        return;
+    }
+    JPH::BodyIDVector active;
+    world3D.GetActiveBodies(JPH::EBodyType::RigidBody, active);
+    for (const JPH::BodyID& id : active){
+        JPH::BodyLockWrite lock(getBodyLockInterface3D(), id);
+        if (lock.Succeeded() && lock.GetBody().IsDynamic()){
+            lock.GetBody().ResetForce();
+            lock.GetBody().ResetTorque();
+        }
+    }
+#endif
+}
+
 void PhysicsSystem::fixedUpdate(double dt){
     if (paused) {
         return;
     }
 
-    const float fixedStep = (float)dt;
+    const float timeScale = scene->getTimeScale();
+    if (timeScale == 0.0f){
+        clearForces();
+        return;
+    }
+
+    const float fixedStep = (float)dt * timeScale;
+    // a longer step is split, to stay as exact
+    const int stepSplit = (int)std::ceil(std::min(timeScale, 16.0f));
 
 #ifdef DORIAX_PHYSICS_2D
 	auto bodies2d = scene->getComponentArray<Body2DComponent>();
@@ -8382,7 +8423,7 @@ void PhysicsSystem::fixedUpdate(double dt){
                 applySceneWind2D();
             }
 
-            int32_t subSteps = 4;
+            int32_t subSteps = 4 * stepSplit;
             steppingWorld2D = true;
             b2World_Step(world2D, fixedStep, subSteps);
             steppingWorld2D = false;
@@ -8481,15 +8522,10 @@ void PhysicsSystem::fixedUpdate(double dt){
     // or bodies fall through a ground still loading with the scene
     if (shapesLoading3D && SceneManager::isLoading()){
         for (int i = 0; i < bodies3d->size(); i++){
-            // platform moves and script forces of each step would add up
-            Body3DComponent& body = bodies3d->getComponentFromIndex(i);
-            updateBody3DPosition(scene->getSignature(bodies3d->getEntity(i)), bodies3d->getEntity(i), body);
-            JPH::BodyLockWrite lock(getBodyLockInterface3D(), body.body);
-            if (lock.Succeeded() && lock.GetBody().IsDynamic()){
-                lock.GetBody().ResetForce();
-                lock.GetBody().ResetTorque();
-            }
+            // platform moves of each step would add up
+            updateBody3DPosition(scene->getSignature(bodies3d->getEntity(i)), bodies3d->getEntity(i), bodies3d->getComponentFromIndex(i));
         }
+        clearForces();
         return;
     }
 
@@ -8576,7 +8612,8 @@ void PhysicsSystem::fixedUpdate(double dt){
 			}
 		}
 
-		const int cCollisionSteps = 1;
+		const int cCollisionSteps = stepSplit;
+		collisionStep3D = fixedStep / cCollisionSteps;
 
 		// Clears the flag and drains the teardown queue from the destructor, so a C++
 		// subscriber throwing out of a callback leaves neither behind.
@@ -8685,7 +8722,7 @@ void PhysicsSystem::resolveMovedTransforms(){
 }
 
 void PhysicsSystem::interpolate(double alpha){
-    if (paused || !interpolation){
+    if (paused || !interpolation || scene->getTimeScale() == 0.0f){
         return;
     }
 

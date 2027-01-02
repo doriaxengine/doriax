@@ -9857,6 +9857,10 @@ void editor::Project::finalizeStop(SceneProject* mainSceneProject, std::vector<P
         // Destroy all bundle instances created during play
         BundleManager::destroyAllInstances(sceneProject->scene);
 
+        // Scripts slow the time, and the scene is edited at its own
+        sceneProject->scene->setTimeScale(1.0f);
+        sceneProject->scene->getSystem<ActionSystem>()->setTimeScale(1.0f);
+
         // Drop the wakes left during play, and start the effect clock over
         sceneProject->scene->getSystem<RenderSystem>()->clearWaterWakes();
         sceneProject->scene->getSystem<RenderSystem>()->resetAnimationTime();
